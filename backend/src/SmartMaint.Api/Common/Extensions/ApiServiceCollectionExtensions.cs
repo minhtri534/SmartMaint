@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using SmartMaint.Api.Common.Errors;
+using SmartMaint.Api.Common.Realtime;
 using SmartMaint.Api.Common.Security;
 using SmartMaint.Api.Common.Validation;
 using SmartMaint.Api.Modules.Auth;
@@ -100,6 +101,18 @@ internal static class ApiServiceCollectionExtensions
                 };
                 bearer.Events = new JwtBearerEvents
                 {
+                    // A browser WebSocket cannot send an Authorization header: the realtime socket passes the token
+                    // as ?access_token=... (only read on that one path, so tokens do not end up in other URLs).
+                    OnMessageReceived = context =>
+                    {
+                        if (context.Request.Path.StartsWithSegments(RealtimeEndpoint.Path) &&
+                            context.Request.Query["access_token"] is { Count: > 0 } token)
+                        {
+                            context.Token = token.ToString();
+                        }
+
+                        return Task.CompletedTask;
+                    },
                     OnChallenge = context =>
                     {
                         context.HandleResponse();

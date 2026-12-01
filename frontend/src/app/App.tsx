@@ -3,6 +3,7 @@ import { MotionConfig } from 'motion/react'
 import { RouterProvider } from 'react-router'
 import { AuthProvider } from '@/features/auth'
 import { queryClient } from '@/lib/query-client'
+import { RealtimeBridge } from './RealtimeBridge'
 import { router } from './router'
 
 export function App() {
@@ -11,6 +12,7 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
+          <RealtimeBridge />
           <RouterProvider router={router} />
         </AuthProvider>
       </QueryClientProvider>

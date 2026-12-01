@@ -13,6 +13,7 @@ using SmartMaint.Api.Modules.Facilities;
 using SmartMaint.Api.Modules.Maintenance;
 using SmartMaint.Api.Modules.Notifications;
 using SmartMaint.Api.Modules.PriorityLevels;
+using SmartMaint.Api.Modules.Realtime;
 
 namespace SmartMaint.Api.Modules;
 
@@ -60,6 +61,11 @@ internal static class ModuleRegistration
         services.AddHostedService<MaintenanceGeneratorJob>();
         services.AddScoped<IEmergencyWatch, EmergencyWatch>();
         services.AddHostedService<EmergencyWatchJob>();
+
+        // Realtime push over WebSocket (01/12): who is told about a change, and the job that sends it.
+        services.AddScoped<RealtimeAudience>();
+        services.AddScoped<RealtimeSender>();
+        services.AddHostedService<RealtimePublisher>();
 
         return services;
     }

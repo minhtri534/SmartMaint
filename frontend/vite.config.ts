@@ -15,7 +15,8 @@ export default defineConfig({
     // Local dev: the browser calls /api on the Vite origin and Vite forwards it to the .NET API,
     // so no CORS setup is needed. In production VITE_API_BASE_URL points at Railway instead.
     proxy: {
-      '/api': 'http://localhost:5080',
+      // ws: true also forwards the realtime WebSocket (/api/realtime).
+      '/api': { target: 'http://localhost:5080', ws: true },
       '/health': 'http://localhost:5080',
     },
   },

@@ -4,7 +4,8 @@ import { authApi } from './api'
 import { markJustSignedIn } from './just-signed-in'
 import type { LoginResponse, CurrentUser } from './types'
 
-export type SignOutReason = 'manual' | 'session_expired'
+/** Realtime (01/12): the administrator deactivated the account or reset its password while it was signed in. */
+export type SignOutReason = 'manual' | 'session_expired' | 'account_deactivated' | 'password_reset'
 
 export interface AuthContextValue {
   user: CurrentUser | null

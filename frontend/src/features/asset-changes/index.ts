@@ -2,3 +2,4 @@
 export { ChangeEditorPage } from './pages/ChangeEditorPage'
 export { ChangeListDetailPage } from './pages/ChangeListDetailPage'
 export { ChangeListsPage } from './pages/ChangeListsPage'
+export { assetChangeKeys } from './api'

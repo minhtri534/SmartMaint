@@ -22,6 +22,9 @@ public abstract class CaseTestBase : IDisposable
     protected readonly FakeCurrentUser Me = new();
     protected readonly FakeFileStorage Storage = new();
     protected readonly AppDbContext Db;
+
+    /// <summary>What each save would push over the WebSocket (the realtime interceptor fills it, as in the API).</summary>
+    protected readonly SmartMaint.Api.Common.Realtime.RealtimeQueue Realtime = new();
     internal readonly CaseService Sut;
     internal readonly NotificationService Notifications;
 
@@ -36,7 +39,7 @@ public abstract class CaseTestBase : IDisposable
 
     protected CaseTestBase()
     {
-        Db = TestDbContextFactory.Create(Clock);
+        Db = TestDbContextFactory.Create(Clock, Realtime);
 
         var buildingA = new Building { Name = "Tower A" };
         var buildingB = new Building { Name = "Office B" };

@@ -49,6 +49,15 @@ export function LoginPage() {
         {signOutReason === 'session_expired' && !login.error && (
           <Alert tone="info">Your session has expired. Please sign in again.</Alert>
         )}
+        {signOutReason === 'account_deactivated' && !login.error && (
+          <Alert tone="info">Your account was deactivated by the Administrator.</Alert>
+        )}
+        {signOutReason === 'password_reset' && !login.error && (
+          <Alert tone="info">
+            The Administrator reset your password. Sign in with the temporary password you were
+            given.
+          </Alert>
+        )}
         {showGenericError && <Alert>{login.error.message}</Alert>}
 
         <TextField

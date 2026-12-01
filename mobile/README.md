@@ -24,7 +24,7 @@ flutter analyze
 
 ## Thư viện (Leader duyệt 26/11)
 
-`flutter_riverpod` (state, giống TanStack Query bên web) · `go_router` (điều hướng) · `dio` (HTTP) · `flutter_secure_storage` (JWT) · `image_picker` (camera / thư viện ảnh) · `mobile_scanner` (quét QR) · `intl` (ngày giờ, VND); dev: `flutter_launcher_icons` (sinh icon app). Thêm gói khác phải hỏi Trí.
+`flutter_riverpod` (state, giống TanStack Query bên web) · `go_router` (điều hướng) · `dio` (HTTP) · `flutter_secure_storage` (JWT) · `image_picker` (camera / thư viện ảnh) · `mobile_scanner` (quét QR) · `intl` (ngày giờ, VND) · `web_socket_channel` (realtime, gói chính thức của Dart, Leader duyệt 01/12); dev: `flutter_launcher_icons` (sinh icon app). Thêm gói khác phải hỏi Trí.
 
 Thêm 01/12 cho giao diện A+ (Leader duyệt 01/12, không dùng `lottie`):
 
@@ -51,7 +51,7 @@ lib/
     ├── cases/                case_models.dart (khớp DTO), cases_api.dart (1 hàm / endpoint + provider), sla.dart,
     │                         suggest.dart, pages/ (My requests, New request, Work orders, Case detail), widgets/
     ├── home/                 Customer Overview, Technician Today
-    ├── notifications/        danh sách + số mới (tự tải lại mỗi phút, không có push — Leader chốt 26/11)
+    ├── notifications/        danh sách + số mới; cập nhật ngay qua socket realtime (01/12), không có push khi app đóng
     ├── assistant/            chat AI (/api/ai/chat)
     ├── qr/                   quét nhãn QR → form báo lỗi điền sẵn (customer) / thông tin thiết bị (technician)
     └── account/              thông tin tài khoản, đổi mật khẩu, đăng xuất
@@ -98,6 +98,6 @@ Font: **Be Vietnam Pro** giống web, 4 độ đậm 400 / 500 / 600 / 700, file
 
 ## Còn để sau
 
-- Push notification (FCM): cần Firebase, bảng device token, sửa luồng gửi thông báo ở lõi backend.
+- Push notification khi app đã đóng (FCM): cần Firebase, bảng device token, sửa luồng gửi thông báo ở lõi backend. Khi app đang mở thì đã có realtime qua WebSocket (`core/realtime.dart` + `app/realtime_bridge.dart`, quy ước ở `docs/architecture/CONVENTIONS.md` mục 2.4): thông báo, danh sách / chi tiết case cập nhật ngay; tài khoản bị khoá hoặc admin reset mật khẩu thì app tự đăng xuất.
 - Mở deep link `https://…/qr/assets/:id` thẳng vào app (Android App Links).
 - Chưa kiểm tra trên máy Android thật / emulator; các thao tác ghi (tạo case, đổi trạng thái, cập nhật task, chi phí) chưa chạy thử vì API local đang dùng chung DB Supabase với bản live.

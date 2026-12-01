@@ -93,6 +93,31 @@ HTTP → AuthController (mỏng) → ValidationFilter (FluentValidation tự ch�
 - Lỗi: luôn là ProblemDetails + `code`. Client chỉ `switch` theo `code`, không theo câu chữ. Lỗi validate: `code = "validation.failed"`, `errors = { field: [messages] }`.
 - Mã lỗi chung đã có: `auth.unauthenticated`, `auth.session_expired` (401), `auth.forbidden`, `auth.password_change_required` (403), `validation.failed` (400), `server.error` (500).
 
+### 2.4 Realtime — WebSocket thuần (01/12, Leader chọn thay cho SignalR)
+
+Server đẩy **tín hiệu nhỏ** qua WebSocket; client nhận thì gọi lại API như bình thường (RBAC vẫn ở API, không gửi dữ liệu nhạy cảm qua socket). Không dùng thư viện realtime nào: backend dùng WebSocket có sẵn của ASP.NET Core, web dùng `WebSocket` của trình duyệt, Flutter dùng `web_socket_channel` (gói chính thức của Dart).
+
+```
+Service lưu DB ──► Data/Interceptors/RealtimeInterceptor   (sau SaveChanges: thông báo mới, case đổi, change list đổi, tài khoản bị khoá / reset)
+                         │  RealtimeQueue (Common/Realtime)
+                         ▼
+               Modules/Realtime/RealtimePublisher (job nền) ──► RealtimeAudience: ai được xem (giống CaseService.Visible)
+                         │
+                         ▼
+               Common/Realtime/ConnectionRegistry ──► các socket đang mở ──► web (app/RealtimeBridge) / mobile (app/realtime_bridge.dart)
+```
+
+| Việc | Quy ước |
+|---|---|
+| Kết nối | `GET /api/realtime?access_token=<JWT>` nâng lên WebSocket (trình duyệt không gửi được header). JwtBearer chỉ đọc token trên query ở đúng đường dẫn này. Origin của trình duyệt phải nằm trong `Cors:AllowedOrigins`. |
+| Tin nhắn | JSON `{ "type", "data" }`. Tên ở `Common/Realtime/RealtimeMessage.cs` (`RealtimeTypes`): `hello`, `pong`, `notification {id, details, sentAt}`, `case.changed {id, code, status}`, `asset_change.changed {id, status}`, `session.ended {reason}`. Client gửi `ping` mỗi 25 s, server trả `pong`. |
+| Ai nhận | Thông báo → đúng người nhận. Case → khách + người theo dõi, kỹ thuật viên (cả người đã từ chối và người vừa bị đổi khỏi job), staff và manager của tòa. Change list → người viết; đã gửi thì thêm manager của tòa (list nhiều tòa → mọi manager). Khoá tài khoản / admin reset mật khẩu → `session.ended` rồi đóng socket của người đó. |
+| Thêm loại mới | (1) bắt thay đổi trong `RealtimeInterceptor`, (2) tính người nhận trong `RealtimeAudience`, (3) gửi trong `RealtimeSender`, (4) thêm vào `RealtimeTypes` và hai bridge của web / mobile. Service nghiệp vụ **không** gọi socket trực tiếp. |
+| Client | Tự nối lại sau 1, 2, 5, 10, 30 s; nối lại được thì tải lại mọi dữ liệu một lần (có thể đã lỡ tin). Giữ một lần hỏi lại chậm (5 phút) cho chuông / Analytics phòng khi socket bị chặn. |
+| Giới hạn | Danh sách socket nằm trong bộ nhớ của **1 instance** (Railway chạy 1). Chạy nhiều instance thì cần thêm backplane (vd. Redis pub/sub) — hỏi Trí trước. |
+
+Test: `tests/.../Modules/Realtime/RealtimeTests.cs` (interceptor, người nhận, danh sách socket — N / A / B).
+
 ## 3. Cách tạo một module backend mới (vd. Buildings — card U4)
 
 1. **Entity:** `Entities/Buildings/Building.cs` kế thừa `AuditableEntity`; enum riêng (`BuildingType.cs`).
