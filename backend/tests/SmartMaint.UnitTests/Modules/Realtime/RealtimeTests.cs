@@ -114,6 +114,91 @@ public sealed class RealtimeTests : CaseTestBase
         Assert.Equal([Technician.Id], changes.FormerCaseUsers[id]);
     }
 
+    // ----- Transactions: send after the commit, never on a rollback ------------------------------------------------
+
+    private static RealtimeChanges CaseChange(long id)
+    {
+        var changes = new RealtimeChanges();
+        changes.CaseIds.Add(id);
+        return changes;
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public void Transaction_ChangesWaitForTheCommit()
+    {
+        Drain();
+        var interceptor = new SmartMaint.Api.Data.Interceptors.RealtimeInterceptor(Realtime);
+
+        interceptor.Deliver(Db, CaseChange(1), inTransaction: true);
+        interceptor.Deliver(Db, CaseChange(2), inTransaction: true);
+        Assert.True(Drain().IsEmpty);
+
+        interceptor.EndTransaction(Db, committed: true);
+        Assert.Equal(new HashSet<long> { 1, 2 }, Drain().CaseIds);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public void Transaction_RolledBack_NothingIsSent()
+    {
+        Drain();
+        var interceptor = new SmartMaint.Api.Data.Interceptors.RealtimeInterceptor(Realtime);
+
+        interceptor.Deliver(Db, CaseChange(1), inTransaction: true);
+        interceptor.EndTransaction(Db, committed: false);
+        interceptor.EndTransaction(Db, committed: true);
+
+        Assert.True(Drain().IsEmpty);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public void Transaction_NoneOpen_SentAtOnce_EmptyNeverQueued()
+    {
+        Drain();
+        var interceptor = new SmartMaint.Api.Data.Interceptors.RealtimeInterceptor(Realtime);
+
+        interceptor.Deliver(Db, new RealtimeChanges(), inTransaction: false);
+        Assert.True(Drain().IsEmpty);
+
+        interceptor.Deliver(Db, CaseChange(3), inTransaction: false);
+        Assert.Equal([3], Drain().CaseIds);
+    }
+
+    // ----- RealtimeEndpoint.TimeLeft: the socket closes when the token expires --------------------------------------
+
+    private static System.Security.Claims.ClaimsPrincipal UserWithExp(string? exp) => new(new System.Security.Claims.ClaimsIdentity(
+        exp is null ? [] : [new System.Security.Claims.Claim("exp", exp)], "test"));
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public void TimeLeft_TokenValidForAnHour()
+    {
+        var now = Clock.GetUtcNow();
+        var exp = now.AddHours(1).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(TimeSpan.FromHours(1), RealtimeEndpoint.TimeLeft(UserWithExp(exp), now));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public void TimeLeft_NoOrBadExpClaim_IsNull()
+    {
+        Assert.Null(RealtimeEndpoint.TimeLeft(UserWithExp(null), Clock.GetUtcNow()));
+        Assert.Null(RealtimeEndpoint.TimeLeft(UserWithExp("soon"), Clock.GetUtcNow()));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public void TimeLeft_ExpiringNow_IsZero()
+    {
+        var now = Clock.GetUtcNow();
+        var exp = now.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(TimeSpan.Zero, RealtimeEndpoint.TimeLeft(UserWithExp(exp), now));
+    }
+
     // ----- RealtimeAudience -----------------------------------------------------------------------------------------
 
     [Fact]
@@ -245,6 +330,22 @@ public sealed class RealtimeTests : CaseTestBase
         Assert.Equal(WebSocketState.Closed, a.State);
         Assert.Equal(WebSocketState.Closed, b.State);
         Assert.Equal(WebSocketState.Open, other.State);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Registry_CloseASocketAlreadyClosed_DoesNotThrow()
+    {
+        var registry = new ConnectionRegistry(NullLogger<ConnectionRegistry>.Instance);
+        var gone = new FakeSocket();
+        var connection = new RealtimeConnection(1, UserRole.Customer, gone);
+        registry.Add(connection);
+        await gone.CloseAsync(WebSocketCloseStatus.NormalClosure, null, default);
+
+        await registry.CloseAsync(connection, "token expired", default);
+        await registry.CloseAsync(connection, "token expired", default);
+
+        Assert.Equal(0, registry.Count);
     }
 
     /// <summary>An in-memory WebSocket that records what is sent to it.</summary>

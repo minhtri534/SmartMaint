@@ -109,7 +109,8 @@ Service lưu DB ──► Data/Interceptors/RealtimeInterceptor   (sau SaveChang
 
 | Việc | Quy ước |
 |---|---|
-| Kết nối | `GET /api/realtime?access_token=<JWT>` nâng lên WebSocket (trình duyệt không gửi được header). JwtBearer chỉ đọc token trên query ở đúng đường dẫn này. Origin của trình duyệt phải nằm trong `Cors:AllowedOrigins`. |
+| Kết nối | `GET /api/realtime?access_token=<JWT>` nâng lên WebSocket (trình duyệt không gửi được header). JwtBearer chỉ đọc token trên query ở đúng đường dẫn này. Origin của trình duyệt phải nằm trong `Cors:AllowedOrigins`. Lúc nối, tài khoản phải còn Active (token cũ của tài khoản đã khoá bị từ chối, 403); token hết hạn thì server đóng socket (1008), client nối lại bằng token mới. |
+| Transaction | Lưu trong transaction tường minh (duyệt change list) thì tín hiệu **chờ commit** mới gửi, rollback thì bỏ — gửi sớm thì client tải lại lúc dữ liệu chưa thấy được. |
 | Tin nhắn | JSON `{ "type", "data" }`. Tên ở `Common/Realtime/RealtimeMessage.cs` (`RealtimeTypes`): `hello`, `pong`, `notification {id, details, sentAt}`, `case.changed {id, code, status}`, `asset_change.changed {id, status}`, `session.ended {reason}`. Client gửi `ping` mỗi 25 s, server trả `pong`. |
 | Ai nhận | Thông báo → đúng người nhận. Case → khách + người theo dõi, kỹ thuật viên (cả người đã từ chối và người vừa bị đổi khỏi job), staff và manager của tòa. Change list → người viết; đã gửi thì thêm manager của tòa (list nhiều tòa → mọi manager). Khoá tài khoản / admin reset mật khẩu → `session.ended` rồi đóng socket của người đó. |
 | Thêm loại mới | (1) bắt thay đổi trong `RealtimeInterceptor`, (2) tính người nhận trong `RealtimeAudience`, (3) gửi trong `RealtimeSender`, (4) thêm vào `RealtimeTypes` và hai bridge của web / mobile. Service nghiệp vụ **không** gọi socket trực tiếp. |

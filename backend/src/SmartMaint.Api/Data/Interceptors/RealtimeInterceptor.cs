@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -16,8 +17,10 @@ namespace SmartMaint.Api.Data.Interceptors;
 /// before SaveChanges it looks at the changed rows (new notifications, cases and the rows that belong to a case,
 /// change lists, accounts deactivated or reset); after the save succeeded it puts the ids on <see cref="RealtimeQueue"/>.
 /// Works the same for requests and background jobs (SLA reminders, maintenance work orders, emergency escalation).
+/// Inside an explicit transaction (approving a change list) the changes wait for the commit: a client told earlier
+/// would reload before the data is visible and keep showing the old state. A rollback drops them.
 /// </summary>
-public sealed class RealtimeInterceptor(RealtimeQueue queue) : SaveChangesInterceptor
+public sealed class RealtimeInterceptor(RealtimeQueue queue) : SaveChangesInterceptor, IDbTransactionInterceptor
 {
     /// <summary>What a DbContext is saving right now (rows, not ids: new rows get their id only after the save).</summary>
     private sealed class Pending
@@ -32,6 +35,60 @@ public sealed class RealtimeInterceptor(RealtimeQueue queue) : SaveChangesInterc
     }
 
     private readonly ConditionalWeakTable<DbContext, Pending> _pending = new();
+
+    /// <summary>Saved inside a transaction that has not committed yet.</summary>
+    private readonly ConditionalWeakTable<DbContext, List<RealtimeChanges>> _held = new();
+
+    public void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData) =>
+        EndTransaction(eventData.Context, committed: true);
+
+    public Task TransactionCommittedAsync(
+        DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        EndTransaction(eventData.Context, committed: true);
+        return Task.CompletedTask;
+    }
+
+    public void TransactionRolledBack(DbTransaction transaction, TransactionEndEventData eventData) =>
+        EndTransaction(eventData.Context, committed: false);
+
+    public Task TransactionRolledBackAsync(
+        DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        EndTransaction(eventData.Context, committed: false);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Sends the changes now, or holds them until the open transaction ends.</summary>
+    internal void Deliver(DbContext context, RealtimeChanges changes, bool inTransaction)
+    {
+        if (changes.IsEmpty) return;
+        if (!inTransaction)
+        {
+            queue.Enqueue(changes);
+            return;
+        }
+
+        lock (_held)
+        {
+            _held.GetOrCreateValue(context).Add(changes);
+        }
+    }
+
+    /// <summary>Commit: send what was held. Rollback: forget it.</summary>
+    internal void EndTransaction(DbContext? context, bool committed)
+    {
+        if (context is null) return;
+        List<RealtimeChanges>? held;
+        lock (_held)
+        {
+            if (!_held.TryGetValue(context, out held)) return;
+            _held.Remove(context);
+        }
+
+        if (!committed) return;
+        foreach (var changes in held) queue.Enqueue(changes);
+    }
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
@@ -161,6 +218,6 @@ public sealed class RealtimeInterceptor(RealtimeQueue queue) : SaveChangesInterc
         foreach (var list in pending.Lists) changes.AssetChangeListIds.Add(list.Id);
         changes.AssetChangeListIds.UnionWith(pending.ListIds);
         changes.SignOuts.AddRange(pending.SignOuts);
-        queue.Enqueue(changes);
+        Deliver(context, changes, inTransaction: context.Database.CurrentTransaction is not null);
     }
 }

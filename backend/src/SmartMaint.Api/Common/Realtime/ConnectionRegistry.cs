@@ -62,19 +62,36 @@ public sealed class ConnectionRegistry(ILogger<ConnectionRegistry> logger)
     {
         foreach (var connection in _connections.Values.Where(c => c.UserId == userId).ToList())
         {
-            Remove(connection);
+            await CloseAsync(connection, "session ended", cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Forgets the socket and sends the close message (status 1008, policy). Takes the send lock: a WebSocket refuses a
+    /// close while a send is still running.
+    /// </summary>
+    public async Task CloseAsync(RealtimeConnection connection, string reason, CancellationToken cancellationToken)
+    {
+        Remove(connection);
+        try
+        {
+            await connection.SendLock.WaitAsync(cancellationToken);
             try
             {
                 if (connection.Socket.State == WebSocketState.Open)
                 {
-                    await connection.Socket.CloseOutputAsync(
-                        WebSocketCloseStatus.PolicyViolation, "session ended", cancellationToken);
+                    await connection.Socket.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, reason, cancellationToken);
                 }
             }
-            catch (Exception e) when (e is WebSocketException or OperationCanceledException or ObjectDisposedException)
+            finally
             {
-                // already gone
+                connection.SendLock.Release();
             }
+        }
+        catch (Exception e) when (e is WebSocketException or OperationCanceledException or ObjectDisposedException
+                                      or InvalidOperationException)
+        {
+            // already gone
         }
     }
 
@@ -91,8 +108,9 @@ public sealed class ConnectionRegistry(ILogger<ConnectionRegistry> logger)
         {
             await connection.Socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, cancellationToken);
         }
-        catch (Exception e) when (e is WebSocketException or ObjectDisposedException)
+        catch (Exception e) when (e is WebSocketException or ObjectDisposedException or InvalidOperationException)
         {
+            // InvalidOperationException: the socket started closing meanwhile.
             logger.LogDebug("Dropping realtime connection {Id}: {Message}", connection.Id, e.Message);
             Remove(connection);
         }
