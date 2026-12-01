@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate, useParams } from 'react-router'
 import { planDetailPath, planTriggerPath } from '@/app/paths'
@@ -15,7 +16,7 @@ import {
 } from '@/shared/ui'
 import { formatDate } from '@/shared/utils/format'
 import { maintenanceApi } from '../api'
-import { TriggerFields } from '../components/TriggerFields'
+import { TriggerAssetRows, TriggerFields } from '../components/TriggerFields'
 import {
   useChecklists,
   useMaintenanceMutation,
@@ -23,7 +24,15 @@ import {
   usePlanAssets,
   useTechnicianOptions,
 } from '../hooks'
-import { NEW_TRIGGER, toTriggerRequest, triggerSchema, type TriggerFormValues } from '../schemas'
+import {
+  locationKey,
+  NEW_TRIGGER,
+  newRow,
+  rowsOutsidePlan,
+  toTriggerRequest,
+  triggerSchema,
+  type TriggerFormValues,
+} from '../schemas'
 import type { Checklist, PlanDetail, PlanTrigger, TechnicianOption } from '../types'
 
 /**
@@ -82,13 +91,7 @@ function TriggerForm({
       ? maintenanceApi.updateTrigger({ id: p.id, triggerId: t.id, ...body })
       : maintenanceApi.addTrigger({ id: p.id, ...body }),
   )
-  const {
-    register,
-    control,
-    handleSubmit,
-    setError,
-    formState: { errors },
-  } = useForm<TriggerFormValues>({
+  const form = useForm<TriggerFormValues>({
     resolver: zodResolver(triggerSchema),
     defaultValues: t
       ? {
@@ -98,12 +101,27 @@ function TriggerForm({
           frequency: String(t.frequency),
           frequencyType: t.frequencyType,
           leadDays: String(t.leadDays),
-          startDate: t.startDate,
-          technicianId: t.assets[0]?.technician ? String(t.assets[0].technician.id) : '',
-          assetIds: t.assets.map((a) => String(a.assetId)),
+          // Rows saved before 01/12 have no end of their own: they ended with the plan.
+          rows: t.assets.map((a) =>
+            newRow(a.startDate, a.endDate ?? p.endDate ?? '', {
+              assetId: String(a.assetId),
+              technicianId: a.technician ? String(a.technician.id) : '',
+            }),
+          ),
         }
-      : { ...NEW_TRIGGER, startDate: p.startDate },
+      : NEW_TRIGGER,
   })
+  const { handleSubmit, setError, getValues, setValue } = form
+
+  // The saved rows know their asset, not its room key: fill the location once the assets are loaded.
+  useEffect(() => {
+    if (!assets.data) return
+    getValues('rows').forEach((r, i) => {
+      const asset = assets.data.find((a) => String(a.id) === r.assetId)
+      if (r.location === '' && asset) setValue(`rows.${i}.location`, locationKey(asset))
+    })
+  }, [assets.data, getValues, setValue])
+
   // One asset, one trigger; one building per plan.
   const others = p.triggers.filter((x) => x !== t)
   const taken = others.flatMap((x) => x.assets.map((a) => a.assetId))
@@ -111,8 +129,9 @@ function TriggerForm({
   return (
     <form
       onSubmit={handleSubmit((v) => {
-        if (v.startDate < p.startDate || (p.endDate && v.startDate > p.endDate)) {
-          setError('startDate', { message: 'Between the plan’s start and end dates.' })
+        const outside = rowsOutsidePlan(v.rows, p.startDate, p.endDate ?? '')
+        if (outside.length > 0) {
+          outside.forEach((o) => setError(`rows.${o.index}.${o.field}`, { message: o.message }))
           return
         }
         save.mutate(toTriggerRequest(v), {
@@ -141,15 +160,21 @@ function TriggerForm({
         title={`Trigger ${index}`}
         description="The maintenance of one kind of asset: its checklist, how often and which assets. One work order per asset at each due day."
       >
-        <TriggerFields
-          register={register}
-          control={control}
-          errors={errors}
-          checklists={checklists}
+        <TriggerFields form={form} checklists={checklists} />
+      </FormSection>
+      <FormSection
+        wide
+        title="Assets and locations"
+        description="Choose the location, then its asset, and the dates. The technician opens once the row is complete; empty means you assign each work order."
+      >
+        <TriggerAssetRows
+          form={form}
           technicians={technicians}
           assets={assets}
           takenAssetIds={taken}
           buildingId={others.length > 0 ? p.buildingId : undefined}
+          planStart={p.startDate}
+          planEnd={p.endDate ?? ''}
         />
       </FormSection>
       <FormActions error={save.error && <Alert>{save.error.message}</Alert>}>

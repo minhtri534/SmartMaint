@@ -2,7 +2,7 @@ import type { CaseStatus } from '@/features/cases'
 
 /** Mirrors backend Modules/Maintenance/Dtos (F2). Like UpKeep. Meeting note 01/12 (decision 21): the plan holds its
  * title, description, start and end date; each trigger holds the maintenance of one kind of asset: checklist, urgency,
- * hours, how often, its first due day and its assets. */
+ * hours, how often and its asset rows (Leader 01/12: each row has its own start, end and technician). */
 
 export type FrequencyUnit = 'day' | 'week' | 'month' | 'year'
 export const FREQUENCY_UNITS: FrequencyUnit[] = ['day', 'week', 'month', 'year']
@@ -59,6 +59,8 @@ export interface PlanAsset {
   technician: PersonRef | null
   /** yyyy-MM-dd */
   startDate: string
+  /** yyyy-MM-dd; empty only on rows made before 01/12 (they end with the plan). */
+  endDate: string | null
   lastDueDate: string | null
   nextDueDate: string | null
   isRetired: boolean
@@ -73,7 +75,7 @@ export interface PlanTrigger extends PlanEvery {
   estimatedHours: number | null
   priority: Urgency
   leadDays: number
-  /** First due day, yyyy-MM-dd. */
+  /** The earliest start of its asset rows, yyyy-MM-dd. */
   startDate: string
   nextDueDate: string | null
   /** The plan has an end date and no due day is left before it. */
@@ -95,7 +97,7 @@ export interface PlanSummary {
   nextDueDate: string | null
   staff: PersonRef
   approvingManager: PersonRef | null
-  /** yyyy-MM-dd: every trigger's first due day lies between these. */
+  /** yyyy-MM-dd: every asset row's start and end lie between these. */
   startDate: string
   /** Empty: no end. Moving it later extends a running plan. */
   endDate: string | null
@@ -132,8 +134,8 @@ export interface TriggerRequest {
   frequency: number
   frequencyType: FrequencyUnit
   leadDays: number
-  startDate: string
-  assets: { assetId: number; technicianId: number | null }[]
+  /** Leader 01/12: each asset row has its own start, end and technician. */
+  assets: { assetId: number; technicianId: number | null; startDate: string; endDate: string }[]
 }
 
 /** The plan itself. */

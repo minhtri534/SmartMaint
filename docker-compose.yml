@@ -6,6 +6,9 @@ services:
     image: postgres:17-alpine # same major version as the Supabase project
     container_name: smartmaint-db
     restart: unless-stopped
+    # JIT off like Supabase: on tiny never-analyzed tables the planner overestimates the many-join case list and
+    # spends ~1 s per query compiling JIT code for a query that runs in under 1 ms.
+    command: ["postgres", "-c", "jit=off"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-smartmaint}
       POSTGRES_USER: ${POSTGRES_USER:-smartmaint}

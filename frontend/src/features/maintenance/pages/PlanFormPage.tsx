@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useForm, type FieldErrors, type UseFormRegister } from 'react-hook-form'
+import { useForm, useWatch, type FieldErrors, type UseFormRegister } from 'react-hook-form'
 import { Link, useNavigate, useParams } from 'react-router'
 import { paths, planDetailPath } from '@/app/paths'
 import {
@@ -16,7 +16,7 @@ import {
   TextField,
 } from '@/shared/ui'
 import { maintenanceApi } from '../api'
-import { TriggerFields } from '../components/TriggerFields'
+import { TriggerAssetRows, TriggerFields } from '../components/TriggerFields'
 import {
   useChecklists,
   useMaintenanceMutation,
@@ -27,6 +27,7 @@ import {
 import {
   NEW_TRIGGER,
   planSchema,
+  rowsOutsidePlan,
   toTriggerRequest,
   triggerSchema,
   type PlanFormValues,
@@ -81,15 +82,21 @@ function NewPlanForm({
     defaultValues: NEW_TRIGGER,
   })
 
-  // Both forms are checked together; the first due day must lie inside the plan's dates.
+  // The plan's dates as they are typed: new asset rows start and end with them.
+  const [planStart, planEnd] = useWatch({ control: plan.control, name: ['startDate', 'endDate'] })
+
+  // Both forms are checked together; every asset row must lie inside the plan's dates.
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     void plan.handleSubmit(async (p) => {
       const ok = await trigger.trigger()
       if (!ok) return
       const t = trigger.getValues()
-      if (t.startDate < p.startDate || (p.endDate !== '' && t.startDate > p.endDate)) {
-        trigger.setError('startDate', { message: 'Between the plan’s start and end dates.' })
+      const outside = rowsOutsidePlan(t.rows, p.startDate, p.endDate)
+      if (outside.length > 0) {
+        outside.forEach((o) =>
+          trigger.setError(`rows.${o.index}.${o.field}`, { message: o.message }),
+        )
         return
       }
       create.mutate(
@@ -112,13 +119,19 @@ function NewPlanForm({
         title="First trigger"
         description="The maintenance of one kind of asset: its checklist, how often and which assets. One work order per asset at each due day."
       >
-        <TriggerFields
-          register={trigger.register}
-          control={trigger.control}
-          errors={trigger.formState.errors}
-          checklists={checklists}
+        <TriggerFields form={trigger} checklists={checklists} />
+      </FormSection>
+      <FormSection
+        wide
+        title="Assets and locations"
+        description="Choose the location, then its asset, and the dates. The technician opens once the row is complete; empty means you assign each work order."
+      >
+        <TriggerAssetRows
+          form={trigger}
           technicians={technicians}
           assets={assets}
+          planStart={planStart}
+          planEnd={planEnd}
         />
       </FormSection>
       <FormActions error={create.error && <Alert>{create.error.message}</Alert>}>

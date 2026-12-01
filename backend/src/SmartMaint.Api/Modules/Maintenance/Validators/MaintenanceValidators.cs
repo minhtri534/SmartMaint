@@ -55,6 +55,19 @@ public sealed class TriggerRequestValidator : AbstractValidator<TriggerRequest>
         RuleFor(x => x.Assets).NotEmpty().WithMessage("Choose at least one asset.")
             .Must(a => a.Count <= MaxAssets).WithMessage($"At most {MaxAssets} assets in a trigger.")
             .Must(a => a.Select(x => x.AssetId).Distinct().Count() == a.Count).WithMessage("An asset is listed twice.");
+        RuleForEach(x => x.Assets).SetValidator(new TriggerAssetRequestValidator());
+    }
+}
+
+/// <summary>One asset row: an asset, and an end date on or after its start date (both required, Leader 01/12).</summary>
+public sealed class TriggerAssetRequestValidator : AbstractValidator<TriggerAssetRequest>
+{
+    public TriggerAssetRequestValidator()
+    {
+        RuleFor(x => x.AssetId).GreaterThan(0).WithMessage("Choose an asset.");
+        RuleFor(x => x.StartDate).NotEmpty().WithMessage("Choose the start date.");
+        RuleFor(x => x.EndDate).NotEmpty().WithMessage("Choose the end date.")
+            .GreaterThanOrEqualTo(x => x.StartDate).WithMessage("The end date cannot be before the start date.");
     }
 }
 
@@ -69,10 +82,11 @@ public sealed class NewPlanRequestValidator : AbstractValidator<NewPlanRequest>
         RuleFor(x => x.EndDate).GreaterThanOrEqualTo(x => x.StartDate).When(x => x.EndDate is not null)
             .WithMessage("The end date cannot be before the start date.");
         RuleFor(x => x.Trigger).NotNull().SetValidator(new TriggerRequestValidator());
-        RuleFor(x => x.Trigger.StartDate).GreaterThanOrEqualTo(x => x.StartDate)
-            .When(x => x.Trigger is not null).WithMessage("The first due day cannot be before the plan starts.");
-        RuleFor(x => x.Trigger.StartDate).LessThanOrEqualTo(x => x.EndDate!.Value)
-            .When(x => x.Trigger is not null && x.EndDate is not null).WithMessage("The first due day cannot be after the plan ends.");
+        // Every asset row lies inside the plan's dates (the service checks the same for the other trigger endpoints).
+        RuleFor(x => x).Must(x => x.Trigger?.Assets is null || x.Trigger.Assets.All(a => a.StartDate >= x.StartDate))
+            .OverridePropertyName("Trigger.Assets").WithMessage("An asset cannot start before the plan starts.");
+        RuleFor(x => x).Must(x => x.Trigger?.Assets is null || x.EndDate is null || x.Trigger.Assets.All(a => a.EndDate <= x.EndDate))
+            .OverridePropertyName("Trigger.Assets").WithMessage("An asset cannot end after the plan ends.");
     }
 }
 

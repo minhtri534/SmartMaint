@@ -26,7 +26,7 @@ internal static class MaintenanceErrors
             "All assets of a plan must be in the same building, one of the buildings you look after.");
 
     public static AppException StartInPast() =>
-        new(ErrorKind.BadRequest, "maintenance.start_in_past", "The first due day cannot be in the past.");
+        new(ErrorKind.BadRequest, "maintenance.start_in_past", "An asset's start date cannot be in the past.");
 
     public static AppException UnknownTechnician() =>
         new(ErrorKind.BadRequest, "maintenance.unknown_technician", "One of the technicians is not an active technician.");
@@ -46,7 +46,7 @@ internal static class MaintenanceErrors
 
     public static AppException TriggerOutsidePlan() =>
         new(ErrorKind.BadRequest, "maintenance.trigger_outside_plan",
-            "Every trigger's first due day must be between the plan's start and end dates.");
+            "Every asset's start and end dates must be between the plan's start and end dates.");
 
     public static AppException AssetInAnotherTrigger() =>
         new(ErrorKind.BadRequest, "maintenance.asset_in_another_trigger",
