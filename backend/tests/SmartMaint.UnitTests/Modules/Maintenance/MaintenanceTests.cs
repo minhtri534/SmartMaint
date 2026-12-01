@@ -38,17 +38,29 @@ public sealed class MaintenanceTests : CaseTestBase
     private NewPlanRequest NewPlan(params Asset[] assets) =>
         new("Split AC service", null, Today, null, NewTrigger(1, FrequencyUnit.Month, assets));
 
+    /// <summary>Each asset row (Leader 01/12): from the day after tomorrow to a year from today, with Technician.</summary>
     private TriggerRequest NewTrigger(int every, FrequencyUnit unit, params Asset[] assets) => new(
-        _acChecklist.Id, CasePriority.Normal, 1.5m, every, unit, 3, Today.AddDays(2),
-        assets.Select(a => new TriggerAssetRequest(a.Id, Technician.Id)).ToList());
+        _acChecklist.Id, CasePriority.Normal, 1.5m, every, unit, 3,
+        assets.Select(a => new TriggerAssetRequest(a.Id, Technician.Id, Today.AddDays(2), Today.AddYears(1))).ToList());
+
+    /// <summary>The same trigger with every asset row starting on <paramref name="start"/>.</summary>
+    private static TriggerRequest Starting(TriggerRequest r, DateOnly start) =>
+        r with { Assets = r.Assets.Select(a => a with { StartDate = start }).ToList() };
+
+    /// <summary>The same new plan ending on <paramref name="end"/>, its asset rows too.</summary>
+    private static NewPlanRequest Ending(NewPlanRequest r, DateOnly end) => r with
+    {
+        EndDate = end,
+        Trigger = r.Trigger with { Assets = r.Trigger.Assets.Select(a => a with { EndDate = end }).ToList() },
+    };
 
     /// <summary>What the plan form sends for a saved plan, unchanged.</summary>
     private static PlanRequest PlanOf(PlanDetailResponse p) => new(p.Name, p.Description, p.StartDate, p.EndDate);
 
     /// <summary>What the trigger form sends for a saved trigger, unchanged.</summary>
     private static TriggerRequest TriggerOf(PlanTriggerResponse t) => new(
-        t.ChecklistId, t.Priority, t.EstimatedHours, t.Frequency, t.FrequencyType, t.LeadDays, t.StartDate,
-        t.Assets.Select(a => new TriggerAssetRequest(a.AssetId, a.Technician?.Id)).ToList());
+        t.ChecklistId, t.Priority, t.EstimatedHours, t.Frequency, t.FrequencyType, t.LeadDays,
+        t.Assets.Select(a => new TriggerAssetRequest(a.AssetId, a.Technician?.Id, a.StartDate, a.EndDate!.Value)).ToList());
 
     private Asset AcInRoomA2 => Db.Assets.Single(a => a.Name == "AC 502");
 
@@ -155,7 +167,7 @@ public sealed class MaintenanceTests : CaseTestBase
     {
         As(Staff);
         var request = NewPlan(AcInRoomA);
-        request = request with { Trigger = request.Trigger with { StartDate = Today.AddDays(-3) } };
+        request = request with { Trigger = Starting(request.Trigger, Today.AddDays(-3)) };
 
         Assert.Equal("maintenance.start_in_past", await ErrorCodeAsync(() => Plans.CreateAsync(request, default)));
     }
@@ -254,10 +266,9 @@ public sealed class MaintenanceTests : CaseTestBase
         };
         Db.CaseChecklists.Add(filters);
         await Db.SaveChangesAsync();
-        var second = NewTrigger(3, FrequencyUnit.Month, AcInRoomA2) with
-        {
-            ChecklistId = filters.Id, Priority = CasePriority.High, StartDate = Today.AddDays(10),
-        };
+        var second = Starting(
+            NewTrigger(3, FrequencyUnit.Month, AcInRoomA2) with { ChecklistId = filters.Id, Priority = CasePriority.High },
+            Today.AddDays(10));
         var id = await ActivePlanAsync(NewPlan(AcInRoomA), second);
 
         Assert.Equal(1, await Generator.RunOnceAsync(default)); // AC 501 is due in 2 days, AC 502 in 10
@@ -305,7 +316,7 @@ public sealed class MaintenanceTests : CaseTestBase
     [Trait(TestType.Key, TestType.Boundary)]
     public void Validator_NewPlan_FirstDueDayOnTheEndDateIsValidTheDayAfterIsNot()
     {
-        var onEnd = NewPlan(AcInRoomA) with { EndDate = Today.AddDays(2) };
+        var onEnd = Ending(NewPlan(AcInRoomA), Today.AddDays(2));
         var afterEnd = onEnd with { EndDate = Today.AddDays(1) };
 
         Assert.True(new NewPlanRequestValidator().Validate(onEnd).IsValid);
@@ -317,7 +328,7 @@ public sealed class MaintenanceTests : CaseTestBase
     public async Task ExtendPlan_OnlyTheEndDateMoved_KeepsRunningWithoutApproval()
     {
         // One due day only (the plan ends on the first due day): after its work order nothing is left to make.
-        var id = await ActivePlanAsync(NewPlan(AcInRoomA) with { EndDate = Today.AddDays(2) });
+        var id = await ActivePlanAsync(Ending(NewPlan(AcInRoomA), Today.AddDays(2)));
         await Generator.RunOnceAsync(default);
         As(Staff);
         var expired = await Plans.GetAsync(id, default);
@@ -353,7 +364,7 @@ public sealed class MaintenanceTests : CaseTestBase
     [Trait(TestType.Key, TestType.Abnormal)]
     public async Task DeleteTrigger_ThatMadeWorkOrders_Throws()
     {
-        var id = await ActivePlanAsync(NewPlan(AcInRoomA), NewTrigger(1, FrequencyUnit.Year, AcInRoomA2) with { StartDate = Today.AddDays(20) });
+        var id = await ActivePlanAsync(NewPlan(AcInRoomA), Starting(NewTrigger(1, FrequencyUnit.Year, AcInRoomA2), Today.AddDays(20)));
         await Generator.RunOnceAsync(default); // only AC 501 (trigger 1) is due
         As(Staff);
         var first = (await Plans.GetAsync(id, default)).Triggers[0];
@@ -384,6 +395,125 @@ public sealed class MaintenanceTests : CaseTestBase
 
         Assert.Single(saved.Triggers);
         Assert.Equal(TriggerStatus.PendingApproval, saved.Status);
+    }
+
+    // ----- asset rows (Leader 01/12: each asset row has its own start, end and technician, like UpKeep) -----
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Trigger_RowsWithOwnStartAndTechnician_EachWorkOrderFollowsItsRow()
+    {
+        var trigger = NewTrigger(1, FrequencyUnit.Month, AcInRoomA, AcInRoomA2) with
+        {
+            Assets =
+            [
+                new TriggerAssetRequest(AcInRoomA.Id, Technician.Id, Today.AddDays(2), Today.AddYears(1)),
+                new TriggerAssetRequest(AcInRoomA2.Id, Technician2.Id, Today.AddDays(6), Today.AddYears(1)),
+            ],
+        };
+        await ActivePlanAsync(NewPlan(AcInRoomA) with { Trigger = trigger });
+
+        Assert.Equal(1, await Generator.RunOnceAsync(default)); // AC 501 due in 2 days (3 days ahead); AC 502 in 6
+        Clock.Now = Clock.Now.AddDays(3);
+        Assert.Equal(1, await Generator.RunOnceAsync(default));
+
+        var first = Db.Cases.Single(c => c.AssetId == AcInRoomA.Id && c.TriggerWorkOrderId != null);
+        var second = Db.Cases.Single(c => c.AssetId == AcInRoomA2.Id && c.TriggerWorkOrderId != null);
+        Assert.Equal(Technician.Id, first.AssignedTechnicianId);
+        Assert.Equal(Technician2.Id, second.AssignedTechnicianId);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task AddTrigger_RowEndsAfterThePlan_Throws()
+    {
+        As(Staff);
+        var plan = await Plans.CreateAsync(Ending(NewPlan(AcInRoomA), Today.AddDays(30)), default);
+
+        // NewTrigger's rows end a year from today, after the plan's end
+        var code = await ErrorCodeAsync(() => Plans.AddTriggerAsync(plan.Id, NewTrigger(1, FrequencyUnit.Month, AcInRoomA2), default));
+
+        Assert.Equal("maintenance.trigger_outside_plan", code);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public void Validator_RowEndBeforeItsStart_IsInvalid()
+    {
+        var request = NewTrigger(1, FrequencyUnit.Month, AcInRoomA) with
+        {
+            Assets = [new TriggerAssetRequest(AcInRoomA.Id, null, Today.AddDays(5), Today.AddDays(4))],
+        };
+
+        var result = new TriggerRequestValidator().Validate(request);
+
+        Assert.Contains(result.Errors, e => e.ErrorMessage.Contains("end date cannot be before the start date"));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public void Schedule_RowEndDay_StopsTheRowEvenBeforeTheTriggerEnds()
+    {
+        var trigger = new MaintenanceWorkOrderDetail
+        {
+            Frequency = 1, FrequencyType = FrequencyUnit.Week, LeadDays = 0, EndDate = new DateOnly(2026, 12, 31),
+        };
+        var asset = new MaintenanceWorkOrderAsset
+        {
+            StartTime = new DateOnly(2026, 11, 1), EndTime = new DateOnly(2026, 11, 8), LastDueDate = new DateOnly(2026, 11, 1),
+        };
+
+        Assert.Equal(new DateOnly(2026, 11, 8), MaintenanceSchedule.NextDue(asset, trigger));
+        asset.LastDueDate = new DateOnly(2026, 11, 8);
+        Assert.Null(MaintenanceSchedule.NextDue(asset, trigger));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task UpdatePlan_EndMovedEarlier_RowsEndingWithThePlanFollowEarlierRowsKeepTheirs()
+    {
+        As(Staff);
+        var request = Ending(NewPlan(AcInRoomA), Today.AddYears(1));
+        request = request with
+        {
+            Trigger = request.Trigger with
+            {
+                Assets =
+                [
+                    new TriggerAssetRequest(AcInRoomA.Id, null, Today.AddDays(2), Today.AddYears(1)),
+                    new TriggerAssetRequest(AcInRoomA2.Id, null, Today.AddDays(2), Today.AddDays(60)),
+                ],
+            },
+        };
+        var plan = await Plans.CreateAsync(request, default);
+
+        var saved = await Plans.UpdateAsync(plan.Id, PlanOf(plan) with { EndDate = Today.AddDays(90) }, default);
+
+        var rows = Assert.Single(saved.Triggers).Assets.ToDictionary(a => a.AssetId);
+        Assert.Equal(Today.AddDays(90), rows[AcInRoomA.Id].EndDate);  // ended with the plan: follows it
+        Assert.Equal(Today.AddDays(60), rows[AcInRoomA2.Id].EndDate); // ends earlier: keeps its own
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task EditTrigger_OneRowStartMoved_OnlyThatRowStartsOver()
+    {
+        var id = await ActivePlanAsync(NewPlan(AcInRoomA, AcInRoomA2));
+        Assert.Equal(2, await Generator.RunOnceAsync(default)); // both due the day after tomorrow
+        As(Staff);
+        var trigger = Assert.Single((await Plans.GetAsync(id, default)).Triggers);
+        var request = TriggerOf(trigger);
+        request = request with
+        {
+            Assets = request.Assets.Select(a => a.AssetId == AcInRoomA2.Id ? a with { StartDate = Today.AddDays(10) } : a).ToList(),
+        };
+
+        var edited = await Plans.UpdateTriggerAsync(id, trigger.Id, request, default);
+
+        var rows = Assert.Single(edited.Triggers).Assets.ToDictionary(a => a.AssetId);
+        Assert.Equal(Today.AddDays(2), rows[AcInRoomA.Id].LastDueDate); // untouched row keeps its position
+        Assert.Null(rows[AcInRoomA2.Id].LastDueDate);                   // moved row starts over
+        Assert.Equal(Today.AddDays(10), rows[AcInRoomA2.Id].NextDueDate);
     }
 
     // ----- generator -----

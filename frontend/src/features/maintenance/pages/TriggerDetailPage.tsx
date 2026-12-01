@@ -87,12 +87,17 @@ function TriggerView({ p, t }: { p: PlanDetail; t: PlanTrigger }) {
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <Card>
-          <CardHeader title="Assets" aside={`${t.assets.length}`} />
-          {/* Meeting note 01/12: a vertical list, one asset per row. */}
+          <CardHeader title="Assets and locations" aside={`${t.assets.length}`} />
+          {/* Leader 01/12: each asset row has its own dates and technician (like UpKeep). */}
           <ul className="divide-rule -mt-2 divide-y">
             {t.assets.map((a) => (
               <li key={a.assetId} className="flex flex-col gap-0.5 py-3 text-sm">
-                <div className="font-medium">{a.assetName}</div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="font-medium">{a.assetName}</span>
+                  <span className="text-muted text-[13px] tabular-nums">
+                    {formatDate(a.startDate)} – {a.endDate ? formatDate(a.endDate) : 'plan end'}
+                  </span>
+                </div>
                 <div className="text-muted text-[13px]">
                   {a.roomName} · {a.technician?.fullName ?? 'Staff assigns'}
                   {a.isRetired && ' · retired, skipped'}
@@ -119,7 +124,7 @@ function TriggerView({ p, t }: { p: PlanDetail; t: PlanTrigger }) {
               {t.estimatedHours ? `${t.estimatedHours} h per asset` : '—'}
             </Row>
             <Row label="Repeats">{everyText(t.frequency, t.frequencyType)}</Row>
-            <Row label="First due day">{formatDate(t.startDate)}</Row>
+            <Row label="First start">{formatDate(t.startDate)}</Row>
             <Row label="Made ahead">
               {t.leadDays} {t.leadDays === 1 ? 'day' : 'days'} before due
             </Row>

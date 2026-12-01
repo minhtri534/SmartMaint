@@ -22,14 +22,19 @@ public sealed record ChecklistResponse(
 
 // ----- plans (ERD: MaintenanceTriggers + MaintenanceWorkOrderDetails + MaintenanceWorkOrderAssets) ----------------
 // Like UpKeep. Meeting note 01/12 (decision 21): the plan holds title, description, start and end date; each trigger
-// holds the maintenance of one kind of asset (checklist, urgency, hours, how often, first due day, assets).
-
-/// <summary>One asset of a trigger and its default technician (empty = the staff assigns each work order).</summary>
-public sealed record TriggerAssetRequest(long AssetId, long? TechnicianId);
+// holds the maintenance of one kind of asset (checklist, urgency, hours, how often, assets). Leader 01/12: each asset
+// row has its own start date, end date and technician (the trigger's first due day and technician moved into the rows).
 
 /// <summary>
-/// One trigger: a work order per asset every <see cref="Frequency"/> <see cref="FrequencyType"/>s from
-/// <see cref="StartDate"/> (inside the plan's dates), made <see cref="LeadDays"/> days ahead, with this checklist.
+/// One asset row of a trigger (Leader 01/12, like UpKeep's "Assets &amp; Locations"): the asset, its first due day
+/// (<see cref="StartDate"/>) and last day (<see cref="EndDate"/>), both inside the plan's dates, and its default
+/// technician (empty = the staff assigns each work order). ERD: MaintenanceWorkOrderAssets(StartTime, EndTime, Technician).
+/// </summary>
+public sealed record TriggerAssetRequest(long AssetId, long? TechnicianId, DateOnly StartDate, DateOnly EndDate);
+
+/// <summary>
+/// One trigger: a work order per asset every <see cref="Frequency"/> <see cref="FrequencyType"/>s from that asset's
+/// start date to its end date, made <see cref="LeadDays"/> days ahead, with this checklist.
 /// </summary>
 public sealed record TriggerRequest(
     long ChecklistId,
@@ -38,7 +43,6 @@ public sealed record TriggerRequest(
     int Frequency,
     FrequencyUnit FrequencyType,
     int LeadDays,
-    DateOnly StartDate,
     IReadOnlyList<TriggerAssetRequest> Assets);
 
 /// <summary>PM-02, the plan itself. Its end date (empty = no end) is the end of every trigger; moving it extends.</summary>
@@ -71,6 +75,7 @@ public sealed record PlanAssetResponse(
     string RoomName,
     PersonRef? Technician,
     DateOnly StartDate,
+    DateOnly? EndDate,
     DateOnly? LastDueDate,
     DateOnly? NextDueDate,
     bool IsRetired);

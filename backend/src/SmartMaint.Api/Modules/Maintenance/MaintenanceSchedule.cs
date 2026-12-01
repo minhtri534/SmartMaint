@@ -18,11 +18,14 @@ public static class MaintenanceSchedule
         _ => throw new ArgumentOutOfRangeException(nameof(unit)),
     };
 
-    /// <summary>The next due day of an asset after its last work order (or its start day), or null after its end day.</summary>
+    /// <summary>
+    /// The next due day of an asset after its last work order (or its start day), or null after its end day. Since 01/12
+    /// each asset row has its own start and end day (ERD: MaintenanceWorkOrderAssets.StartTime / EndTime).
+    /// </summary>
     public static DateOnly? NextDue(MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger)
     {
         var next = asset.LastDueDate is { } last ? After(last, trigger) : asset.StartTime;
-        return InRange(next, trigger);
+        return InRange(next, asset, trigger);
     }
 
     /// <summary>
@@ -32,7 +35,7 @@ public static class MaintenanceSchedule
     public static DateOnly? DueToGenerate(MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger, DateOnly today)
     {
         DateOnly? found = null;
-        for (var due = NextDue(asset, trigger); due is { } d && d.AddDays(-trigger.LeadDays) <= today; due = InRange(After(d, trigger), trigger))
+        for (var due = NextDue(asset, trigger); due is { } d && d.AddDays(-trigger.LeadDays) <= today; due = InRange(After(d, trigger), asset, trigger))
         {
             found = d;
         }
@@ -40,9 +43,16 @@ public static class MaintenanceSchedule
         return found;
     }
 
-    /// <summary>Expired = it has an end day and none of its (still used) assets has a due day left.</summary>
-    public static bool Expired(MaintenanceWorkOrderDetail trigger) =>
-        trigger.EndDate is not null && trigger.Assets.Where(a => !a.Asset.IsRetired).All(a => NextDue(a, trigger) is null);
+    /// <summary>Expired = every (still used) asset has an end day and none of them has a due day left.</summary>
+    public static bool Expired(MaintenanceWorkOrderDetail trigger)
+    {
+        var used = trigger.Assets.Where(a => !a.Asset.IsRetired).ToList();
+        return used.All(a => EndOf(a, trigger) is not null && NextDue(a, trigger) is null);
+    }
+
+    /// <summary>The asset row's last day (Leader 01/12: each row has one); old rows without one follow the trigger's.</summary>
+    public static DateOnly? EndOf(MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger) =>
+        asset.EndTime ?? trigger.EndDate;
 
     /// <summary>Length of one period in days (months = 30), used for "recently repaired" (G3: 10% of the period, P04).</summary>
     public static int PeriodDays(MaintenanceWorkOrderDetail trigger) => trigger.FrequencyType switch
@@ -56,7 +66,6 @@ public static class MaintenanceSchedule
     private static DateOnly After(DateOnly day, MaintenanceWorkOrderDetail trigger) =>
         AddPeriods(day, 1, trigger.Frequency, trigger.FrequencyType);
 
-    // The trigger's end day (the asset rows keep a copy for the code deployed before 19/11).
-    private static DateOnly? InRange(DateOnly day, MaintenanceWorkOrderDetail trigger) =>
-        trigger.EndDate is { } end && day > end ? null : day;
+    private static DateOnly? InRange(DateOnly day, MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger) =>
+        EndOf(asset, trigger) is { } end && day > end ? null : day;
 }

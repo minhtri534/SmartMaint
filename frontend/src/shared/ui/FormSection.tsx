@@ -12,6 +12,7 @@ export function FormSection({
   title,
   description,
   aside,
+  wide = false,
   children,
 }: {
   title: string
@@ -19,8 +20,25 @@ export function FormSection({
   description?: ReactNode
   /** A short fact on the right of the title, e.g. "2 chosen". */
   aside?: ReactNode
+  /** The card takes the whole width under its title (a table of rows, e.g. a trigger's assets). */
+  wide?: boolean
   children: ReactNode
 }) {
+  if (wide) {
+    return (
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <div>
+            <h2 className="text-section font-semibold">{title}</h2>
+            {description && <p className="text-muted mt-1 text-sm">{description}</p>}
+          </div>
+          {aside && <div className="text-muted text-xs tabular-nums">{aside}</div>}
+        </div>
+        <div className="bg-surface border-border rounded-card min-w-0 border p-5">{children}</div>
+      </section>
+    )
+  }
+
   return (
     <section className={COLUMNS}>
       <div className="lg:pt-5">

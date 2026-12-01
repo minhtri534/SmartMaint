@@ -125,7 +125,7 @@ internal sealed class MaintenancePlanService(
         var buildingId = await CheckTriggerAsync(plan, null, request.Trigger, cancellationToken);
         var trigger = new MaintenanceWorkOrderDetail();
         plan.Details.Add(trigger);
-        await ApplyTriggerAsync(plan, trigger, request.Trigger, startMoved: true, cancellationToken);
+        await ApplyTriggerAsync(plan, trigger, request.Trigger, cancellationToken);
         Sync(plan);
         db.MaintenanceTriggers.Add(plan);
         await NotifyManagersAsync(buildingId, $"Maintenance plan \"{plan.Name}\" waits for your approval.", cancellationToken);
@@ -153,6 +153,7 @@ internal sealed class MaintenancePlanService(
         if (plan.Status is TriggerStatus.Active or TriggerStatus.Paused && onlyEnd)
         {
             // Only the end date moved: the approved plan keeps running (decision 18/11, "extend without approval").
+            FollowPlanEnd(plan, plan.EndDate, request.EndDate);
             plan.EndDate = request.EndDate;
             Sync(plan);
             SkipPastDueDays(plan);
@@ -166,6 +167,7 @@ internal sealed class MaintenancePlanService(
                 throw MaintenanceErrors.StartInPast();
             }
 
+            FollowPlanEnd(plan, plan.EndDate, request.EndDate);
             ApplyPlan(plan, name, description, request.StartDate, request.EndDate);
             Sync(plan);
             await BackToApprovalAsync(plan, cancellationToken);
@@ -189,7 +191,7 @@ internal sealed class MaintenancePlanService(
         await CheckTriggerAsync(plan, null, request, cancellationToken);
         var trigger = new MaintenanceWorkOrderDetail();
         plan.Details.Add(trigger);
-        await ApplyTriggerAsync(plan, trigger, request, startMoved: true, cancellationToken);
+        await ApplyTriggerAsync(plan, trigger, request, cancellationToken);
         Sync(plan);
         await BackToApprovalAsync(plan, cancellationToken);
         Audit(plan, AuditOperation.Update, "add trigger");
@@ -208,7 +210,7 @@ internal sealed class MaintenancePlanService(
         }
 
         await CheckTriggerAsync(plan, trigger, request, cancellationToken);
-        await ApplyTriggerAsync(plan, trigger, request, startMoved: trigger.StartDate != request.StartDate, cancellationToken);
+        await ApplyTriggerAsync(plan, trigger, request, cancellationToken);
         Sync(plan);
         await BackToApprovalAsync(plan, cancellationToken);
         Audit(plan, AuditOperation.Update, "edit trigger");
@@ -344,10 +346,12 @@ internal sealed class MaintenancePlanService(
     /// <summary>A new first due day or plan start cannot be in the past (one day of slack for the time zone).</summary>
     private DateOnly Earliest => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(-1);
 
-    /// <summary>Every trigger's first due day lies inside the plan's dates.</summary>
+    /// <summary>
+    /// New plan dates: every asset row still starts inside them (its end follows the plan's end, see FollowPlanEnd).
+    /// </summary>
     private static void CheckWindow(IEnumerable<MaintenanceWorkOrderDetail> triggers, DateOnly? start, DateOnly? end)
     {
-        if (triggers.Any(t => !Inside(t.StartDate, start, end)))
+        if (triggers.SelectMany(t => t.Assets).Any(a => !Inside(a.StartTime, start, end)))
         {
             throw MaintenanceErrors.TriggerOutsidePlan();
         }
@@ -359,7 +363,8 @@ internal sealed class MaintenancePlanService(
     /// <summary>
     /// Checks one trigger and returns the plan's building: its checklist exists, its assets are in service, in one building
     /// the caller looks after and the same as the plan's other triggers, none of them in another trigger of the plan; its
-    /// technicians are active; its first due day lies inside the plan's dates and, when new or moved, not in the past.
+    /// technicians are active; each asset row's start and end lie inside the plan's dates, and a row's start that is new or
+    /// moved is not in the past.
     /// </summary>
     private async Task<long> CheckTriggerAsync(
         MaintenanceTrigger plan, MaintenanceWorkOrderDetail? existing, TriggerRequest request, CancellationToken cancellationToken)
@@ -369,14 +374,18 @@ internal sealed class MaintenancePlanService(
             throw MaintenanceErrors.ChecklistNotFound();
         }
 
-        if ((existing is null || existing.StartDate != request.StartDate) && request.StartDate < Earliest)
+        foreach (var row in request.Assets)
         {
-            throw MaintenanceErrors.StartInPast();
-        }
+            var before = existing?.Assets.SingleOrDefault(a => a.AssetId == row.AssetId);
+            if ((before is null || before.StartTime != row.StartDate) && row.StartDate < Earliest)
+            {
+                throw MaintenanceErrors.StartInPast();
+            }
 
-        if (!Inside(request.StartDate, plan.StartDate, plan.EndDate))
-        {
-            throw MaintenanceErrors.TriggerOutsidePlan();
+            if (!Inside(row.StartDate, plan.StartDate, plan.EndDate) || !Inside(row.EndDate, plan.StartDate, plan.EndDate))
+            {
+                throw MaintenanceErrors.TriggerOutsidePlan();
+            }
         }
 
         var assetIds = request.Assets.Select(a => a.AssetId).Distinct().ToList();
@@ -417,9 +426,8 @@ internal sealed class MaintenancePlanService(
     private static bool Same(MaintenanceWorkOrderDetail t, TriggerRequest r) =>
         t.ChecklistId == r.ChecklistId && t.PriorityLevel.Code == r.Priority && t.EstimatedHours == r.EstimatedHours
         && t.Frequency == r.Frequency && t.FrequencyType == r.FrequencyType && t.LeadDays == r.LeadDays
-        && t.StartDate == r.StartDate
-        && t.Assets.OrderBy(a => a.AssetId).Select(a => (a.AssetId, a.TechnicianId))
-            .SequenceEqual(r.Assets.OrderBy(a => a.AssetId).Select(a => (a.AssetId, a.TechnicianId)));
+        && t.Assets.OrderBy(a => a.AssetId).Select(a => (a.AssetId, a.TechnicianId, a.StartTime, a.EndTime))
+            .SequenceEqual(r.Assets.OrderBy(a => a.AssetId).Select(a => (a.AssetId, a.TechnicianId, a.StartDate, (DateOnly?)a.EndDate)));
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
@@ -432,7 +440,7 @@ internal sealed class MaintenancePlanService(
     }
 
     private async Task ApplyTriggerAsync(
-        MaintenanceTrigger plan, MaintenanceWorkOrderDetail trigger, TriggerRequest r, bool startMoved, CancellationToken cancellationToken)
+        MaintenanceTrigger plan, MaintenanceWorkOrderDetail trigger, TriggerRequest r, CancellationToken cancellationToken)
     {
         trigger.ChecklistId = r.ChecklistId;
         trigger.EstimatedHours = r.EstimatedHours;
@@ -440,42 +448,62 @@ internal sealed class MaintenancePlanService(
         trigger.Frequency = r.Frequency;
         trigger.FrequencyType = r.FrequencyType;
         trigger.LeadDays = r.LeadDays;
-        trigger.StartDate = r.StartDate;
+        // The ERD column keeps the trigger's first due day: the earliest start of its asset rows.
+        trigger.StartDate = r.Assets.Min(a => a.StartDate);
 
-        // Changes only what differs: an asset that stays keeps its schedule position (LastDueDate), so an edit never
-        // makes a work order twice; removing and re-adding the same (trigger, asset) key in one save is not allowed by EF.
+        // Changes only what differs: an asset that stays keeps its schedule position (LastDueDate) unless its own start
+        // moved, so an edit never makes a work order twice; removing and re-adding the same (trigger, asset) key in one save
+        // is not allowed by EF.
         db.MaintenanceWorkOrderAssets.RemoveRange(trigger.Assets.Where(a => r.Assets.All(x => x.AssetId != a.AssetId)).ToList());
         foreach (var x in r.Assets)
         {
             var row = trigger.Assets.SingleOrDefault(a => a.AssetId == x.AssetId);
             if (row is null)
             {
-                row = new MaintenanceWorkOrderAsset { AssetId = x.AssetId, StartTime = r.StartDate };
+                row = new MaintenanceWorkOrderAsset { AssetId = x.AssetId, StartTime = x.StartDate };
                 trigger.Assets.Add(row);
             }
-            else if (startMoved)
+            else if (row.StartTime != x.StartDate)
             {
-                row.StartTime = r.StartDate;
+                row.StartTime = x.StartDate;
                 row.LastDueDate = null;
             }
 
+            row.EndTime = x.EndDate;
             row.TechnicianId = x.TechnicianId;
         }
     }
 
     /// <summary>
-    /// The plan's end date is every trigger's (and asset's) end, so the schedule and the work order job need no change; the
-    /// plan's own schedule columns (ERD) keep the first trigger's values for the code deployed before 19/11.
+    /// The plan's end date moved: the asset rows that ended with the plan (or now end after it) follow it, so moving the end
+    /// later still extends a running plan (decision 18/11); rows that end earlier keep their own end.
+    /// </summary>
+    private static void FollowPlanEnd(MaintenanceTrigger plan, DateOnly? oldEnd, DateOnly? newEnd)
+    {
+        if (oldEnd == newEnd)
+        {
+            return;
+        }
+
+        foreach (var row in plan.Details.SelectMany(d => d.Assets))
+        {
+            if (row.EndTime == oldEnd || (newEnd is { } end && row.EndTime > end))
+            {
+                row.EndTime = newEnd;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The plan's end date stays the triggers' end (ERD column; old asset rows without an end follow it); each asset row
+    /// keeps its own end since 01/12. The plan's own schedule columns (ERD) keep the first trigger's values for the code
+    /// deployed before 19/11.
     /// </summary>
     private static void Sync(MaintenanceTrigger plan)
     {
         foreach (var trigger in plan.Details)
         {
             trigger.EndDate = plan.EndDate;
-            foreach (var asset in trigger.Assets)
-            {
-                asset.EndTime = plan.EndDate;
-            }
         }
 
         var first = plan.Details.OrderBy(d => d.Id == 0 ? long.MaxValue : d.Id).FirstOrDefault();
@@ -552,7 +580,7 @@ internal sealed class MaintenancePlanService(
                     .Select(a => new PlanAssetResponse(
                         a.AssetId, a.Asset.Name, a.Asset.Room.RoomNumber,
                         a.Technician is null ? null : new PersonRef(a.Technician.Id, a.Technician.FullName),
-                        a.StartTime, a.LastDueDate, MaintenanceSchedule.NextDue(a, d), a.Asset.IsRetired))
+                        a.StartTime, MaintenanceSchedule.EndOf(a, d), a.LastDueDate, MaintenanceSchedule.NextDue(a, d), a.Asset.IsRetired))
                     .ToList();
                 return new PlanTriggerResponse(
                     d.Id, d.ChecklistId, d.Checklist.Name, d.Checklist.Tasks.Count, d.EstimatedHours, d.PriorityLevel.Code,
