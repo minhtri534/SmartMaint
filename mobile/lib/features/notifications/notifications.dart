@@ -31,10 +31,10 @@ class AppNotification {
   }
 }
 
-/// GET /api/notifications — the caller's own, last 90 days, newest first. Re-read every minute while the app is open
-/// (Leader 26/11: in-app only, no push).
+/// GET /api/notifications — the caller's own, last 90 days, newest first. New ones arrive over the realtime socket
+/// (01/12, app/realtime_bridge.dart refreshes this); a slow re-read stays as a safety net if the socket cannot connect.
 final notificationsProvider = FutureProvider<List<AppNotification>>((ref) async {
-  final timer = Timer(const Duration(minutes: 1), ref.invalidateSelf);
+  final timer = Timer(const Duration(minutes: 5), ref.invalidateSelf);
   ref.onDispose(timer.cancel);
   return ref.watch(apiClientProvider).get(
         '/notifications',

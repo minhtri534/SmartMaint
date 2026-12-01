@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SmartMaint.Api.Common.Realtime;
 using SmartMaint.Api.Data;
 using SmartMaint.Api.Data.Interceptors;
 
@@ -19,10 +20,14 @@ internal static class DatabaseServiceCollectionExtensions
         services.AddOptions<DatabaseOptions>().Bind(configuration.GetSection(DatabaseOptions.SectionName));
 
         services.AddSingleton<TimestampInterceptor>();
+        // Realtime (01/12): every save puts what changed on the queue; the socket list lives for the whole app.
+        services.AddSingleton<RealtimeQueue>();
+        services.AddSingleton<ConnectionRegistry>();
+        services.AddSingleton<RealtimeInterceptor>();
         services.AddDbContext<AppDbContext>((sp, options) => options
             .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history"))
             .UseSnakeCaseNamingConvention()
-            .AddInterceptors(sp.GetRequiredService<TimestampInterceptor>()));
+            .AddInterceptors(sp.GetRequiredService<TimestampInterceptor>(), sp.GetRequiredService<RealtimeInterceptor>()));
 
         services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 

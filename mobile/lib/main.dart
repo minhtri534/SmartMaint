@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'app/realtime_bridge.dart';
 import 'app/router.dart';
 import 'app/theme.dart';
 
@@ -17,6 +18,8 @@ class SmartMaintApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Opens the realtime socket while someone is signed in (and closes it on sign-out).
+    ref.watch(realtimeBridgeProvider);
     return MaterialApp.router(
       title: 'SmartMaint',
       debugShowCheckedModeBanner: false,

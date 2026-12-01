@@ -1,5 +1,6 @@
 using SmartMaint.Api.Common.Configuration;
 using SmartMaint.Api.Common.Extensions;
+using SmartMaint.Api.Common.Realtime;
 using SmartMaint.Api.Data.Seed;
 using SmartMaint.Api.Modules;
 
@@ -38,6 +39,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapRealtime();
 app.MapHealthChecks("/health").AllowAnonymous();
 
 await DatabaseInitializer.InitializeAsync(app.Services);

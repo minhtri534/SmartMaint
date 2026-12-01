@@ -32,7 +32,8 @@ export function useAttention() {
   return useQuery({
     queryKey: analyticsKeys.attention,
     queryFn: analyticsApi.attention,
-    refetchInterval: 60_000,
+    // Case changes refresh it over the realtime socket; the slow poll catches what time alone changes (overdue).
+    refetchInterval: 5 * 60_000,
   })
 }
 
