@@ -158,7 +158,7 @@ function AccountView({ a }: { a: AccountDetail }) {
         <Card>
           <CardHeader title="Account" aside={<AccountStatusBadge account={a} />} />
           <dl className="flex flex-col gap-3 text-sm">
-            {/* Meeting note 18/11: the e-mail or the phone number signs in (the username stays inside). */}
+            {/* The e-mail signs in (out-of-scope item 24); the phone is contact information. */}
             <Row label="E-mail">{a.email ?? <Dash />}</Row>
             <Row label="Phone">{a.phoneNumber ?? <Dash />}</Row>
             <Row label="Created">{formatDateTime(a.createdAt)}</Row>

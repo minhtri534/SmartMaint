@@ -2,6 +2,7 @@ using SmartMaint.Api.Data;
 using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Cases;
+using SmartMaint.Api.Modules.Audit;
 using SmartMaint.Api.Modules.Cases;
 using SmartMaint.Api.Modules.Cases.Dtos;
 using SmartMaint.Api.Modules.Notifications;
@@ -84,7 +85,7 @@ public abstract class CaseTestBase : IDisposable
         Db.SaveChanges();
 
         Notifications = new NotificationService(Db, Me, Clock);
-        Sut = new CaseService(Db, Me, Storage, Notifications, Clock);
+        Sut = new CaseService(Db, Me, Storage, Notifications, new AuditService(Db, Me, Clock), Clock);
     }
 
     public void Dispose() => Db.Dispose();

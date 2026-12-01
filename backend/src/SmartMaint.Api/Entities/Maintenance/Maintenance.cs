@@ -98,6 +98,15 @@ public class MaintenanceTrigger : AuditableEntity
     public string? Description { get; set; }
 
     /// <summary>
+    /// NOT IN ERD v5 (meeting note 01/12, decision 21): the plan's dates bound every trigger: no first due day before
+    /// <see cref="StartDate"/>, no work order after <see cref="EndDate"/> (empty = no end). Moving the end date later
+    /// extends a running plan without a new approval. Empty only on plans made before 01/12 and not yet backfilled.
+    /// </summary>
+    public DateOnly? StartDate { get; set; }
+
+    public DateOnly? EndDate { get; set; }
+
+    /// <summary>
     /// ERD: every Frequency FrequencyType. Since 19/11 each trigger (<see cref="MaintenanceWorkOrderDetail"/>) has its
     /// own; this keeps the first trigger's value for the code deployed before.
     /// </summary>
@@ -136,7 +145,8 @@ public class MaintenanceTrigger : AuditableEntity
 
 /// <summary>
 /// ERD: MaintenanceWorkOrderDetails(ID, Trigger, Checklist, EstimatedHours, PriorityLevel) — since 19/11 one trigger
-/// (schedule) of a plan. Checklist, hours and urgency are the plan's, the same on each of its triggers.
+/// (schedule) of a plan; since 01/12 (decision 21) each trigger has its own checklist, hours and urgency (the maintenance
+/// of one kind of asset). Its <see cref="EndDate"/> is kept equal to the plan's end date.
 /// </summary>
 public class MaintenanceWorkOrderDetail : AuditableEntity
 {

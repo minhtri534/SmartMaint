@@ -69,7 +69,64 @@ public sealed class AuditAndSlaTests : IDisposable
         var page = await _audit.ListAsync(new AuditLogQuery { Operation = AuditOperation.Deactivate }, default);
 
         Assert.Equal(AuditOperation.Deactivate, Assert.Single(page.Items).Operation);
-        Assert.Equal("Root Admin", page.Items[0].AdminName);
+        Assert.Equal("Root Admin", page.Items[0].ActorName);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task ListAudit_FilteredByRole_ReturnsThatRolesActionsWithTheActor()
+    {
+        // 01/12 (decision 20): every role is audited.
+        var tech = new Technician("tech", "Tech One", "hash", false);
+        _db.Add(tech);
+        await _db.SaveChangesAsync();
+        _audit.Record(AuditTarget.Account, AuditOperation.Create, null, new { Id = 1 });
+        _audit.Record(tech.Id, UserRole.Technician, AuditTarget.Case, AuditOperation.Action, null, new { Action = "Accept" });
+        await _db.SaveChangesAsync();
+
+        var page = await _audit.ListAsync(new AuditLogQuery { Role = UserRole.Technician }, default);
+
+        var row = Assert.Single(page.Items);
+        Assert.Equal(tech.Id, row.ActorId);
+        Assert.Equal("Tech One", row.ActorName);
+        Assert.Equal(UserRole.Technician, row.ActorRole);
+        Assert.Equal(AuditTarget.Case, row.TargetType);
+        Assert.Null(_db.AuditLogs.Single(a => a.AccountId == tech.Id).AdminId);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task ListAudit_RowWithOnlyTheAdminColumn_IsShownAsThatAdministrator()
+    {
+        // A row written by the code deployed before 01/12 after the migration ran: no AccountId.
+        _db.AuditLogs.Add(new AuditLog
+        {
+            AdminId = _me.Id,
+            TargetType = AuditTarget.Account,
+            Operation = AuditOperation.SignIn,
+            OccurredAt = _clock.GetUtcNow(),
+        });
+        await _db.SaveChangesAsync();
+
+        var page = await _audit.ListAsync(new AuditLogQuery { Role = UserRole.Admin }, default);
+
+        var row = Assert.Single(page.Items);
+        Assert.Equal(_me.Id, row.ActorId);
+        Assert.Equal("Root Admin", row.ActorName);
+        Assert.Equal(UserRole.Admin, row.ActorRole);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Record_WithNobodySignedIn_WritesNothing()
+    {
+        // Background jobs (SLA reminders, work order generation) have no user.
+        _me.IsAuthenticated = false;
+
+        _audit.Record(AuditTarget.Case, AuditOperation.Action, null, new { Action = "Remind" });
+        await _db.SaveChangesAsync();
+
+        Assert.Empty(_db.AuditLogs);
     }
 
     [Fact]

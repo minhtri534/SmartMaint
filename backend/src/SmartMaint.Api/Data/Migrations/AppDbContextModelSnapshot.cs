@@ -1749,7 +1749,11 @@ namespace SmartMaint.Api.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
-                    b.Property<long>("AdminId")
+                    b.Property<long?>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<long?>("AdminId")
                         .HasColumnType("bigint")
                         .HasColumnName("admin_id");
 
@@ -1775,6 +1779,9 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_audit_logs");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_audit_logs_account_id");
 
                     b.HasIndex("AdminId")
                         .HasDatabaseName("ix_audit_logs_admin_id");
@@ -2022,6 +2029,11 @@ namespace SmartMaint.Api.Data.Migrations
                         {
                             Id = 11L,
                             Name = "import"
+                        },
+                        new
+                        {
+                            Id = 12L,
+                            Name = "action"
                         });
                 });
 
@@ -2101,6 +2113,26 @@ namespace SmartMaint.Api.Data.Migrations
                         {
                             Id = 11L,
                             Name = "specialty"
+                        },
+                        new
+                        {
+                            Id = 12L,
+                            Name = "case"
+                        },
+                        new
+                        {
+                            Id = 13L,
+                            Name = "maintenance_plan"
+                        },
+                        new
+                        {
+                            Id = 14L,
+                            Name = "asset_change_list"
+                        },
+                        new
+                        {
+                            Id = 15L,
+                            Name = "checklist"
                         });
                 });
 
@@ -2439,6 +2471,10 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
 
+                    b.Property<DateOnly?>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
                     b.Property<int>("Frequency")
                         .HasColumnType("integer")
                         .HasColumnName("frequency");
@@ -2473,6 +2509,10 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("staff_id");
 
+                    b.Property<DateOnly?>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
                     b.Property<long>("Status")
                         .HasColumnType("bigint")
                         .HasColumnName("status_id");
@@ -2500,6 +2540,8 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.ToTable("maintenance_triggers", null, t =>
                         {
+                            t.HasCheckConstraint("ck_maintenance_triggers_dates", "end_date IS NULL OR start_date IS NULL OR end_date >= start_date");
+
                             t.HasCheckConstraint("ck_maintenance_triggers_frequency", "frequency > 0");
 
                             t.HasCheckConstraint("ck_maintenance_triggers_lead_days", "lead_days >= 0");
@@ -3321,11 +3363,16 @@ namespace SmartMaint.Api.Data.Migrations
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Core.AuditLog", b =>
                 {
+                    b.HasOne("SmartMaint.Api.Entities.Accounts.Account", "Account")
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_audit_logs_accounts_account_id");
+
                     b.HasOne("SmartMaint.Api.Entities.Accounts.Admin", "Admin")
                         .WithMany()
                         .HasForeignKey("AdminId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_audit_logs_admins_admin_id");
 
                     b.HasOne("SmartMaint.Api.Entities.Lookup<SmartMaint.Api.Entities.Core.AuditOperation>", null)
@@ -3341,6 +3388,8 @@ namespace SmartMaint.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_audit_logs_audit_log_target_types_target_type_id");
+
+                    b.Navigation("Account");
 
                     b.Navigation("Admin");
                 });

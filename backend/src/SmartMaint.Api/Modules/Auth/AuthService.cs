@@ -44,34 +44,26 @@ internal sealed class AuthService(
         }
 
         user.RecordSuccessfulLogin(now);
-        // BR-16 as far as the ERD allows: AuditLog only references Admins, so only administrator sign-ins are kept.
-        if (user is Admin)
-        {
-            audit.Record(user.Id, AuditTarget.Account, AuditOperation.SignIn, null, new { user.Id, user.Username });
-        }
+        // BR-16; since 01/12 (decision 20) the sign-in of every role is kept.
+        audit.Record(user.Id, user.Role, AuditTarget.Account, AuditOperation.SignIn, null, new { user.Id, user.Email });
 
         await db.SaveChangesAsync(cancellationToken);
         return IssueToken(user);
     }
 
     /// <summary>
-    /// The account of an e-mail address (anything with "@") or a phone number (compared by its digits, so "090 123 4567"
-    /// and "0901234567" are the same). Meeting note 18/11: the username no longer signs in.
+    /// The account of an e-mail address. Out-of-scope item 24 (01/12): accounts are e-mail only, so a phone number or the
+    /// old username finds nobody (the same "wrong e-mail or password" answer, so it tells nothing about who exists).
     /// </summary>
     private async Task<Account?> FindByLoginAsync(string login, CancellationToken cancellationToken)
     {
-        if (login.Contains('@'))
+        if (!login.Contains('@'))
         {
-            var email = login.Trim().ToLowerInvariant();
-            return await db.Accounts.SingleOrDefaultAsync(a => a.Email == email, cancellationToken);
+            return null;
         }
 
-        var phone = PhoneNumbers.Normalize(login);
-        if (phone.Length < 8) return null;
-        // Few accounts have a phone number: compared here so numbers saved with spaces before 18/11 still match.
-        var candidates = await db.Accounts.Where(a => a.PhoneNumber != null).ToListAsync(cancellationToken);
-        var found = candidates.Where(a => PhoneNumbers.Normalize(a.PhoneNumber!) == phone).ToList();
-        return found.Count == 1 ? found[0] : null;
+        var email = login.Trim().ToLowerInvariant();
+        return await db.Accounts.SingleOrDefaultAsync(a => a.Email == email, cancellationToken);
     }
 
     public async Task<CurrentUserResponse> GetCurrentUserAsync(CancellationToken cancellationToken)

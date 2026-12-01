@@ -36,7 +36,21 @@ internal static class MaintenanceErrors
 
     public static AppException TriggerHasWorkOrders() =>
         new(ErrorKind.Conflict, "maintenance.trigger_has_work_orders",
-            "A trigger that already made work orders cannot be removed: give it an end day instead.");
+            "A trigger that already made work orders cannot be removed: end or archive the plan instead.");
+
+    public static AppException LastTrigger() =>
+        new(ErrorKind.Conflict, "maintenance.last_trigger", "A plan needs at least one trigger: archive the plan instead.");
+
+    public static AppException TooManyTriggers() =>
+        new(ErrorKind.BadRequest, "maintenance.too_many_triggers", $"A plan has at most {MaintenancePlanService.MaxTriggers} triggers.");
+
+    public static AppException TriggerOutsidePlan() =>
+        new(ErrorKind.BadRequest, "maintenance.trigger_outside_plan",
+            "Every trigger's first due day must be between the plan's start and end dates.");
+
+    public static AppException AssetInAnotherTrigger() =>
+        new(ErrorKind.BadRequest, "maintenance.asset_in_another_trigger",
+            "One of the assets is already in another trigger of this plan.");
 
     public static AppException ActionNotAllowed() =>
         new(ErrorKind.Conflict, "maintenance.action_not_allowed",

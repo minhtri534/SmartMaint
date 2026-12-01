@@ -2,7 +2,13 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { caseDetailPath, paths, planEditPath } from '@/app/paths'
+import {
+  caseDetailPath,
+  paths,
+  planEditPath,
+  planTriggerNewPath,
+  planTriggerPath,
+} from '@/app/paths'
 import { FINAL_STATUSES, StatusBadge } from '@/features/cases'
 import {
   Alert,
@@ -16,6 +22,7 @@ import {
   EmptyBlock,
   ErrorBlock,
   FilterSelect,
+  Icon,
   LinkButton,
   LoadingBlock,
   PageHeader,
@@ -34,18 +41,17 @@ import { rejectPlanSchema, type RejectPlanValues } from '../schemas'
 import {
   everyListText,
   everyText,
+  URGENCY_LABELS,
   type PlanAction,
   type PlanDetail,
   type PlanTrigger,
 } from '../types'
 
-const URGENCY_LABELS = { emergency: 'Emergency', high: 'High', normal: 'Normal', low: 'Low' }
-
 type Tab = 'details' | 'triggers' | 'work-orders'
 
 /**
- * PM-03 One plan, like UpKeep (meeting note 18/11): its work-order template, its triggers (schedule, end day, assets)
- * and every work order it made, each on its own tab.
+ * PM-03 One plan, like UpKeep: the plan (title, description, dates), its triggers as a list (meeting note 01/12: each
+ * opens on its own page, with its checklist and assets) and every work order it made, each on its own tab.
  */
 export function PlanDetailPage() {
   const id = Number(useParams().id)
@@ -137,7 +143,7 @@ function PlanView({ p }: { p: PlanDetail }) {
             )}
             {can('edit') && (
               <LinkButton variant={p.expired ? 'primary' : 'secondary'} to={planEditPath(p.id)}>
-                {p.expired ? 'Extend' : 'Edit'}
+                {p.expired ? 'Extend' : 'Edit plan'}
               </LinkButton>
             )}
             {can('resume') && (
@@ -167,10 +173,10 @@ function PlanView({ p }: { p: PlanDetail }) {
       )}
       {p.expired && (
         <Alert tone="info">
-          Every trigger has passed its end day, so no work order is made.{' '}
+          The plan has passed its end date, so no work order is made.{' '}
           {can('edit')
-            ? 'Extend it by moving an end day later: it keeps running without a new approval.'
-            : 'The staff member can extend it by moving an end day later.'}
+            ? 'Extend it by moving the end date later: it keeps running without a new approval.'
+            : 'The staff member can extend it by moving the end date later.'}
         </Alert>
       )}
       {p.status === 'archived' && (
@@ -190,13 +196,7 @@ function PlanView({ p }: { p: PlanDetail }) {
       />
 
       {tab === 'details' && <DetailsTab p={p} />}
-      {tab === 'triggers' && (
-        <div className="flex flex-col gap-5">
-          {p.triggers.map((t, i) => (
-            <TriggerCard key={t.id} trigger={t} index={i} />
-          ))}
-        </div>
-      )}
+      {tab === 'triggers' && <TriggersTab p={p} canEdit={can('edit')} />}
       {tab === 'work-orders' && <WorkOrdersTab p={p} />}
 
       {confirm && running && (
@@ -229,19 +229,19 @@ function DetailsTab({ p }: { p: PlanDetail }) {
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <Card>
-        <CardHeader title="Work order" aside="the same for every trigger" />
+        <CardHeader title="Plan" aside={p.buildingName} />
         <dl className="flex flex-col gap-3 text-sm">
-          <Row label="Title">Preventive: {p.name}</Row>
-          <Row label="Checklist">
-            {p.checklistName} ({p.checklistItems} {p.checklistItems === 1 ? 'item' : 'items'})
+          <Row label="Work order title">Preventive: {p.name}</Row>
+          <Row label="Start date">{formatDate(p.startDate)}</Row>
+          <Row label="End date">{p.endDate ? formatDate(p.endDate) : 'No end'}</Row>
+          <Row label="Triggers">
+            {p.triggers.length} · {everyListText(p.every).toLowerCase()}
           </Row>
-          <Row label="Urgency">{URGENCY_LABELS[p.priority]}</Row>
-          <Row label="Estimated">{p.estimatedHours ? `${p.estimatedHours} h per asset` : '—'}</Row>
-          <Row label="Repeats">{everyListText(p.every)}</Row>
+          <Row label="Assets">{p.assetCount}</Row>
         </dl>
         {p.description && (
           <div className="border-rule mt-4 border-t pt-4 text-sm">
-            <div className="text-muted mb-1 text-xs">Note for the technician</div>
+            <div className="text-muted mb-1 text-xs">Description</div>
             <p className="whitespace-pre-line">{p.description}</p>
           </div>
         )}
@@ -267,59 +267,63 @@ function DetailsTab({ p }: { p: PlanDetail }) {
   )
 }
 
-function TriggerCard({ trigger: t, index }: { trigger: PlanTrigger; index: number }) {
+/** Meeting note 01/12: the triggers as a list first; each opens on its own page. */
+function TriggersTab({ p, canEdit }: { p: PlanDetail; canEdit: boolean }) {
   return (
-    <Card>
-      <CardHeader
-        title={`Trigger ${index + 1} · ${everyText(t.frequency, t.frequencyType)}`}
-        aside={
-          t.expired ? (
-            <Badge tone="warning">Past its end day</Badge>
+    <div className="flex flex-col gap-4">
+      {canEdit && (
+        <div>
+          <LinkButton variant="secondary" to={planTriggerNewPath(p.id)}>
+            <Icon name="plus" className="size-4" />
+            Add trigger
+          </LinkButton>
+        </div>
+      )}
+      <ul className="border-border rounded-card divide-rule divide-y border">
+        {p.triggers.map((t, i) => (
+          <TriggerRow key={t.id} planId={p.id} trigger={t} index={i + 1} />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function TriggerRow({
+  planId,
+  trigger: t,
+  index,
+}: {
+  planId: number
+  trigger: PlanTrigger
+  index: number
+}) {
+  return (
+    <li>
+      <Link
+        to={planTriggerPath(planId, t.id)}
+        className="hover:bg-raised flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors"
+      >
+        <span className="min-w-0">
+          <span className="font-medium">
+            Trigger {index} · {everyText(t.frequency, t.frequencyType)}
+          </span>
+          <span className="text-muted block text-[13px]">
+            {t.checklistName} · {URGENCY_LABELS[t.priority]} · {t.assets.length}{' '}
+            {t.assets.length === 1 ? 'asset' : 'assets'}
+          </span>
+        </span>
+        <span className="flex items-center gap-3">
+          {t.expired ? (
+            <Badge tone="warning">Past the end date</Badge>
           ) : (
-            t.nextDueDate && `next due ${formatDate(t.nextDueDate)}`
-          )
-        }
-      />
-      <dl className="mb-4 grid gap-3 text-sm sm:grid-cols-3">
-        <Fact label="First due day">{formatDate(t.startDate)}</Fact>
-        <Fact label="End day">{t.endDate ? formatDate(t.endDate) : 'No end'}</Fact>
-        <Fact label="Made ahead">
-          {t.leadDays} {t.leadDays === 1 ? 'day' : 'days'} before due
-        </Fact>
-      </dl>
-      <table className="w-full text-left text-sm">
-        <thead>
-          <tr className="border-border text-muted border-b text-xs">
-            <th className="h-9 pr-4 font-normal">Asset</th>
-            <th className="hidden h-9 pr-4 font-normal sm:table-cell">Technician</th>
-            <th className="h-9 pr-4 font-normal">Last made</th>
-            <th className="h-9 text-right font-normal">Next due</th>
-          </tr>
-        </thead>
-        <tbody>
-          {t.assets.map((a) => (
-            <tr key={a.assetId} className="border-rule border-b align-top last:border-0">
-              <td className="py-3 pr-4">
-                <div className="font-medium">{a.assetName}</div>
-                <div className="text-muted text-[13px]">
-                  {a.roomName}
-                  {a.isRetired && ' · retired, skipped'}
-                </div>
-              </td>
-              <td className="hidden py-3 pr-4 sm:table-cell">
-                {a.technician?.fullName ?? <span className="text-muted">Staff assigns</span>}
-              </td>
-              <td className="py-3 pr-4 whitespace-nowrap tabular-nums">
-                {formatDate(a.lastDueDate)}
-              </td>
-              <td className="py-3 text-right whitespace-nowrap tabular-nums">
-                {formatDate(a.nextDueDate)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Card>
+            <span className="text-muted text-[13px] tabular-nums">
+              next due {formatDate(t.nextDueDate)}
+            </span>
+          )}
+          <Icon name="back" className="text-muted size-4 rotate-180" />
+        </span>
+      </Link>
+    </li>
   )
 }
 
@@ -497,15 +501,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
     <div className="flex items-baseline justify-between gap-3">
       <dt className="text-muted">{label}</dt>
       <dd className="text-right">{children}</dd>
-    </div>
-  )
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <dt className="text-muted text-xs">{label}</dt>
-      <dd className="mt-0.5 tabular-nums">{children}</dd>
     </div>
   )
 }

@@ -12,7 +12,7 @@ export interface CurrentUser {
   lastLoginAt: string | null
 }
 
-/** Meeting note 18/11: login = the e-mail address or the phone number. */
+/** login = the e-mail address (out-of-scope item 24, 01/12: e-mail only). */
 export interface LoginRequest {
   login: string
   password: string

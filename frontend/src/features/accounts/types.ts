@@ -128,7 +128,7 @@ export interface AdminOverview {
   recentActivity: {
     id: number
     occurredAt: string
-    adminName: string
+    actorName: string
     targetType: string
     operation: string
   }[]

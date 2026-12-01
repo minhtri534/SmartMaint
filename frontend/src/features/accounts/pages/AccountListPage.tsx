@@ -142,7 +142,7 @@ export function AccountListPage() {
                       {a.fullName}
                     </Link>
                     <div className="text-muted mt-0.5 text-[13px]">
-                      {/* meeting note 18/11: the e-mail / phone signs in, not the username */}
+                      {/* the e-mail signs in; the phone is contact information */}
                       {[a.email, a.phoneNumber].filter(Boolean).join(' · ') || 'No e-mail'}
                     </div>
                   </td>

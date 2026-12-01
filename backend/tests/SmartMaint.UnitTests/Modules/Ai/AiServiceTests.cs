@@ -45,7 +45,7 @@ public sealed class AiServiceTests : IDisposable
         _me.Id = customer.Id;
         _me.Role = UserRole.Customer;
         _sut = new AiService(
-            _db, _ai, new CaseService(_db, _me, new FakeFileStorage(), new NotificationService(_db, _me, _clock), _clock), _me, _clock);
+            _db, _ai, new CaseService(_db, _me, new FakeFileStorage(), new NotificationService(_db, _me, _clock), new SmartMaint.Api.Modules.Audit.AuditService(_db, _me, _clock), _clock), _me, _clock);
     }
 
     public void Dispose() => _db.Dispose();

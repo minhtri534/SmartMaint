@@ -288,7 +288,7 @@ internal sealed class AccountService(
         || await db.Cases.AnyAsync(
             c => c.RequestingCustomerId == id || c.StaffId == id || c.AssignedTechnicianId == id, cancellationToken)
         || await db.TechnicianRejections.AnyAsync(r => r.TechnicianId == id, cancellationToken)
-        || await db.AuditLogs.AnyAsync(a => a.AdminId == id, cancellationToken)
+        || await db.AuditLogs.AnyAsync(a => a.AdminId == id || a.AccountId == id, cancellationToken)
         // meeting note 18/11: "data" also means a cost line, a followed case, a plan, a change list or an assistant chat
         || await db.Costs.AnyAsync(c => c.AddedById == id, cancellationToken)
         || await db.CaseFollowers.AnyAsync(f => f.CustomerId == id, cancellationToken)

@@ -28,6 +28,25 @@ public sealed class CaseWorkflowTests : CaseTestBase
     }
 
     [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Approve_IsAuditedWithTheStaffMemberAndBothStatuses()
+    {
+        var id = (await NewCaseAsync()).Id;
+        As(Staff);
+
+        await Sut.ApproveAsync(id, Approval(), default);
+
+        // 01/12 (decision 20): every role's steps are audited, the customer's report too.
+        var step = Assert.Single(Db.AuditLogs, a => a.Operation == SmartMaint.Api.Entities.Core.AuditOperation.Action);
+        Assert.Equal(Staff.Id, step.AccountId);
+        Assert.Equal(SmartMaint.Api.Entities.Core.AuditTarget.Case, step.TargetType);
+        Assert.Contains("\"status\":\"Pending\"", step.OldValue);
+        Assert.Contains("\"action\":\"Approve\"", step.NewValue);
+        Assert.Contains("\"status\":\"Approved\"", step.NewValue);
+        Assert.Contains(Db.AuditLogs, a => a.Operation == SmartMaint.Api.Entities.Core.AuditOperation.Create && a.AccountId == Customer.Id);
+    }
+
+    [Fact]
     [Trait(TestType.Key, TestType.Abnormal)]
     public async Task Approve_UserWhoIsNotATechnician_Throws()
     {

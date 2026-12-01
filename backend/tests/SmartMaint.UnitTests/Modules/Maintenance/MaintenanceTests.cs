@@ -29,35 +29,39 @@ public sealed class MaintenanceTests : CaseTestBase
         Db.SaveChanges();
     }
 
-    private MaintenancePlanService Plans => new(Db, Me, new BuildingScope(Db, Me), Notifications, Clock);
+    private MaintenancePlanService Plans =>
+        new(Db, Me, new BuildingScope(Db, Me), Notifications, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock), Clock);
     private MaintenanceGenerator Generator => new(Db, Notifications, Clock);
     private DateOnly Today => DateOnly.FromDateTime(Clock.Now.ToOffset(TimeSpan.FromHours(7)).DateTime);
 
-    /// <summary>One trigger: every month from the day after tomorrow, no end.</summary>
-    private PlanRequest NewPlan(params Asset[] assets) => new(
-        "Split AC service", null, _acChecklist.Id, 1.5m, CasePriority.Normal,
-        [NewTrigger(1, FrequencyUnit.Month, assets)]);
+    /// <summary>A plan from today with no end, and one trigger: every month from the day after tomorrow.</summary>
+    private NewPlanRequest NewPlan(params Asset[] assets) =>
+        new("Split AC service", null, Today, null, NewTrigger(1, FrequencyUnit.Month, assets));
 
     private TriggerRequest NewTrigger(int every, FrequencyUnit unit, params Asset[] assets) => new(
-        null, every, unit, 3, Today.AddDays(2), null, assets.Select(a => new TriggerAssetRequest(a.Id, Technician.Id)).ToList());
+        _acChecklist.Id, CasePriority.Normal, 1.5m, every, unit, 3, Today.AddDays(2),
+        assets.Select(a => new TriggerAssetRequest(a.Id, Technician.Id)).ToList());
 
-    /// <summary>The request the edit form sends for a saved plan, unchanged.</summary>
-    private static PlanRequest AsRequest(PlanDetailResponse p) => new(
-        p.Name, p.Description, p.ChecklistId, p.EstimatedHours, p.Priority,
-        p.Triggers.Select(t => new TriggerRequest(t.Id, t.Frequency, t.FrequencyType, t.LeadDays, t.StartDate, t.EndDate,
-            t.Assets.Select(a => new TriggerAssetRequest(a.AssetId, a.Technician?.Id)).ToList())).ToList());
+    /// <summary>What the plan form sends for a saved plan, unchanged.</summary>
+    private static PlanRequest PlanOf(PlanDetailResponse p) => new(p.Name, p.Description, p.StartDate, p.EndDate);
 
-    /// <summary>The same request with its first trigger changed.</summary>
-    private static PlanRequest WithTrigger(PlanRequest r, Func<TriggerRequest, TriggerRequest> change) =>
-        r with { Triggers = [change(r.Triggers[0]), .. r.Triggers.Skip(1)] };
+    /// <summary>What the trigger form sends for a saved trigger, unchanged.</summary>
+    private static TriggerRequest TriggerOf(PlanTriggerResponse t) => new(
+        t.ChecklistId, t.Priority, t.EstimatedHours, t.Frequency, t.FrequencyType, t.LeadDays, t.StartDate,
+        t.Assets.Select(a => new TriggerAssetRequest(a.AssetId, a.Technician?.Id)).ToList());
 
     private Asset AcInRoomA2 => Db.Assets.Single(a => a.Name == "AC 502");
 
-    /// <summary>A plan made by Staff and approved by Manager.</summary>
-    private async Task<long> ActivePlanAsync(PlanRequest? request = null)
+    /// <summary>A plan made by Staff (plus any extra triggers) and approved by Manager.</summary>
+    private async Task<long> ActivePlanAsync(NewPlanRequest? request = null, params TriggerRequest[] extra)
     {
         As(Staff);
         var plan = await Plans.CreateAsync(request ?? NewPlan(AcInRoomA), default);
+        foreach (var trigger in extra)
+        {
+            await Plans.AddTriggerAsync(plan.Id, trigger, default);
+        }
+
         As(Manager);
         await Plans.ApproveAsync(plan.Id, default);
         return plan.Id;
@@ -112,8 +116,14 @@ public sealed class MaintenanceTests : CaseTestBase
         var plan = await Plans.CreateAsync(NewPlan(AcInRoomA), default);
 
         Assert.Equal(TriggerStatus.PendingApproval, plan.Status);
+        Assert.Equal(Today, plan.StartDate);
+        Assert.Null(plan.EndDate);
         Assert.Equal(Today.AddDays(2), plan.NextDueDate);
+        var trigger = Assert.Single(plan.Triggers);
+        Assert.Equal(_acChecklist.Id, trigger.ChecklistId); // decision 21: the checklist is the trigger's
+        Assert.Equal(CasePriority.Normal, trigger.Priority);
         Assert.Contains(Db.Notifications, n => n.UserId == Manager.Id && n.Details.Contains("waits for your approval"));
+        Assert.Contains(Db.AuditLogs, a => a.TargetType == SmartMaint.Api.Entities.Core.AuditTarget.MaintenancePlan && a.AccountId == Staff.Id);
         As(Manager);
         Assert.Equal([PlanAction.Approve, PlanAction.Reject], (await Plans.GetAsync(plan.Id, default)).AllowedActions);
     }
@@ -140,43 +150,14 @@ public sealed class MaintenanceTests : CaseTestBase
     }
 
     [Fact]
-    [Trait(TestType.Key, TestType.Boundary)]
-    public async Task EditPlan_ApprovedPlan_GoesBackToApprovalAndKeepsTheSchedule()
-    {
-        var id = await ActivePlanAsync();
-        await Generator.RunOnceAsync(default);
-        As(Staff);
-
-        var request = WithTrigger(AsRequest(await Plans.GetAsync(id, default)), t => t with { Frequency = 2 });
-
-        var edited = await Plans.UpdateAsync(id, request, default);
-
-        Assert.Equal(TriggerStatus.PendingApproval, edited.Status);
-        Assert.Equal(Today.AddDays(2), Assert.Single(Assert.Single(edited.Triggers).Assets).LastDueDate);
-    }
-
-    [Fact]
     [Trait(TestType.Key, TestType.Abnormal)]
     public async Task CreatePlan_FirstDueDayInThePast_Throws()
     {
         As(Staff);
-        var request = WithTrigger(NewPlan(AcInRoomA), t => t with { StartDate = Today.AddDays(-3) });
+        var request = NewPlan(AcInRoomA);
+        request = request with { Trigger = request.Trigger with { StartDate = Today.AddDays(-3) } };
 
         Assert.Equal("maintenance.start_in_past", await ErrorCodeAsync(() => Plans.CreateAsync(request, default)));
-    }
-
-    [Fact]
-    [Trait(TestType.Key, TestType.Boundary)]
-    public async Task EditPlan_RunningForMonths_KeepsItsOldFirstDueDay()
-    {
-        var id = await ActivePlanAsync();
-        var sameDays = WithTrigger(AsRequest(await Plans.GetAsync(id, default)), t => t with { LeadDays = 5 });
-        Clock.Now = Clock.Now.AddMonths(3);
-        As(Staff);
-
-        var edited = await Plans.UpdateAsync(id, sameDays, default);
-
-        Assert.Equal(5, Assert.Single(edited.Triggers).LeadDays);
     }
 
     [Fact]
@@ -193,17 +174,91 @@ public sealed class MaintenanceTests : CaseTestBase
         Assert.Contains(Db.Notifications, n => n.UserId == Staff.Id && n.Details.Contains("too often"));
     }
 
-    // ----- triggers, end days, archive (meeting note 18/11, like UpKeep) -----
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task UpdatePlan_StartAfterATriggersFirstDueDay_Throws()
+    {
+        var id = await ActivePlanAsync();
+        As(Staff);
+        var plan = await Plans.GetAsync(id, default);
+
+        // the trigger's first due day is today + 2: the plan cannot start after it
+        var code = await ErrorCodeAsync(() => Plans.UpdateAsync(id, PlanOf(plan) with { StartDate = Today.AddDays(5) }, default));
+
+        Assert.Equal("maintenance.trigger_outside_plan", code);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task UpdatePlan_NothingChanged_KeepsTheApproval()
+    {
+        var id = await ActivePlanAsync();
+        As(Staff);
+
+        var saved = await Plans.UpdateAsync(id, PlanOf(await Plans.GetAsync(id, default)), default);
+
+        Assert.Equal(TriggerStatus.Active, saved.Status);
+    }
 
     [Fact]
     [Trait(TestType.Key, TestType.Normal)]
-    public async Task Plan_TwoTriggers_EachMakesWorkOrdersOnItsOwnSchedule()
+    public async Task UpdatePlan_NewTitle_GoesBackToApproval()
     {
-        var request = NewPlan(AcInRoomA) with
+        var id = await ActivePlanAsync();
+        As(Staff);
+
+        var saved = await Plans.UpdateAsync(id, PlanOf(await Plans.GetAsync(id, default)) with { Name = "Split AC quarterly" }, default);
+
+        Assert.Equal(TriggerStatus.PendingApproval, saved.Status);
+        Assert.Equal("Split AC quarterly", saved.Name);
+    }
+
+    // ----- triggers (decision 21, 01/12: edited apart from the plan, each with its own checklist) -----
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task EditTrigger_ApprovedPlan_GoesBackToApprovalAndKeepsTheSchedule()
+    {
+        var id = await ActivePlanAsync();
+        await Generator.RunOnceAsync(default);
+        As(Staff);
+        var trigger = Assert.Single((await Plans.GetAsync(id, default)).Triggers);
+
+        var edited = await Plans.UpdateTriggerAsync(id, trigger.Id, TriggerOf(trigger) with { Frequency = 2 }, default);
+
+        Assert.Equal(TriggerStatus.PendingApproval, edited.Status);
+        Assert.Equal(Today.AddDays(2), Assert.Single(Assert.Single(edited.Triggers).Assets).LastDueDate);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task EditTrigger_RunningForMonths_KeepsItsOldFirstDueDay()
+    {
+        var id = await ActivePlanAsync();
+        As(Staff);
+        var trigger = Assert.Single((await Plans.GetAsync(id, default)).Triggers);
+        Clock.Now = Clock.Now.AddMonths(3);
+
+        var edited = await Plans.UpdateTriggerAsync(id, trigger.Id, TriggerOf(trigger) with { LeadDays = 5 }, default);
+
+        Assert.Equal(5, Assert.Single(edited.Triggers).LeadDays);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Plan_TwoTriggers_EachMakesWorkOrdersOnItsOwnScheduleAndChecklist()
+    {
+        var filters = new CaseChecklist
         {
-            Triggers = [NewTrigger(1, FrequencyUnit.Month, AcInRoomA), NewTrigger(3, FrequencyUnit.Month, AcInRoomA2) with { StartDate = Today.AddDays(10) }],
+            Name = "Split AC quarterly deep clean", CategoryId = NotCooling.Id, Tasks = [new ChecklistTask { Name = "Wash the coil" }],
         };
-        var id = await ActivePlanAsync(request);
+        Db.CaseChecklists.Add(filters);
+        await Db.SaveChangesAsync();
+        var second = NewTrigger(3, FrequencyUnit.Month, AcInRoomA2) with
+        {
+            ChecklistId = filters.Id, Priority = CasePriority.High, StartDate = Today.AddDays(10),
+        };
+        var id = await ActivePlanAsync(NewPlan(AcInRoomA), second);
 
         Assert.Equal(1, await Generator.RunOnceAsync(default)); // AC 501 is due in 2 days, AC 502 in 10
         Clock.Now = Clock.Now.AddDays(8);
@@ -216,37 +271,60 @@ public sealed class MaintenanceTests : CaseTestBase
         var workOrders = await Plans.WorkOrdersAsync(id, default);
         Assert.Equal(plan.Triggers.Select(t => t.Id).Reverse(), workOrders.Select(w => w.TriggerId)); // newest due first
         Assert.Equal(2, plan.WorkOrderCount);
-        Assert.All(workOrders, w => Assert.Equal(Technician.FullName, w.TechnicianName));
+        Assert.All(plan.Triggers, t => Assert.Equal(1, t.WorkOrderCount));
+        // the second trigger's own checklist (one item) and urgency
+        var deepClean = Db.Cases.Single(c => c.AssetId == AcInRoomA2.Id && c.TriggerWorkOrderId != null);
+        Assert.Equal(1, Db.CaseTasks.Count(t => t.CaseId == deepClean.Id));
+        Assert.Equal(CasePriority.High, Db.PriorityLevels.Single(p => p.Id == deepClean.PriorityLevelId).Code);
     }
 
     [Fact]
     [Trait(TestType.Key, TestType.Abnormal)]
-    public void Validator_SameAssetInTwoTriggers_IsInvalid()
+    public async Task AddTrigger_AssetAlreadyInAnotherTrigger_Throws()
     {
-        var request = NewPlan(AcInRoomA) with
-        {
-            Triggers = [NewTrigger(1, FrequencyUnit.Month, AcInRoomA), NewTrigger(1, FrequencyUnit.Year, AcInRoomA)],
-        };
+        As(Staff);
+        var plan = await Plans.CreateAsync(NewPlan(AcInRoomA), default);
 
-        var result = new PlanRequestValidator().Validate(request);
+        var code = await ErrorCodeAsync(() => Plans.AddTriggerAsync(plan.Id, NewTrigger(1, FrequencyUnit.Year, AcInRoomA), default));
 
-        Assert.Contains(result.Errors, e => e.ErrorMessage.Contains("two triggers"));
+        Assert.Equal("maintenance.asset_in_another_trigger", code);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public void Validator_SameAssetTwiceInATrigger_IsInvalid()
+    {
+        var request = NewTrigger(1, FrequencyUnit.Month, AcInRoomA, AcInRoomA);
+
+        var result = new TriggerRequestValidator().Validate(request);
+
+        Assert.Contains(result.Errors, e => e.ErrorMessage.Contains("listed twice"));
     }
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public async Task ExtendPlan_OnlyTheEndDayMoved_KeepsRunningWithoutApproval()
+    public void Validator_NewPlan_FirstDueDayOnTheEndDateIsValidTheDayAfterIsNot()
     {
-        // One due day only (start = end): after its work order the plan has nothing left to make.
-        var id = await ActivePlanAsync(WithTrigger(NewPlan(AcInRoomA), t => t with { EndDate = t.StartDate }));
+        var onEnd = NewPlan(AcInRoomA) with { EndDate = Today.AddDays(2) };
+        var afterEnd = onEnd with { EndDate = Today.AddDays(1) };
+
+        Assert.True(new NewPlanRequestValidator().Validate(onEnd).IsValid);
+        Assert.Contains(new NewPlanRequestValidator().Validate(afterEnd).Errors, e => e.ErrorMessage.Contains("after the plan ends"));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task ExtendPlan_OnlyTheEndDateMoved_KeepsRunningWithoutApproval()
+    {
+        // One due day only (the plan ends on the first due day): after its work order nothing is left to make.
+        var id = await ActivePlanAsync(NewPlan(AcInRoomA) with { EndDate = Today.AddDays(2) });
         await Generator.RunOnceAsync(default);
         As(Staff);
         var expired = await Plans.GetAsync(id, default);
         Assert.True(expired.Expired);
         Assert.Null(expired.NextDueDate);
 
-        var extended = await Plans.UpdateAsync(id,
-            WithTrigger(AsRequest(expired), t => t with { EndDate = Today.AddMonths(6) }), default);
+        var extended = await Plans.UpdateAsync(id, PlanOf(expired) with { EndDate = Today.AddMonths(6) }, default);
 
         Assert.Equal(TriggerStatus.Active, extended.Status);
         Assert.False(extended.Expired);
@@ -268,22 +346,44 @@ public sealed class MaintenanceTests : CaseTestBase
         Assert.Empty(archived.AllowedActions);
         Assert.Equal(0, await Generator.RunOnceAsync(default));
         Assert.Equal("maintenance.action_not_allowed",
-            await ErrorCodeAsync(() => Plans.UpdateAsync(id, AsRequest(archived), default)));
+            await ErrorCodeAsync(() => Plans.UpdateAsync(id, PlanOf(archived), default)));
     }
 
     [Fact]
     [Trait(TestType.Key, TestType.Abnormal)]
-    public async Task EditPlan_RemoveATriggerThatMadeWorkOrders_Throws()
+    public async Task DeleteTrigger_ThatMadeWorkOrders_Throws()
     {
-        var id = await ActivePlanAsync();
-        await Generator.RunOnceAsync(default);
+        var id = await ActivePlanAsync(NewPlan(AcInRoomA), NewTrigger(1, FrequencyUnit.Year, AcInRoomA2) with { StartDate = Today.AddDays(20) });
+        await Generator.RunOnceAsync(default); // only AC 501 (trigger 1) is due
         As(Staff);
-        var request = AsRequest(await Plans.GetAsync(id, default)) with
-        {
-            Triggers = [NewTrigger(1, FrequencyUnit.Month, AcInRoomA2)],
-        };
+        var first = (await Plans.GetAsync(id, default)).Triggers[0];
 
-        Assert.Equal("maintenance.trigger_has_work_orders", await ErrorCodeAsync(() => Plans.UpdateAsync(id, request, default)));
+        Assert.Equal("maintenance.trigger_has_work_orders", await ErrorCodeAsync(() => Plans.DeleteTriggerAsync(id, first.Id, default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task DeleteTrigger_TheLastOne_Throws()
+    {
+        As(Staff);
+        var plan = await Plans.CreateAsync(NewPlan(AcInRoomA), default);
+
+        Assert.Equal("maintenance.last_trigger",
+            await ErrorCodeAsync(() => Plans.DeleteTriggerAsync(plan.Id, plan.Triggers[0].Id, default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task DeleteTrigger_UnusedOne_RemovesItAndGoesBackToApproval()
+    {
+        var id = await ActivePlanAsync(NewPlan(AcInRoomA), NewTrigger(1, FrequencyUnit.Year, AcInRoomA2));
+        As(Staff);
+        var second = (await Plans.GetAsync(id, default)).Triggers[1];
+
+        var saved = await Plans.DeleteTriggerAsync(id, second.Id, default);
+
+        Assert.Single(saved.Triggers);
+        Assert.Equal(TriggerStatus.PendingApproval, saved.Status);
     }
 
     // ----- generator -----
@@ -407,14 +507,14 @@ public sealed class MaintenanceTests : CaseTestBase
         await ActivePlanAsync();
 
         Assert.Equal("maintenance.checklist_in_use",
-            await ErrorCodeAsync(() => new ChecklistService(Db, Clock).DeleteAsync(_acChecklist.Id, default)));
+            await ErrorCodeAsync(() => new ChecklistService(Db, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock), Clock).DeleteAsync(_acChecklist.Id, default)));
     }
 
     [Fact]
     [Trait(TestType.Key, TestType.Normal)]
     public async Task SaveChecklist_Edit_ReplacesTheItems()
     {
-        var saved = await new ChecklistService(Db, Clock).SaveAsync(_acChecklist.Id,
+        var saved = await new ChecklistService(Db, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock), Clock).SaveAsync(_acChecklist.Id,
             new ChecklistRequest("Split AC monthly service", null, [new ChecklistItemRequest("Only one item", null)]), default);
 
         Assert.Equal("Only one item", Assert.Single(saved.Tasks).Name);
@@ -425,7 +525,7 @@ public sealed class MaintenanceTests : CaseTestBase
     [Trait(TestType.Key, TestType.Boundary)]
     public async Task SaveChecklist_New_UsesTheArchivedPreventiveCategory()
     {
-        var service = new ChecklistService(Db, Clock);
+        var service = new ChecklistService(Db, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock), Clock);
 
         var first = await service.SaveAsync(null, new ChecklistRequest("Heater service", null, [new ChecklistItemRequest("Flush the tank", null)]), default);
         var second = await service.SaveAsync(null, new ChecklistRequest("Lift service", null, [new ChecklistItemRequest("Oil the rails", null)]), default);

@@ -152,22 +152,38 @@ public sealed class AuthServiceTests : IDisposable
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public async Task Login_NonAdministrator_WritesNoAuditRow()
-    {
-        await SeedUserAsync();
-
-        await _sut.LoginAsync(new LoginRequest("user.one@test.local", Password), default);
-
-        Assert.Empty(_db.AuditLogs); // the ERD's AuditLog only references Admins
-    }
-
-    [Fact]
-    [Trait(TestType.Key, TestType.Normal)]
-    public async Task Login_WithThePhoneNumberWrittenWithSpaces_SignsIn()
+    public async Task Login_NonAdministrator_IsAuditedWithoutTheAdminColumn()
     {
         var user = await SeedUserAsync();
 
-        var result = await _sut.LoginAsync(new LoginRequest("090 123 4567", Password), default);
+        await _sut.LoginAsync(new LoginRequest("user.one@test.local", Password), default);
+
+        // 01/12: every role's sign-in is recorded; the ERD's admin column stays empty for a staff member.
+        var row = Assert.Single(_db.AuditLogs);
+        Assert.Equal(user.Id, row.AccountId);
+        Assert.Null(row.AdminId);
+        Assert.Equal(AuditOperation.SignIn, row.Operation);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Login_WithThePhoneNumber_IsRefused()
+    {
+        await SeedUserAsync();
+
+        // Out-of-scope item 24 (01/12): accounts are e-mail only; the phone number is contact information.
+        var error = await Assert.ThrowsAsync<AppException>(() => _sut.LoginAsync(new LoginRequest("0901234567", Password), default));
+
+        Assert.Equal("auth.invalid_credentials", error.Code);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Login_EmailInCapitalsWithSpaces_SignsIn()
+    {
+        var user = await SeedUserAsync();
+
+        var result = await _sut.LoginAsync(new LoginRequest("  USER.One@Test.Local ", Password), default);
 
         Assert.Equal($"token-for-{user.Id}", result.AccessToken);
     }
@@ -178,7 +194,7 @@ public sealed class AuthServiceTests : IDisposable
     {
         await SeedUserAsync();
 
-        // meeting note 18/11: the username no longer signs in (the old field name still carries the e-mail / phone)
+        // meeting note 18/11: the username no longer signs in (the old field name still carries the e-mail)
         var error = await Assert.ThrowsAsync<AppException>(() => _sut.LoginAsync(new LoginRequest(null, Password, "user.one"), default));
 
         Assert.Equal("auth.invalid_credentials", error.Code);

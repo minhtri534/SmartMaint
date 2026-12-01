@@ -17,8 +17,11 @@ internal sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
         builder.Property(x => x.OldValue).HasColumnType("text");
         builder.Property(x => x.NewValue).HasColumnType("text");
         builder.HasOne(x => x.Admin).WithMany().HasForeignKey(x => x.AdminId).OnDelete(DeleteBehavior.Restrict);
+        // 01/12: the actor of any role (NOT IN ERD v5).
+        builder.HasOne(x => x.Account).WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => x.OccurredAt);
         builder.HasIndex(x => x.AdminId);
+        builder.HasIndex(x => x.AccountId);
     }
 }
 

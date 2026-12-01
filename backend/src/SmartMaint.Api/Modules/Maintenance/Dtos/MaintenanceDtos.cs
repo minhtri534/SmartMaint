@@ -21,32 +21,32 @@ public sealed record ChecklistResponse(
     int UsedByPlans);
 
 // ----- plans (ERD: MaintenanceTriggers + MaintenanceWorkOrderDetails + MaintenanceWorkOrderAssets) ----------------
-// Meeting note 18/11, like UpKeep: a plan = one work-order template + one or more triggers (schedules) with their assets.
+// Like UpKeep. Meeting note 01/12 (decision 21): the plan holds title, description, start and end date; each trigger
+// holds the maintenance of one kind of asset (checklist, urgency, hours, how often, first due day, assets).
 
 /// <summary>One asset of a trigger and its default technician (empty = the staff assigns each work order).</summary>
 public sealed record TriggerAssetRequest(long AssetId, long? TechnicianId);
 
 /// <summary>
-/// One trigger: every <see cref="Frequency"/> <see cref="FrequencyType"/>s from <see cref="StartDate"/> until
-/// <see cref="EndDate"/> (empty = no end). <see cref="Id"/> = an existing trigger of the plan being edited, null = new.
+/// One trigger: a work order per asset every <see cref="Frequency"/> <see cref="FrequencyType"/>s from
+/// <see cref="StartDate"/> (inside the plan's dates), made <see cref="LeadDays"/> days ahead, with this checklist.
 /// </summary>
 public sealed record TriggerRequest(
-    long? Id,
+    long ChecklistId,
+    CasePriority Priority,
+    decimal? EstimatedHours,
     int Frequency,
     FrequencyUnit FrequencyType,
     int LeadDays,
     DateOnly StartDate,
-    DateOnly? EndDate,
     IReadOnlyList<TriggerAssetRequest> Assets);
 
-/// <summary>PM-02. The template every work order of the plan gets, and its triggers (assets of one building).</summary>
-public sealed record PlanRequest(
-    string Name,
-    string? Description,
-    long ChecklistId,
-    decimal? EstimatedHours,
-    CasePriority Priority,
-    IReadOnlyList<TriggerRequest> Triggers);
+/// <summary>PM-02, the plan itself. Its end date (empty = no end) is the end of every trigger; moving it extends.</summary>
+public sealed record PlanRequest(string Name, string? Description, DateOnly StartDate, DateOnly? EndDate);
+
+/// <summary>PM-02, a new plan: the plan and its first trigger (a plan always has one, it gives the plan's building).</summary>
+public sealed record NewPlanRequest(
+    string Name, string? Description, DateOnly StartDate, DateOnly? EndDate, TriggerRequest Trigger);
 
 public sealed record RejectPlanRequest(string Reason);
 
@@ -75,21 +75,26 @@ public sealed record PlanAssetResponse(
     DateOnly? NextDueDate,
     bool IsRetired);
 
-/// <summary>One trigger of a plan. Expired = it has an end day and no due day is left before it.</summary>
+/// <summary>One trigger of a plan. Expired = the plan has an end date and no due day is left before it.</summary>
 public sealed record PlanTriggerResponse(
     long Id,
+    long ChecklistId,
+    string ChecklistName,
+    int ChecklistItems,
+    decimal? EstimatedHours,
+    CasePriority Priority,
     int Frequency,
     FrequencyUnit FrequencyType,
     int LeadDays,
     DateOnly StartDate,
-    DateOnly? EndDate,
     DateOnly? NextDueDate,
     bool Expired,
+    int WorkOrderCount,
     IReadOnlyList<PlanAssetResponse> Assets);
 
 /// <summary>
-/// One row of PM-01. Expired = running or paused, but every trigger is past its end day: no work order is made until the
-/// staff moves an end day later.
+/// One row of PM-01. Expired = running or paused, but past the plan's end date: no work order is made until the staff
+/// moves the end date later.
 /// </summary>
 public record PlanSummaryResponse(
     long Id,
@@ -102,7 +107,9 @@ public record PlanSummaryResponse(
     int AssetCount,
     DateOnly? NextDueDate,
     PersonRef Staff,
-    PersonRef? ApprovingManager);
+    PersonRef? ApprovingManager,
+    DateOnly StartDate,
+    DateOnly? EndDate);
 
 /// <summary>PM-03. The work orders are on their own tab (<see cref="PlanWorkOrderResponse"/>).</summary>
 public sealed record PlanDetailResponse(
@@ -117,12 +124,9 @@ public sealed record PlanDetailResponse(
     DateOnly? NextDueDate,
     PersonRef Staff,
     PersonRef? ApprovingManager,
+    DateOnly StartDate,
+    DateOnly? EndDate,
     string? Description,
-    long ChecklistId,
-    string ChecklistName,
-    int ChecklistItems,
-    decimal? EstimatedHours,
-    CasePriority Priority,
     string? RejectReason,
     DateTimeOffset CreatedAt,
     DateTimeOffset? LastPaused,
@@ -132,7 +136,8 @@ public sealed record PlanDetailResponse(
     int WorkOrderCount,
     IReadOnlyList<PlanAction> AllowedActions)
     : PlanSummaryResponse(
-        Id, Name, Status, Expired, Every, BuildingId, BuildingName, AssetCount, NextDueDate, Staff, ApprovingManager);
+        Id, Name, Status, Expired, Every, BuildingId, BuildingName, AssetCount, NextDueDate, Staff, ApprovingManager,
+        StartDate, EndDate);
 
 /// <summary>A work order the plan made (a case): the "Work orders" tab, newest due day first.</summary>
 public sealed record PlanWorkOrderResponse(

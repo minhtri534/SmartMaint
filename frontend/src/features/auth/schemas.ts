@@ -2,8 +2,8 @@ import { z } from 'zod'
 
 /** Client-side checks mirror the backend validators (LoginRequestValidator, PasswordRules). */
 export const loginSchema = z.object({
-  // Meeting note 18/11: the e-mail address or the phone number, no longer the username.
-  login: z.string().trim().min(1, 'Enter your e-mail or phone number.').max(254),
+  // Out-of-scope item 24 (01/12): sign in with the e-mail address only (no username, no phone number).
+  login: z.string().trim().min(1, 'Enter your e-mail address.').max(254),
   password: z.string().min(1, 'Enter your password.'),
 })
 

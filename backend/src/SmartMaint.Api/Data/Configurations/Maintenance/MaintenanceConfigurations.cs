@@ -40,6 +40,7 @@ internal sealed class MaintenanceTriggerConfiguration : IEntityTypeConfiguration
         {
             t.HasCheckConstraint("ck_maintenance_triggers_frequency", "frequency > 0");
             t.HasCheckConstraint("ck_maintenance_triggers_lead_days", "lead_days >= 0");
+            t.HasCheckConstraint("ck_maintenance_triggers_dates", "end_date IS NULL OR start_date IS NULL OR end_date >= start_date");
         });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();

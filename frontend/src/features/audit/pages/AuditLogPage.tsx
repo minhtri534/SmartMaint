@@ -8,6 +8,7 @@ import {
   LoadingBlock,
   PageHeader,
 } from '@/shared/ui'
+import { ROLE_LABELS, ROLES, type Role } from '@/shared/types/role'
 import { formatDateTime } from '@/shared/utils/format'
 import { useAuditLog } from '../hooks'
 import {
@@ -22,8 +23,9 @@ import {
 } from '../types'
 
 /**
- * ADM-08 Audit log: append-only, newest first. As drawn in the ERD it records Administrator actions only
- * (account changes, SLA changes, administrator sign-ins). Each row opens to show the old and new values.
+ * ADM-08 Audit log: append-only, newest first. Since 01/12 it records the actions of every role (sign-ins, case steps,
+ * change lists, plans, checklists, account and catalog changes), filtered by role. Each row opens to show the old and
+ * new values.
  */
 export function AuditLogPage() {
   const [filters, setFilters] = useState<AuditFilters>({ page: 1 })
@@ -43,8 +45,20 @@ export function AuditLogPage() {
         }
       />
 
-      {/* One 32px filter row (16/11): what, which action, then the day range. */}
+      {/* One 32px filter row (16/11): who, what, which action, then the day range. */}
       <div className="flex flex-wrap items-center gap-2 text-sm">
+        <FilterSelect
+          label="Role"
+          value={filters.role ?? ''}
+          onChange={(e) => set({ role: (e.target.value || undefined) as Role | undefined })}
+        >
+          <option value="">Any</option>
+          {ROLES.map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABELS[r]}
+            </option>
+          ))}
+        </FilterSelect>
         <FilterSelect
           label="Record"
           value={filters.targetType ?? ''}
@@ -148,8 +162,11 @@ export function AuditLogPage() {
 /** The record changed, read from the JSON (the ERD has no TargetID column). */
 function subject(row: AuditRow) {
   const value = JSON.parse(row.newValue ?? row.oldValue ?? '{}') as Record<string, unknown>
-  if (row.targetType === 'account') return String(value.username ?? value.fullName ?? '')
-  return String(value.name ?? value.roomNumber ?? value.floorNumber ?? '')
+  if (row.targetType === 'account')
+    return String(value.email ?? value.username ?? value.fullName ?? '')
+  // A workflow step: the case / list code and the step taken, e.g. "CS-000123 approve".
+  const step = value.action ? ` ${String(value.action).toLowerCase()}` : ''
+  return String(value.code ?? value.name ?? value.roomNumber ?? value.floorNumber ?? '') + step
 }
 
 function AuditItem({ row }: { row: AuditRow }) {
@@ -159,8 +176,11 @@ function AuditItem({ row }: { row: AuditRow }) {
         <summary className="flex cursor-pointer list-none items-start justify-between gap-3 text-sm">
           <span>
             {/* a value the page does not know yet prints as sent instead of crashing the page */}
-            <span className="font-medium">{row.adminName}</span> ·{' '}
-            {OPERATION_LABELS[row.operation] ?? row.operation}{' '}
+            <span className="font-medium">{row.actorName}</span>{' '}
+            <span className="text-muted text-xs">
+              ({ROLE_LABELS[row.actorRole] ?? row.actorRole})
+            </span>{' '}
+            · {OPERATION_LABELS[row.operation] ?? row.operation}{' '}
             {(TARGET_LABELS[row.targetType] ?? row.targetType).toLowerCase()}{' '}
             <span className="font-mono text-xs">{subject(row)}</span>
           </span>

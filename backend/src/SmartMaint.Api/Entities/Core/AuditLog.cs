@@ -4,13 +4,23 @@ namespace SmartMaint.Api.Entities.Core;
 
 /// <summary>
 /// ERD: AuditLog(ID, AdminID, TargetType, Operation, OldValue, NewValue, Time). Append-only: never updated or deleted.
-/// As drawn in the ERD only Administrator actions are recorded (FK to Admins) and there is no TargetID column, so the
-/// changed record is identified inside OldValue / NewValue (JSON with its id). Known gap, see ERD_v5_Thay_Doi_Khi_Code.md.
+/// There is no TargetID column, so the changed record is identified inside OldValue / NewValue (JSON with its id or code).
+/// Meeting note (01/12, decision 20): the actions of every role are recorded, not only the Administrator's, so the actor is
+/// <see cref="AccountId"/>; <see cref="AdminId"/> (the ERD column) is still filled when the actor is an Administrator.
+/// See ERD_v5_Thay_Doi_Khi_Code.md.
 /// </summary>
 public class AuditLog : Entity
 {
-    public long AdminId { get; set; }
-    public Admin Admin { get; set; } = null!;
+    /// <summary>ERD: AdminID. Since 01/12 only set for an Administrator's action (empty for the other roles).</summary>
+    public long? AdminId { get; set; }
+    public Admin? Admin { get; set; }
+
+    /// <summary>
+    /// NOT IN ERD v5 (01/12): who did it, of any role. Empty only on rows written by the code deployed before 01/12
+    /// after the migration ran (those have <see cref="AdminId"/>).
+    /// </summary>
+    public long? AccountId { get; set; }
+    public Account? Account { get; set; }
 
     /// <summary>ERD: TargetType -> AuditLogTargetType.ID (column target_type_id).</summary>
     public AuditTarget TargetType { get; set; }
@@ -44,6 +54,12 @@ public enum AuditTarget
     AssetType = 9,
     Manufacturer = 10,
     Specialty = 11,
+
+    // 01/12: every role's actions are recorded
+    Case = 12,
+    MaintenancePlan = 13,
+    AssetChangeList = 14,
+    Checklist = 15,
 }
 
 /// <summary>ERD: AuditLogTargetOperation(ID, Name) — what was done.</summary>
@@ -60,4 +76,7 @@ public enum AuditOperation
     Delete = 9,
     Retire = 10,
     Import = 11,
+
+    /// <summary>01/12: one step of a workflow (approve, accept, complete, reject...); NewValue names it.</summary>
+    Action = 12,
 }

@@ -12,10 +12,13 @@ import {
   Icon,
   LoadingBlock,
   SearchInput,
+  SearchSelect,
   Select,
   TextField,
 } from '@/shared/ui'
+import { formatAssetCode } from '@/shared/utils/asset-code'
 import { cn } from '@/shared/utils/cn'
+import { formatDate } from '@/shared/utils/format'
 import { useRoomAssets } from '../hooks'
 import {
   assetRows,
@@ -66,6 +69,8 @@ export function ChangeTree({
   const [params, setParams] = useSearchParams()
   const [search, setSearch] = useState('')
   const [dialog, setDialog] = useState<DialogState | null>(null)
+  // Meeting note 01/12: an asset on the tree opens its details (now, and after approval).
+  const [info, setInfo] = useState<Row | null>(null)
   const index = indexTree(tree)
   const dirty = dirtyRefs(lines, index)
   const editable = onChange !== undefined
@@ -187,7 +192,7 @@ export function ChangeTree({
               row={row}
               onOpen={
                 level === 'asset'
-                  ? undefined
+                  ? () => setInfo(row)
                   : () =>
                       go(
                         level === 'building'
@@ -214,6 +219,16 @@ export function ChangeTree({
         </ul>
       )}
 
+      {info && (
+        <AssetInfoDialog
+          row={info}
+          asset={(roomAssets.data ?? []).find((a) => a.id === info.id) ?? null}
+          types={types}
+          makers={makers}
+          onClose={() => setInfo(null)}
+        />
+      )}
+
       {dialog && editable && (
         <ChangeDialog
           state={dialog}
@@ -231,6 +246,96 @@ export function ChangeTree({
           }}
         />
       )}
+    </div>
+  )
+}
+
+/** One asset of the tree: what it is now and what the change list does to it. */
+function AssetInfoDialog({
+  row,
+  asset,
+  types,
+  makers,
+  onClose,
+}: {
+  row: Row
+  asset: RoomAsset | null
+  types: AssetTypeOption[]
+  makers: ManufacturerOption[]
+  onClose: () => void
+}) {
+  const line = row.line
+  const changes = line && (line.kind === 'add_asset' || line.kind === 'edit_asset')
+  const typeOf = (id: number | null | undefined) => {
+    const t = types.find((x) => x.id === id)
+    return t ? `${t.categoryName} · ${t.name}` : '—'
+  }
+  const makerOf = (id: number | null | undefined) =>
+    makers.find((m) => m.id === id)?.name ?? 'Unknown'
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={row.name}
+      description={row.id ? formatAssetCode(row.id) : 'New asset, gets its code when approved'}
+    >
+      <div className="flex flex-col gap-4 text-sm">
+        {row.mark && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={MARKS[row.mark].tone}>{MARKS[row.mark].label}</Badge>
+            {row.note && <span className="text-muted">{row.note}</span>}
+          </div>
+        )}
+        <div className={cn('grid gap-4', asset && changes && 'sm:grid-cols-2')}>
+          {asset && (
+            <InfoList
+              title={changes ? 'Now' : 'Asset'}
+              rows={[
+                ['Name', asset.name],
+                ['Type', asset.typeName],
+                ['Manufacturer', asset.manufacturerName ?? 'Unknown'],
+                ['Copyrighted', asset.hasCopyright ? 'Yes' : 'No'],
+                ['Warranty until', formatDate(asset.warrantyEndDate)],
+                ['Open cases', String(asset.openCases)],
+              ]}
+            />
+          )}
+          {changes && line && (
+            <InfoList
+              title="After approval"
+              rows={[
+                ['Name', line.name ?? '—'],
+                ['Type', typeOf(line.typeId)],
+                ['Manufacturer', makerOf(line.manufacturerId)],
+                ['Copyrighted', line.hasCopyright ? 'Yes' : 'No'],
+                ['Warranty until', formatDate(line.warrantyEndDate)],
+              ]}
+            />
+          )}
+        </div>
+        {row.problem && <p className="text-negative">{row.problem}</p>}
+        <DialogActions>
+          <Button variant="ghost" onClick={onClose}>
+            Close
+          </Button>
+        </DialogActions>
+      </div>
+    </Dialog>
+  )
+}
+
+function InfoList({ title, rows }: { title: string; rows: [string, string][] }) {
+  return (
+    <div>
+      <div className="text-muted mb-2 text-xs">{title}</div>
+      <dl className="flex flex-col gap-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-baseline justify-between gap-3">
+            <dt className="text-muted">{label}</dt>
+            <dd className="text-right">{value}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   )
 }
@@ -633,19 +738,18 @@ function AssetDialog({
           error={tried ? (nameError ?? undefined) : undefined}
           onChange={(e) => setName(e.target.value)}
         />
-        <Select
+        {/* Meeting note 01/12: with hundreds of types a dropdown is too long: type to find the type or its category. */}
+        <SearchSelect
           label="Type"
-          placeholder="Choose…"
+          placeholder="Type a type or a category…"
           value={typeId}
           error={tried ? (typeError ?? undefined) : undefined}
-          onChange={(e) => setTypeId(e.target.value)}
-        >
-          {types.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.categoryName} · {t.name}
-            </option>
-          ))}
-        </Select>
+          onChange={setTypeId}
+          options={types.map((t) => ({
+            value: String(t.id),
+            label: `${t.categoryName} · ${t.name}`,
+          }))}
+        />
         <div className="grid gap-4 sm:grid-cols-2">
           <Select label="Manufacturer" value={makerId} onChange={(e) => setMakerId(e.target.value)}>
             <option value="">Unknown</option>

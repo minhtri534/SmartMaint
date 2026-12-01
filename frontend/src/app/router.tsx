@@ -18,7 +18,14 @@ import { CatalogPage } from '@/features/catalog'
 import { ForbiddenPage, NotFoundPage, RouteErrorPage } from '@/features/errors/pages/ErrorPages'
 import { FacilityTreePage } from '@/features/facilities'
 import { HomePage } from '@/features/home/pages/HomePage'
-import { ChecklistsPage, PlanDetailPage, PlanFormPage, PlansPage } from '@/features/maintenance'
+import {
+  ChecklistsPage,
+  PlanDetailPage,
+  PlanFormPage,
+  PlansPage,
+  TriggerDetailPage,
+  TriggerFormPage,
+} from '@/features/maintenance'
 import { SlaSettingsPage } from '@/features/settings'
 import { AppLayout } from '@/shared/layout/AppLayout'
 import { AuthLayout } from '@/shared/layout/AuthLayout'
@@ -181,6 +188,7 @@ export const router = createBrowserRouter([
           ...[
             { path: paths.plans, element: <PlansPage /> },
             { path: paths.planDetail, element: <PlanDetailPage /> },
+            { path: paths.planTrigger, element: <TriggerDetailPage /> },
           ].map((route) => ({
             ...route,
             element: <RequireAuth roles={['staff', 'manager']}>{route.element}</RequireAuth>,
@@ -188,6 +196,8 @@ export const router = createBrowserRouter([
           ...[
             { path: paths.planNew, element: <PlanFormPage /> },
             { path: paths.planEdit, element: <PlanFormPage /> },
+            { path: paths.planTriggerNew, element: <TriggerFormPage /> },
+            { path: paths.planTriggerEdit, element: <TriggerFormPage /> },
           ].map((route) => ({
             ...route,
             element: <RequireAuth roles={['staff']}>{route.element}</RequireAuth>,

@@ -15,21 +15,21 @@ internal sealed class AuditService(AppDbContext db, ICurrentUser currentUser, Ti
 
     public void Record(AuditTarget target, AuditOperation operation, object? oldValue, object? newValue)
     {
-        // The ERD's audit log holds Administrator actions only (AdminID -> Admins). Since the meeting note of 18/11 a
-        // manager's approval of a staff change list also changes floors, rooms and assets: that list (who wrote it, who
-        // approved it, when, every line) is the record of those changes, so nothing is written here for them.
-        if (currentUser.Role != UserRole.Admin)
+        // Background jobs have nobody signed in: nothing to record.
+        if (!currentUser.IsAuthenticated)
         {
             return;
         }
 
-        Record(currentUser.Id, target, operation, oldValue, newValue);
+        Record(currentUser.Id, currentUser.Role, target, operation, oldValue, newValue);
     }
 
-    public void Record(long adminId, AuditTarget target, AuditOperation operation, object? oldValue, object? newValue) =>
+    public void Record(long accountId, UserRole role, AuditTarget target, AuditOperation operation, object? oldValue, object? newValue) =>
         db.AuditLogs.Add(new AuditLog
         {
-            AdminId = adminId,
+            AccountId = accountId,
+            // The ERD column keeps meaning "an Administrator did it".
+            AdminId = role == UserRole.Admin ? accountId : null,
             TargetType = target,
             Operation = operation,
             OldValue = oldValue is null ? null : JsonSerializer.Serialize(oldValue, Json),
@@ -40,6 +40,12 @@ internal sealed class AuditService(AppDbContext db, ICurrentUser currentUser, Ti
     public async Task<PagedResult<AuditLogResponse>> ListAsync(AuditLogQuery query, CancellationToken cancellationToken)
     {
         var rows = db.AuditLogs.AsNoTracking();
+        if (query.Role is { } role)
+        {
+            // Rows written by the code deployed before 01/12 only have the Administrator column.
+            rows = rows.Where(a => (a.Account != null ? a.Account.Role : UserRole.Admin) == role);
+        }
+
         if (query.TargetType is { } target)
         {
             rows = rows.Where(a => a.TargetType == target);
@@ -69,7 +75,15 @@ internal sealed class AuditService(AppDbContext db, ICurrentUser currentUser, Ti
         var items = await ordered
             .Skip(query.Skip).Take(query.PageSize)
             .Select(a => new AuditLogResponse(
-                a.Id, a.OccurredAt, a.AdminId, a.Admin.FullName, a.TargetType, a.Operation, a.OldValue, a.NewValue))
+                a.Id,
+                a.OccurredAt,
+                a.AccountId ?? a.AdminId ?? 0,
+                a.Account != null ? a.Account.FullName : a.Admin != null ? a.Admin.FullName : "Unknown",
+                a.Account != null ? a.Account.Role : UserRole.Admin,
+                a.TargetType,
+                a.Operation,
+                a.OldValue,
+                a.NewValue))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<AuditLogResponse>(items, query.Page, query.PageSize, total);

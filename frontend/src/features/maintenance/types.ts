@@ -1,7 +1,8 @@
 import type { CaseStatus } from '@/features/cases'
 
-/** Mirrors backend Modules/Maintenance/Dtos (F2). Since the meeting note of 18/11 a plan works like UpKeep: one
- * work-order template with one or more triggers, each with its own schedule, end day and assets. */
+/** Mirrors backend Modules/Maintenance/Dtos (F2). Like UpKeep. Meeting note 01/12 (decision 21): the plan holds its
+ * title, description, start and end date; each trigger holds the maintenance of one kind of asset: checklist, urgency,
+ * hours, how often, its first due day and its assets. */
 
 export type FrequencyUnit = 'day' | 'week' | 'month' | 'year'
 export const FREQUENCY_UNITS: FrequencyUnit[] = ['day', 'week', 'month', 'year']
@@ -66,13 +67,18 @@ export interface PlanAsset {
 /** ERD: MaintenanceWorkOrderDetails — one trigger of a plan. */
 export interface PlanTrigger extends PlanEvery {
   id: number
+  checklistId: number
+  checklistName: string
+  checklistItems: number
+  estimatedHours: number | null
+  priority: Urgency
   leadDays: number
+  /** First due day, yyyy-MM-dd. */
   startDate: string
-  /** Empty: no end. */
-  endDate: string | null
   nextDueDate: string | null
-  /** It has an end day and no due day is left before it. */
+  /** The plan has an end date and no due day is left before it. */
   expired: boolean
+  workOrderCount: number
   assets: PlanAsset[]
 }
 
@@ -89,15 +95,14 @@ export interface PlanSummary {
   nextDueDate: string | null
   staff: PersonRef
   approvingManager: PersonRef | null
+  /** yyyy-MM-dd: every trigger's first due day lies between these. */
+  startDate: string
+  /** Empty: no end. Moving it later extends a running plan. */
+  endDate: string | null
 }
 
 export interface PlanDetail extends PlanSummary {
   description: string | null
-  checklistId: number
-  checklistName: string
-  checklistItems: number
-  estimatedHours: number | null
-  priority: Urgency
   rejectReason: string | null
   createdAt: string
   lastPaused: string | null
@@ -121,23 +126,34 @@ export interface PlanWorkOrder {
 }
 
 export interface TriggerRequest {
-  /** An existing trigger of the plan; null = new. */
-  id: number | null
+  checklistId: number
+  priority: Urgency
+  estimatedHours: number | null
   frequency: number
   frequencyType: FrequencyUnit
   leadDays: number
   startDate: string
-  endDate: string | null
   assets: { assetId: number; technicianId: number | null }[]
 }
 
+/** The plan itself. */
 export interface PlanRequest {
   name: string
   description: string | null
-  checklistId: number
-  estimatedHours: number | null
-  priority: Urgency
-  triggers: TriggerRequest[]
+  startDate: string
+  endDate: string | null
+}
+
+/** A new plan: the plan and its first trigger. */
+export interface NewPlanRequest extends PlanRequest {
+  trigger: TriggerRequest
+}
+
+export const URGENCY_LABELS: Record<Urgency, string> = {
+  emergency: 'Emergency',
+  high: 'High',
+  normal: 'Normal',
+  low: 'Low',
 }
 
 /** Reference data for the plan form (the staff member's own buildings). */

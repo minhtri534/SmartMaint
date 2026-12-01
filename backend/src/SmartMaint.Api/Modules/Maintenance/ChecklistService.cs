@@ -3,6 +3,8 @@ using SmartMaint.Api.Data;
 using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Maintenance;
 using SmartMaint.Api.Modules.Maintenance.Dtos;
+using SmartMaint.Api.Entities.Core;
+using SmartMaint.Api.Modules.Audit;
 
 namespace SmartMaint.Api.Modules.Maintenance;
 
@@ -20,7 +22,7 @@ public interface IChecklistService
     Task DeleteAsync(long id, CancellationToken cancellationToken);
 }
 
-internal sealed class ChecklistService(AppDbContext db, TimeProvider clock) : IChecklistService
+internal sealed class ChecklistService(AppDbContext db, IAuditService audit, TimeProvider clock) : IChecklistService
 {
     private const string PreventiveGroup = "General";
     private const string PreventiveName = "Preventive maintenance";
@@ -64,6 +66,11 @@ internal sealed class ChecklistService(AppDbContext db, TimeProvider clock) : IC
             .ToList();
         await db.SaveChangesAsync(cancellationToken);
 
+        // 01/12: audited for every role (the id exists only after the save).
+        audit.Record(AuditTarget.Checklist, id is null ? AuditOperation.Create : AuditOperation.Update, null,
+            new { checklist.Id, checklist.Name, Tasks = checklist.Tasks.Count });
+        await db.SaveChangesAsync(cancellationToken);
+
         return (await ListAsync(cancellationToken)).Single(c => c.Id == checklist.Id);
     }
 
@@ -104,6 +111,7 @@ internal sealed class ChecklistService(AppDbContext db, TimeProvider clock) : IC
         }
 
         db.CaseChecklists.Remove(checklist);
+        audit.Record(AuditTarget.Checklist, AuditOperation.Delete, new { checklist.Id, checklist.Name }, null);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

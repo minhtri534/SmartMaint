@@ -1,6 +1,7 @@
 using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Cases;
+using SmartMaint.Api.Entities.Core;
 using SmartMaint.Api.Modules.AssetChanges;
 using SmartMaint.Api.Modules.AssetChanges.Dtos;
 using SmartMaint.Api.Modules.AssetChanges.Validators;
@@ -27,7 +28,7 @@ public sealed class AssetChangeTests : F1TestBase
 
     private AssetChangeService Sut => new(
         Db, Me, Scope, new AssetService(Db, Me, Scope, Audit, Clock), new FacilityService(Db, Scope, Audit, Clock),
-        new NotificationService(Db, Me, Clock), Clock);
+        new NotificationService(Db, Me, Clock), Audit, Clock);
 
     private static ChangeItemRequest Line(AssetChangeKind kind, string key) =>
         new(kind, key, null, null, null, null, null, null, null, null, null, null, null);
@@ -71,7 +72,9 @@ public sealed class AssetChangeTests : F1TestBase
         Assert.Equal(["Tower A"], approved.BuildingNames);
         Assert.Contains(Db.Notifications, n => n.UserId == Staff.Id && n.Details.Contains("approved"));
         Assert.Empty(approved.AllowedActions);
-        Assert.Empty(Db.AuditLogs); // the audit log keeps Administrator actions only (ERD); the list is the record
+        // 01/12: every role is audited: the manager's approval and each change it made, with the manager as the actor.
+        Assert.Contains(Db.AuditLogs, a => a.TargetType == AuditTarget.AssetChangeList && a.Operation == AuditOperation.Action && a.AccountId == _manager.Id);
+        Assert.All(Db.AuditLogs, a => Assert.Null(a.AdminId));
     }
 
     [Fact]

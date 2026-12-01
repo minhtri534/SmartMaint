@@ -52,9 +52,10 @@ export function LoginPage() {
         {showGenericError && <Alert>{login.error.message}</Alert>}
 
         <TextField
-          label="E-mail or phone number"
+          label="E-mail"
           type="text"
           autoComplete="username"
+          inputMode="email"
           autoFocus
           error={errors.login?.message}
           {...register('login')}

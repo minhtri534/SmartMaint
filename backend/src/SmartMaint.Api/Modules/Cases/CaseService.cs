@@ -8,6 +8,8 @@ using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Maintenance;
 using SmartMaint.Api.Modules.Cases.Dtos;
 using SmartMaint.Api.Modules.Notifications;
+using SmartMaint.Api.Entities.Core;
+using SmartMaint.Api.Modules.Audit;
 
 namespace SmartMaint.Api.Modules.Cases;
 
@@ -16,6 +18,7 @@ internal sealed partial class CaseService(
     ICurrentUser currentUser,
     IFileStorage storage,
     INotificationService notifications,
+    IAuditService audit,
     TimeProvider clock) : ICaseService
 {
     /// <summary>The customer may report "not fixed" / the staff member may reopen a closed case for this long (F3 step 12).</summary>
@@ -130,7 +133,11 @@ internal sealed partial class CaseService(
         db.Cases.Add(c);
         await db.SaveChangesAsync(cancellationToken);
 
-        // The code exists only after the first save. 5.4.2: every staff member of the building (N11).
+        // 01/12: every role's actions are audited; the code exists only after the first save.
+        audit.Record(AuditTarget.Case, AuditOperation.Create, null,
+            new { Code = Case.CodeOf(c.Id), c.Title, Status = c.Status.ToString(), Urgency = urgency.ToString() });
+
+        // 5.4.2: every staff member of the building (N11).
         var where = $"{room.Floor.DisplayName}, {room.RoomNumber}";
         var kind = urgency == CasePriority.Emergency ? "EMERGENCY request" : "New request";
         notifications.Send(
@@ -547,6 +554,11 @@ internal sealed partial class CaseService(
                 Reason = reason,
             });
         }
+
+        // 01/12: every step of every role goes to the audit log (who, which case, from and to which status).
+        audit.Record(AuditTarget.Case, AuditOperation.Action,
+            new { Code = Case.CodeOf(c.Id), Status = statusBefore.ToString() },
+            new { Code = Case.CodeOf(c.Id), Action = action.ToString(), Status = c.Status.ToString(), Reason = reason });
 
         await NotifyAsync(c, action, reason, technicianBefore, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);

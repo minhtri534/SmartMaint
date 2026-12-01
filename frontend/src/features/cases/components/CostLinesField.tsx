@@ -41,13 +41,7 @@ export function CostLinesField({ rows, field, errors, onAdd, onRemove, hint, lea
           >
             {receipt && <div className="sm:row-span-2">{receipt}</div>}
             <div className="flex min-w-0 flex-col gap-3">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-medium">Line {i + 1}</span>
-                <Button variant="secondary" onClick={() => onRemove(i)}>
-                  <Icon name="close" className="size-4" />
-                  Remove
-                </Button>
-              </div>
+              <span className="text-sm font-medium">Line {i + 1}</span>
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
                 <TextField label="Title" error={errors?.[i]?.name?.message} {...field(i, 'name')} />
                 <AmountField
@@ -60,11 +54,19 @@ export function CostLinesField({ rows, field, errors, onAdd, onRemove, hint, lea
                 label="Description"
                 placeholder="Optional: what it was for, the receipt number…"
                 rows={2}
-                // grows a line at a time as the text gets longer
-                className="[&_textarea]:field-sizing-content [&_textarea]:min-h-16"
+                // Meeting note 01/12: grows a line at a time up to 10 rows, then scrolls inside the box, so a long
+                // description neither stretches the dialog nor adds a second scrollbar.
+                className="[&_textarea]:field-sizing-content [&_textarea]:max-h-60 [&_textarea]:min-h-16 [&_textarea]:resize-none [&_textarea]:overflow-y-auto"
                 error={errors?.[i]?.description?.message}
                 {...field(i, 'description')}
               />
+              {/* Meeting note 01/12: removing a line is its last step, at the end of the line. */}
+              <div className="flex justify-end">
+                <Button variant="ghost" onClick={() => onRemove(i)}>
+                  <Icon name="close" className="size-4" />
+                  Remove this line
+                </Button>
+              </div>
             </div>
           </div>
         )

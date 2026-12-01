@@ -34,6 +34,10 @@ export const paths = {
   planNew: '/maintenance/plans/new',
   planDetail: '/maintenance/plans/:id',
   planEdit: '/maintenance/plans/:id/edit',
+  // Meeting note 01/12: triggers are listed, opened and edited apart from the plan.
+  planTriggerNew: '/maintenance/plans/:id/triggers/new',
+  planTrigger: '/maintenance/plans/:id/triggers/:triggerId',
+  planTriggerEdit: '/maintenance/plans/:id/triggers/:triggerId/edit',
   // Core — Administrator (ADM-01 is paths.home)
   accounts: '/admin/accounts',
   accountNew: '/admin/accounts/new',
@@ -71,6 +75,11 @@ export const reportFromQrPath = (roomId: number, assetId: number) =>
   `/requests/new?roomId=${roomId}&assetId=${assetId}`
 export const planDetailPath = (id: number) => `/maintenance/plans/${id}`
 export const planEditPath = (id: number) => `/maintenance/plans/${id}/edit`
+export const planTriggerNewPath = (id: number) => `/maintenance/plans/${id}/triggers/new`
+export const planTriggerPath = (id: number, triggerId: number) =>
+  `/maintenance/plans/${id}/triggers/${triggerId}`
+export const planTriggerEditPath = (id: number, triggerId: number) =>
+  `/maintenance/plans/${id}/triggers/${triggerId}/edit`
 export const accountDetailPath = (id: number) => `/admin/accounts/${id}`
 export const accountEditPath = (id: number) => `/admin/accounts/${id}/edit`
 

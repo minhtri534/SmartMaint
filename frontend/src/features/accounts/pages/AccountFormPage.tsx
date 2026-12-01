@@ -180,7 +180,7 @@ function AccountForm({
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
         <FormSection
           title="Account"
-          description="Who the person is and how they sign in: with the e-mail or the phone number."
+          description="Who the person is. They sign in with the e-mail; the phone is only for contact."
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField

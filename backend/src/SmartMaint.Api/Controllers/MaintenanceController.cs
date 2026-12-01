@@ -55,12 +55,29 @@ public sealed class MaintenanceController(IChecklistService checklists, IMainten
 
     [HttpPost("plans")]
     [AuthorizeRoles(UserRole.Staff)]
-    public Task<PlanDetailResponse> CreatePlan(PlanRequest request, CancellationToken ct) => plans.CreateAsync(request, ct);
+    public Task<PlanDetailResponse> CreatePlan(NewPlanRequest request, CancellationToken ct) => plans.CreateAsync(request, ct);
 
     [HttpPut("plans/{id:long}")]
     [AuthorizeRoles(UserRole.Staff)]
     public Task<PlanDetailResponse> UpdatePlan(long id, PlanRequest request, CancellationToken ct) =>
         plans.UpdateAsync(id, request, ct);
+
+    // ----- triggers (meeting note 01/12: edited apart from the plan) -----
+
+    [HttpPost("plans/{id:long}/triggers")]
+    [AuthorizeRoles(UserRole.Staff)]
+    public Task<PlanDetailResponse> AddTrigger(long id, TriggerRequest request, CancellationToken ct) =>
+        plans.AddTriggerAsync(id, request, ct);
+
+    [HttpPut("plans/{id:long}/triggers/{triggerId:long}")]
+    [AuthorizeRoles(UserRole.Staff)]
+    public Task<PlanDetailResponse> UpdateTrigger(long id, long triggerId, TriggerRequest request, CancellationToken ct) =>
+        plans.UpdateTriggerAsync(id, triggerId, request, ct);
+
+    [HttpDelete("plans/{id:long}/triggers/{triggerId:long}")]
+    [AuthorizeRoles(UserRole.Staff)]
+    public Task<PlanDetailResponse> DeleteTrigger(long id, long triggerId, CancellationToken ct) =>
+        plans.DeleteTriggerAsync(id, triggerId, ct);
 
     [HttpPost("plans/{id:long}/approve")]
     [AuthorizeRoles(UserRole.Manager)]

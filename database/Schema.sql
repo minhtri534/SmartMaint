@@ -2565,3 +2565,121 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201031916_AuditEveryRole') THEN
+    ALTER TABLE audit_logs ALTER COLUMN admin_id DROP NOT NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201031916_AuditEveryRole') THEN
+    ALTER TABLE audit_logs ADD account_id bigint;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201031916_AuditEveryRole') THEN
+    UPDATE audit_logs SET account_id = admin_id WHERE account_id IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201031916_AuditEveryRole') THEN
+    INSERT INTO audit_log_target_operations (id, name)
+    VALUES (12, 'action');
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201031916_AuditEveryRole') THEN
+    INSERT INTO audit_log_target_types (id, name)
+    VALUES (12, 'case');
+    INSERT INTO audit_log_target_types (id, name)
+    VALUES (13, 'maintenance_plan');
+    INSERT INTO audit_log_target_types (id, name)
+    VALUES (14, 'asset_change_list');
+    INSERT INTO audit_log_target_types (id, name)
+    VALUES (15, 'checklist');
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201031916_AuditEveryRole') THEN
+    CREATE INDEX ix_audit_logs_account_id ON audit_logs (account_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201031916_AuditEveryRole') THEN
+    ALTER TABLE audit_logs ADD CONSTRAINT fk_audit_logs_accounts_account_id FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE RESTRICT;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201031916_AuditEveryRole') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261201031916_AuditEveryRole', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201032522_PlanDatesTriggerTemplates') THEN
+    ALTER TABLE maintenance_triggers ADD end_date date;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201032522_PlanDatesTriggerTemplates') THEN
+    ALTER TABLE maintenance_triggers ADD start_date date;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201032522_PlanDatesTriggerTemplates') THEN
+    UPDATE maintenance_triggers AS p
+    SET start_date = d.first_due,
+        end_date = CASE WHEN d.open_ended THEN NULL ELSE d.last_end END
+    FROM (
+        SELECT trigger_id,
+               MIN(start_date) AS first_due,
+               MAX(end_date) AS last_end,
+               BOOL_OR(end_date IS NULL) AS open_ended
+        FROM maintenance_work_order_details
+        GROUP BY trigger_id
+    ) AS d
+    WHERE d.trigger_id = p.id AND p.start_date IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201032522_PlanDatesTriggerTemplates') THEN
+    ALTER TABLE maintenance_triggers ADD CONSTRAINT ck_maintenance_triggers_dates CHECK (end_date IS NULL OR start_date IS NULL OR end_date >= start_date);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261201032522_PlanDatesTriggerTemplates') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261201032522_PlanDatesTriggerTemplates', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+

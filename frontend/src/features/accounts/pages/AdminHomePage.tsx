@@ -22,10 +22,22 @@ const OPERATION_WORDS: Record<string, string> = {
   reactivate: 'reactivated',
   reset_password: 'reset the password of',
   unlock: 'unlocked',
+  delete: 'deleted',
+  retire: 'retired',
+  // 01/12: every role is audited; a workflow step (approve, accept, complete...)
+  action: 'worked on',
 }
 const TARGET_WORDS: Record<string, string> = {
   account: 'an account',
   priority_level: 'an SLA level',
+  case: 'a case',
+  maintenance_plan: 'a maintenance plan',
+  asset_change_list: 'a change list',
+  checklist: 'a checklist',
+  building: 'a building',
+  floor: 'a floor',
+  room: 'a room',
+  asset: 'an asset',
 }
 
 /** ADM-01 Administrator home. Question: "Can everyone sign in, and what changed lately?" No case content (BR-11). */
@@ -115,7 +127,7 @@ export function AdminHomePage() {
                   className="border-rule flex justify-between gap-3 border-b py-2 first:pt-0 last:border-0"
                 >
                   <span>
-                    {a.adminName} {OPERATION_WORDS[a.operation] ?? a.operation}
+                    {a.actorName} {OPERATION_WORDS[a.operation] ?? a.operation}
                     {a.operation !== 'sign_in' && (
                       <> {TARGET_WORDS[a.targetType] ?? a.targetType}</>
                     )}

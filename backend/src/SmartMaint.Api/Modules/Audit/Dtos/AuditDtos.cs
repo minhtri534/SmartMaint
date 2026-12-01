@@ -1,5 +1,6 @@
 using SmartMaint.Api.Common.Models;
 using SmartMaint.Api.Entities.Core;
+using SmartMaint.Api.Entities.Accounts;
 
 namespace SmartMaint.Api.Modules.Audit.Dtos;
 
@@ -8,6 +9,9 @@ public sealed record AuditLogQuery : PageRequest
 {
     public AuditTarget? TargetType { get; init; }
     public AuditOperation? Operation { get; init; }
+
+    /// <summary>01/12: only the actions of this role.</summary>
+    public UserRole? Role { get; init; }
 
     /// <summary>First day included (UTC date).</summary>
     public DateOnly? From { get; init; }
@@ -22,8 +26,9 @@ public sealed record AuditLogQuery : PageRequest
 public sealed record AuditLogResponse(
     long Id,
     DateTimeOffset OccurredAt,
-    long AdminId,
-    string AdminName,
+    long ActorId,
+    string ActorName,
+    UserRole ActorRole,
     AuditTarget TargetType,
     AuditOperation Operation,
     string? OldValue,

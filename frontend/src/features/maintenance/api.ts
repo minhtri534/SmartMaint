@@ -3,11 +3,13 @@ import type {
   AssetOption,
   Checklist,
   ChecklistRequest,
+  NewPlanRequest,
   PlanDetail,
   PlanRequest,
   PlanSummary,
   PlanWorkOrder,
   TechnicianOption,
+  TriggerRequest,
 } from './types'
 
 type Id = { id: number }
@@ -33,12 +35,25 @@ export const maintenanceApi = {
   /** GET /api/maintenance/plans/{id}/work-orders — the "Work orders" tab */
   workOrders: (id: number) =>
     apiClient.get<PlanWorkOrder[]>(`/maintenance/plans/${id}/work-orders`).then((r) => r.data),
-  /** POST /api/maintenance/plans — PM-02, Staff */
-  createPlan: (body: PlanRequest) =>
+  /** POST /api/maintenance/plans — PM-02, Staff: the plan and its first trigger */
+  createPlan: (body: NewPlanRequest) =>
     apiClient.post<PlanDetail>('/maintenance/plans', body).then((r) => r.data),
-  /** PUT /api/maintenance/plans/{id} — PM-02, Staff (back to approval, unless only end days moved) */
+  /** PUT /api/maintenance/plans/{id} — Staff, the plan only (back to approval, unless only the end date moved) */
   updatePlan: ({ id, ...body }: Id & PlanRequest) =>
     apiClient.put<PlanDetail>(`/maintenance/plans/${id}`, body).then((r) => r.data),
+  /** POST /api/maintenance/plans/{id}/triggers — Staff (back to approval) */
+  addTrigger: ({ id, ...body }: Id & TriggerRequest) =>
+    apiClient.post<PlanDetail>(`/maintenance/plans/${id}/triggers`, body).then((r) => r.data),
+  /** PUT /api/maintenance/plans/{id}/triggers/{triggerId} — Staff (back to approval) */
+  updateTrigger: ({ id, triggerId, ...body }: Id & { triggerId: number } & TriggerRequest) =>
+    apiClient
+      .put<PlanDetail>(`/maintenance/plans/${id}/triggers/${triggerId}`, body)
+      .then((r) => r.data),
+  /** DELETE /api/maintenance/plans/{id}/triggers/{triggerId} — Staff */
+  deleteTrigger: ({ id, triggerId }: Id & { triggerId: number }) =>
+    apiClient
+      .delete<PlanDetail>(`/maintenance/plans/${id}/triggers/${triggerId}`)
+      .then((r) => r.data),
   /** POST /api/maintenance/plans/{id}/approve — Manager */
   approve: ({ id }: Id) =>
     apiClient.post<PlanDetail>(`/maintenance/plans/${id}/approve`).then((r) => r.data),

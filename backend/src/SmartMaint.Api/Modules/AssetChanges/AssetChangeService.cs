@@ -11,6 +11,8 @@ using SmartMaint.Api.Modules.Assets.Dtos;
 using SmartMaint.Api.Modules.Facilities;
 using SmartMaint.Api.Modules.Facilities.Dtos;
 using SmartMaint.Api.Modules.Notifications;
+using SmartMaint.Api.Entities.Core;
+using SmartMaint.Api.Modules.Audit;
 
 namespace SmartMaint.Api.Modules.AssetChanges;
 
@@ -52,6 +54,7 @@ internal sealed class AssetChangeService(
     IAssetService assets,
     IFacilityService facilities,
     INotificationService notifications,
+    IAuditService audit,
     TimeProvider clock) : IAssetChangeService
 {
     private static readonly CaseStatus[] Finished = [CaseStatus.Closed, CaseStatus.Rejected, CaseStatus.Cancelled];
@@ -127,6 +130,7 @@ internal sealed class AssetChangeService(
     {
         var list = await FindAsync(id, ChangeListAction.Delete, cancellationToken);
         db.AssetChangeLists.Remove(list);
+        audit.Record(AuditTarget.AssetChangeList, AuditOperation.Delete, new { Code = CodeOf(list.Id), list.Title }, null);
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -145,6 +149,8 @@ internal sealed class AssetChangeService(
             .Where(a => (result.Touched.Count == 0 || result.Touched.Contains(a.BuildingId)) && a.Manager.Status == UserStatus.Active)
             .Select(a => a.ManagerId).Distinct().ToListAsync(cancellationToken);
         notifications.Send(managers, $"Change list {CodeOf(list.Id)} \"{list.Title}\" ({list.Items.Count} changes) waits for your approval.");
+        audit.Record(AuditTarget.AssetChangeList, AuditOperation.Action, null,
+            new { Code = CodeOf(list.Id), list.Title, Action = "submit", Changes = list.Items.Count });
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
@@ -165,6 +171,8 @@ internal sealed class AssetChangeService(
         list.ReviewerId = currentUser.Id;
         list.ReviewedAt = clock.GetUtcNow();
         notifications.Send([list.StaffId], $"Change list {CodeOf(list.Id)} \"{list.Title}\" was approved: the changes are in place.");
+        audit.Record(AuditTarget.AssetChangeList, AuditOperation.Action, null,
+            new { Code = CodeOf(list.Id), list.Title, Action = "approve", Changes = list.Items.Count });
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
         {
@@ -182,6 +190,8 @@ internal sealed class AssetChangeService(
         list.ReviewedAt = clock.GetUtcNow();
         list.RejectReason = request.Reason.Trim();
         notifications.Send([list.StaffId], $"Change list {CodeOf(list.Id)} \"{list.Title}\" was rejected: {list.RejectReason}");
+        audit.Record(AuditTarget.AssetChangeList, AuditOperation.Action, null,
+            new { Code = CodeOf(list.Id), list.Title, Action = "reject", Reason = list.RejectReason });
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
