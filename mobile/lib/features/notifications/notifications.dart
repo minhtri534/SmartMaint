@@ -1,0 +1,159 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/theme.dart';
+import '../../shared/app_icons.dart';
+import '../../core/api_client.dart';
+import '../../core/format.dart';
+import '../../core/token_storage.dart';
+import '../../shared/blocks.dart';
+import '../../shared/page.dart';
+import '../cases/cases_api.dart';
+
+/// ERD: Notifications(UserID, Details, TimeSent). No read flag and no link to the case: the text carries the case code.
+class AppNotification {
+  AppNotification.fromJson(Map<String, dynamic> j)
+      : id = (j['id'] as num).toInt(),
+        details = j['details'] as String,
+        sentAt = j['sentAt'] as String;
+
+  final int id;
+  final String details;
+  final String sentAt;
+
+  /// "CS-000012 was approved ..." → 12.
+  int? get caseId {
+    final m = RegExp(r'CS-0*(\d+)').firstMatch(details);
+    return m == null ? null : int.tryParse(m.group(1)!);
+  }
+}
+
+/// GET /api/notifications — the caller's own, last 90 days, newest first. Re-read every minute while the app is open
+/// (Leader 26/11: in-app only, no push).
+final notificationsProvider = FutureProvider<List<AppNotification>>((ref) async {
+  final timer = Timer(const Duration(minutes: 1), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return ref.watch(apiClientProvider).get(
+        '/notifications',
+        query: {'page': 1, 'pageSize': 50},
+        parse: (d) => ((d as Map)['items'] as List).cast<Map<String, dynamic>>().map(AppNotification.fromJson).toList(),
+      );
+});
+
+/// "New since you last read them": the time of the newest notification read on this phone (like the web, per device).
+class SeenAt extends Notifier<String> {
+  static const _key = 'smartmaint.notificationsSeenAt';
+
+  @override
+  String build() {
+    ref.read(tokenStorageProvider).readPref(_key).then((v) {
+      if (v != null && v.compareTo(state) > 0) state = v;
+    });
+    return '';
+  }
+
+  void markSeen(String latest) {
+    if (latest.compareTo(state) <= 0) return;
+    state = latest;
+    ref.read(tokenStorageProvider).writePref(_key, latest);
+  }
+}
+
+final seenAtProvider = NotifierProvider<SeenAt, String>(SeenAt.new);
+
+/// How many notifications are new (the tab badge).
+final unreadCountProvider = Provider<int>((ref) {
+  final list = ref.watch(notificationsProvider).value ?? const [];
+  final seen = ref.watch(seenAtProvider);
+  return list.where((n) => n.sentAt.compareTo(seen) > 0).length;
+});
+
+class NotificationsPage extends ConsumerWidget {
+  const NotificationsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final list = ref.watch(notificationsProvider);
+    final seen = ref.watch(seenAtProvider);
+    final unread = ref.watch(unreadCountProvider);
+    final items = list.value ?? const <AppNotification>[];
+    final colors = context.colors;
+
+    return LargeTitlePage(
+      title: 'Notifications',
+      onRefresh: () async {
+        ref.invalidate(casesProvider);
+        ref.invalidate(notificationsProvider);
+        await ref.read(notificationsProvider.future);
+      },
+      actions: [
+        if (unread > 0)
+          TextButton(
+            onPressed: () => ref.read(seenAtProvider.notifier).markSeen(items.first.sentAt),
+            child: const Text('Mark all read'),
+          ),
+      ],
+      slivers: [
+        SliverList.list(
+          children: [
+            if (list.value != null)
+              PageSummary(unread == 0 ? 'Nothing new. The last 90 days are kept.' : '$unread new since you last read them.'),
+            if (list.isLoading && list.value == null)
+              const LoadingBlock(rows: 4)
+            else if (list.hasError && list.value == null)
+              ErrorBlock(message: '${list.error}', onRetry: () => ref.invalidate(notificationsProvider))
+            else if (items.isEmpty)
+              const EmptyBlock('No notifications yet. Changes to your cases show here.')
+            else
+              Section(
+                children: [
+                  for (final n in items)
+                    InkWell(
+                      onTap: n.caseId == null
+                          ? null
+                          : () {
+                              ref.read(seenAtProvider.notifier).markSeen(items.first.sentAt);
+                              context.push('/cases/${n.caseId}');
+                            },
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.s, Space.m),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6, right: Space.m),
+                              child: Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: n.sentAt.compareTo(seen) > 0 ? colors.accent : Colors.transparent,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(n.details, style: context.text.bodyMedium),
+                                  const SizedBox(height: 2),
+                                  Text(Fmt.relative(n.sentAt), style: context.text.bodySmall),
+                                ],
+                              ),
+                            ),
+                            if (n.caseId != null) AppIcon(AppIcons.next, size: 20, color: colors.faint),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
