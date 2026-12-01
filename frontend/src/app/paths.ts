@@ -45,6 +45,8 @@ export const paths = {
   accountEdit: '/admin/accounts/:id/edit',
   roles: '/admin/roles',
   auditLog: '/admin/audit-log',
+  /** Leader 29/09: metadata of the questions asked to the AI (no content). */
+  aiActivity: '/admin/ai-activity',
   slaSettings: '/admin/sla',
   // F6 — analytics (ANA-01..04)
   analytics: '/analytics',

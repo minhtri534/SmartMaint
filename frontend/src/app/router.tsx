@@ -3,6 +3,7 @@ import { AccountDetailPage, AccountFormPage, AccountListPage, RolesPage } from '
 import { ChangeEditorPage, ChangeListDetailPage, ChangeListsPage } from '@/features/asset-changes'
 import { AssetDetailPage, AssetListPage, QrLabelsPage, QrLandingPage } from '@/features/assets'
 import { AnalyticsPage } from '@/features/analytics'
+import { AiActivityPage } from '@/features/ai-activity'
 import { AuditLogPage } from '@/features/audit'
 import { ChangePasswordPage, LoginPage, RequireAuth } from '@/features/auth'
 import {
@@ -212,6 +213,7 @@ export const router = createBrowserRouter([
             { path: paths.accountEdit, element: <AccountFormPage mode="edit" /> },
             { path: paths.roles, element: <RolesPage /> },
             { path: paths.auditLog, element: <AuditLogPage /> },
+            { path: paths.aiActivity, element: <AiActivityPage /> },
             { path: paths.slaSettings, element: <SlaSettingsPage /> },
           ].map((route) => ({
             ...route,

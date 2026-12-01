@@ -53,6 +53,7 @@ internal static class ModuleRegistration
         services.AddScoped<IMaintenancePlanService, MaintenancePlanService>();
 
         services.AddScoped<IAiService, AiService>();
+        services.AddScoped<IAiActivityService, AiActivityService>();
 
         // Background jobs (inside the API)
         services.AddScoped<ISlaReminder, SlaReminder>();
