@@ -120,6 +120,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     roles: ['admin'],
   },
   { label: 'Audit log', group: 'System', to: paths.auditLog, icon: 'log', roles: ['admin'] },
+  { label: 'AI activity', group: 'System', to: paths.aiActivity, icon: 'chat', roles: ['admin'] },
   { label: 'Roles', group: 'System', to: paths.roles, icon: 'shield', roles: ['admin'] },
 ]
 
