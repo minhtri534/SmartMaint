@@ -53,9 +53,8 @@ enum Urgency {
   bool get isRaised => this == emergency || this == high;
 }
 
+/// The API's two reasons (meeting note 18/11: waiting for parts or the customer is written in the hold note instead).
 enum HoldReason {
-  waitingParts('waiting_parts', 'Waiting for parts'),
-  waitingCustomer('waiting_customer', 'Waiting for the customer (access, appointment)'),
   waitingStaffDecision('waiting_staff_decision', 'Waiting for the staff’s decision (repair or replace)'),
   waitingThirdParty('waiting_third_party', 'Waiting for an outside party');
 

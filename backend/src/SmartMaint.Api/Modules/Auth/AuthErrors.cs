@@ -9,9 +9,16 @@ internal static class AuthErrors
     public static AppException InvalidCredentials() =>
         new(ErrorKind.Unauthorized, "auth.invalid_credentials", "E-mail or password is incorrect.");
 
-    public static AppException AccountLocked(DateTimeOffset until) =>
-        new(ErrorKind.Forbidden, "auth.account_locked",
-            $"Too many failed attempts. Try again after {until:HH:mm} UTC.");
+    /// <summary>
+    /// BM02 defect CM-05: the wait in minutes, not a clock time in UTC (the people signing in read Vietnam time and the
+    /// server cannot know the phone's or browser's zone).
+    /// </summary>
+    public static AppException AccountLocked(DateTimeOffset until, DateTimeOffset now)
+    {
+        var minutes = Math.Max(1, (int)Math.Ceiling((until - now).TotalMinutes));
+        return new(ErrorKind.Forbidden, "auth.account_locked",
+            $"Too many failed attempts. Try again in {minutes} minute{(minutes == 1 ? string.Empty : "s")}.");
+    }
 
     public static AppException AccountDeactivated() =>
         new(ErrorKind.Forbidden, "auth.account_deactivated",

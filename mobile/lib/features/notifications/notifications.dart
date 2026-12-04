@@ -14,22 +14,20 @@ import '../../shared/page.dart';
 import '../auth/auth_controller.dart';
 import '../cases/cases_api.dart';
 
-/// ERD: Notifications(UserID, Details, TimeSent). No read flag and no link to the case: the text carries the case code.
+/// ERD: Notifications(UserID, Details, TimeSent) + the case it is about (NotificationResponse.caseId). No read flag.
 class AppNotification {
   AppNotification.fromJson(Map<String, dynamic> j)
       : id = (j['id'] as num).toInt(),
         details = j['details'] as String,
-        sentAt = j['sentAt'] as String;
+        sentAt = j['sentAt'] as String,
+        caseId = (j['caseId'] as num?)?.toInt();
 
   final int id;
   final String details;
   final String sentAt;
 
-  /// "CS-000012 was approved ..." → 12.
-  int? get caseId {
-    final m = RegExp(r'CS-0*(\d+)').firstMatch(details);
-    return m == null ? null : int.tryParse(m.group(1)!);
-  }
+  /// The case to open, from the API (BM02 SR-18): no longer read out of the text, which also names other codes.
+  final int? caseId;
 }
 
 /// GET /api/notifications — the caller's own, last 90 days, newest first. New ones arrive over the realtime socket

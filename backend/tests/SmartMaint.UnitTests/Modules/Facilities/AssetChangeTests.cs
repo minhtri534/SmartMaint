@@ -179,6 +179,50 @@ public sealed class AssetChangeTests : F1TestBase
         Assert.Equal("asset_change.not_found", await ErrorCodeAsync(() => Sut.GetAsync(id, default)));
     }
 
+    // ----- withdraw (BM02 SR-22) -----
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Withdraw_Writer_BackToDraftAndManagersTold()
+    {
+        var id = await SentAsync(FitOut());
+        As(Staff);
+
+        var back = await Sut.WithdrawAsync(id, default);
+
+        Assert.Equal(AssetChangeListStatus.Draft, back.Status);
+        Assert.Null(back.SubmittedAt);
+        Assert.Contains(ChangeListAction.Edit, back.AllowedActions);
+        Assert.Contains(Db.Notifications, n => n.UserId == _manager.Id && n.Details.Contains("taken back"));
+        As(_manager); // a draft is the writer's own again: managers no longer see it
+        Assert.Equal("asset_change.not_found", await ErrorCodeAsync(() => Sut.ApproveAsync(id, default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Withdraw_ManagerOrAnotherStaff_NotAllowed()
+    {
+        var id = await SentAsync(FitOut());
+
+        Assert.Equal("asset_change.action_not_allowed", await ErrorCodeAsync(() => Sut.WithdrawAsync(id, default)));
+        As(StaffB);
+        Assert.Equal("asset_change.not_found", await ErrorCodeAsync(() => Sut.WithdrawAsync(id, default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Withdraw_DraftOrApprovedList_NotAllowed()
+    {
+        As(Staff);
+        var draft = await Sut.CreateAsync(FitOut(), default);
+        Assert.Equal("asset_change.action_not_allowed", await ErrorCodeAsync(() => Sut.WithdrawAsync(draft.Id, default)));
+
+        var id = await SentAsync(FitOut() with { Title = "Second" });
+        await Sut.ApproveAsync(id, default);
+        As(Staff);
+        Assert.Equal("asset_change.action_not_allowed", await ErrorCodeAsync(() => Sut.WithdrawAsync(id, default)));
+    }
+
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
     public async Task Check_TwoNewRoomsWithTheSameNumber_TheSecondHasAProblem()

@@ -47,6 +47,14 @@ internal static class CaseErrors
     public static AppException TaskAlreadyDone(string task) =>
         new(ErrorKind.BadRequest, "case.task_done", $"\"{task}\" already has a result and cannot be removed.");
 
+    public static AppException TaskHasResult(string task) =>
+        new(ErrorKind.Conflict, "case.task_has_result",
+            $"\"{task}\" already has a result; only a task without one can be marked as done by an outside party.");
+
+    public static AppException TaskGiveBackCompleted(string task) =>
+        new(ErrorKind.Conflict, "case.task_give_back_completed",
+            $"The work on this case is reported complete, so \"{task}\" cannot go back to the technician; reopen the case first.");
+
     public static AppException TaskByThirdParty(string task) =>
         new(ErrorKind.Conflict, "case.task_third_party",
             $"\"{task}\" was done by an outside party; only the staff can change it.");

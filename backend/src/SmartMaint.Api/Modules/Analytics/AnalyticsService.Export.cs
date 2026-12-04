@@ -1,3 +1,4 @@
+using System.Text;
 using ClosedXML.Excel;
 using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Maintenance;
@@ -85,7 +86,7 @@ internal sealed partial class AnalyticsService
                 {
                     var items = await AttentionAsync(cancellationToken);
                     Sheet(book, "Needs attention", ["Kind", "What", "Case", "Since"],
-                        items.Select(i => new object?[] { i.Kind.ToString(), i.Text, i.CaseCode, Local(i.Since) }));
+                        items.Select(i => new object?[] { Words(i.Kind), i.Text, i.CaseCode, Local(i.Since) }));
                     break;
                 }
         }
@@ -99,7 +100,7 @@ internal sealed partial class AnalyticsService
                 c.TriggerWorkOrderId != null ? "Preventive" : c.MergedIntoCaseId != null ? "Duplicate"
                     : c.EmergencyAt != null ? "Emergency" : "Incident",
                 c.Room.Floor.Building.Name, c.Room.RoomNumber, CaseMapper.ServiceTypeName(c.Category), c.Priority.Name,
-                c.Status.ToString(), Local(c.SubmittedAt), Local(c.CompletedAt), Local(c.DueAt),
+                Words(c.Status), Local(c.SubmittedAt), Local(c.CompletedAt), Local(c.DueAt),
                 c.CompletedAt is null || c.DueAt is null ? null : c.CompletedAt <= c.DueAt ? "yes" : "no",
                 c.Technician?.FullName, c.Rating?.Stars,
             }));
@@ -138,6 +139,29 @@ internal sealed partial class AnalyticsService
     }
 
     /// <summary>One sheet: bold frozen header, then the rows; text, numbers and dates keep their type.</summary>
+    /// <summary>
+    /// An enum value as words, the way the screens print it: InProgress → "In progress", OverdueCase → "Overdue case"
+    /// (BM02 defect W4-07: the sheet showed the code values).
+    /// </summary>
+    internal static string Words(Enum value)
+    {
+        var name = value.ToString();
+        var words = new StringBuilder(name.Length + 4);
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (i > 0 && char.IsUpper(name[i]))
+            {
+                words.Append(' ').Append(char.ToLowerInvariant(name[i]));
+            }
+            else
+            {
+                words.Append(name[i]);
+            }
+        }
+
+        return words.ToString();
+    }
+
     private static void Sheet(XLWorkbook book, string name, string[] header, IEnumerable<object?[]> rows)
     {
         var sheet = book.Worksheets.Add(name);

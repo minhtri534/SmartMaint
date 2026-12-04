@@ -24,6 +24,7 @@ import {
   type KpiCardProps,
   type SortState,
 } from '@/shared/ui'
+import { errorText } from '@/lib/api-error'
 import { formatDate, formatVnd } from '@/shared/utils/format'
 import { AttentionList } from '../components/AttentionList'
 import { BarList } from '../components/Bars'
@@ -162,7 +163,7 @@ export function AnalyticsPage() {
           </>
         }
       />
-      {exportFile.error && <Alert>{exportFile.error.message}</Alert>}
+      {exportFile.error && <Alert>{errorText(exportFile.error)}</Alert>}
       <Tabs items={tabs} value={tab} onChange={(v) => set({ tab: v })} />
       {tab === 'overview' && <OverviewTab filters={filters} isManager={isManager} />}
       {tab === 'charts' && isManager && (
@@ -184,7 +185,7 @@ function OverviewTab({ filters, isManager }: { filters: AnalyticsFilters; isMana
   if (q.isPending) return <LoadingBlock rows={6} />
   if (q.error)
     return (
-      <ErrorBlock what="the numbers" message={q.error.message} onRetry={() => void q.refetch()} />
+      <ErrorBlock what="the numbers" message={errorText(q.error)} onRetry={() => void q.refetch()} />
     )
   // While a new period loads, the old numbers stay, dimmed.
   return (
@@ -537,7 +538,7 @@ function ChartsTab({
       {q.isPending ? (
         <LoadingBlock rows={6} />
       ) : q.error ? (
-        <ErrorBlock what="the chart" message={q.error.message} onRetry={() => void q.refetch()} />
+        <ErrorBlock what="the chart" message={errorText(q.error)} onRetry={() => void q.refetch()} />
       ) : (
         <div
           className={
@@ -642,7 +643,7 @@ function TechniciansTab({
     return (
       <ErrorBlock
         what="the technicians"
-        message={q.error.message}
+        message={errorText(q.error)}
         onRetry={() => void q.refetch()}
       />
     )
@@ -711,7 +712,7 @@ function FailuresTab({ filters }: { filters: AnalyticsFilters }) {
   if (q.isPending) return <LoadingBlock rows={5} />
   if (q.error)
     return (
-      <ErrorBlock what="the failures" message={q.error.message} onRetry={() => void q.refetch()} />
+      <ErrorBlock what="the failures" message={errorText(q.error)} onRetry={() => void q.refetch()} />
     )
   const f = q.data
   return (

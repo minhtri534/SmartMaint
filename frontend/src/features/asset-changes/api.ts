@@ -27,6 +27,9 @@ export const assetChangesApi = {
   /** POST /api/asset-changes/{id}/submit — Staff */
   submit: ({ id }: Id) =>
     apiClient.post<ChangeListDetail>(`/asset-changes/${id}/submit`).then((r) => r.data),
+  /** POST /api/asset-changes/{id}/withdraw — Staff, the writer: a sent list back to Draft */
+  withdraw: ({ id }: Id) =>
+    apiClient.post<ChangeListDetail>(`/asset-changes/${id}/withdraw`).then((r) => r.data),
   /** POST /api/asset-changes/{id}/approve — Manager: every line is applied */
   approve: ({ id }: Id) =>
     apiClient.post<ChangeListDetail>(`/asset-changes/${id}/approve`).then((r) => r.data),

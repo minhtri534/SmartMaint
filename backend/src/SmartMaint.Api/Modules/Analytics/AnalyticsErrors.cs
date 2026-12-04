@@ -7,7 +7,4 @@ internal static class AnalyticsErrors
 {
     public static AppException BuildingNotAllowed() =>
         new(ErrorKind.BadRequest, "analytics.building_not_allowed", "Choose one of the buildings you look after.");
-
-    public static AppException TechniciansManagerOnly() =>
-        new(ErrorKind.BadRequest, "analytics.managers_only", "Only managers see this report.");
 }

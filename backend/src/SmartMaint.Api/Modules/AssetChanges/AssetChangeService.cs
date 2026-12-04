@@ -42,6 +42,8 @@ public interface IAssetChangeService
     /// <summary>Staff: sends it to the managers. Refused while it is empty or a line has a problem.</summary>
     Task<ChangeListDetailResponse> SubmitAsync(long id, CancellationToken cancellationToken);
 
+    Task<ChangeListDetailResponse> WithdrawAsync(long id, CancellationToken cancellationToken);
+
     /// <summary>Manager: applies every line, or none when one of them fails.</summary>
     Task<ChangeListDetailResponse> ApproveAsync(long id, CancellationToken cancellationToken);
 
@@ -152,6 +154,27 @@ internal sealed class AssetChangeService(
         notifications.Send(managers, $"Change list {CodeOf(list.Id)} \"{list.Title}\" ({list.Items.Count} changes) waits for your approval.");
         audit.Record(AuditTarget.AssetChangeList, list.Id, AuditOperation.Action, null,
             new { Code = CodeOf(list.Id), list.Title, Action = "submit", Changes = list.Items.Count });
+        await db.SaveChangesAsync(cancellationToken);
+        return await GetAsync(id, cancellationToken);
+    }
+
+    /// <summary>
+    /// The writer takes a waiting list back to Draft, e.g. when no single manager looks after every building it
+    /// touches; they can then split it and send the parts. The managers it was sent to are told.
+    /// </summary>
+    public async Task<ChangeListDetailResponse> WithdrawAsync(long id, CancellationToken cancellationToken)
+    {
+        var list = await FindAsync(id, ChangeListAction.Withdraw, cancellationToken);
+        var touched = (await SimulateAsync(list, cancellationToken)).Touched;
+        list.Status = AssetChangeListStatus.Draft;
+        list.SubmittedAt = null;
+
+        var managers = await db.ManagerBuildingAssignments
+            .Where(a => (touched.Count == 0 || touched.Contains(a.BuildingId)) && a.Manager.Status == UserStatus.Active)
+            .Select(a => a.ManagerId).Distinct().ToListAsync(cancellationToken);
+        notifications.Send(managers, $"Change list {CodeOf(list.Id)} \"{list.Title}\" was taken back by its writer: nothing to approve.");
+        audit.Record(AuditTarget.AssetChangeList, list.Id, AuditOperation.Action, null,
+            new { Code = CodeOf(list.Id), list.Title, Action = "withdraw" });
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
@@ -494,15 +517,20 @@ internal sealed class AssetChangeService(
     // ----- helpers ----------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Who may do what: the staff who wrote it edit / send / delete a draft or rejected list; a manager who looks after
-    /// every building it touches approves or rejects a sent one.
+    /// Who may do what: the staff who wrote it edit / send / delete a draft or rejected list and take back a sent one;
+    /// a manager who looks after every building it touches approves or rejects a sent one.
     /// </summary>
     private async Task<IReadOnlyList<ChangeListAction>> AllowedActionsAsync(AssetChangeList list, CancellationToken cancellationToken)
     {
-        if (currentUser.Role == UserRole.Staff && list.StaffId == currentUser.Id
-            && list.Status is AssetChangeListStatus.Draft or AssetChangeListStatus.Rejected)
+        if (currentUser.Role == UserRole.Staff && list.StaffId == currentUser.Id)
         {
-            return [ChangeListAction.Edit, ChangeListAction.Submit, ChangeListAction.Delete];
+            return list.Status switch
+            {
+                AssetChangeListStatus.Draft or AssetChangeListStatus.Rejected =>
+                    [ChangeListAction.Edit, ChangeListAction.Submit, ChangeListAction.Delete],
+                AssetChangeListStatus.Pending => [ChangeListAction.Withdraw],
+                _ => [],
+            };
         }
 
         if (currentUser.Role != UserRole.Manager || list.Status != AssetChangeListStatus.Pending) return [];

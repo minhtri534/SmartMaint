@@ -118,7 +118,9 @@ function TaskList({ caseDetail }: { caseDetail: CaseDetail }) {
                       Update
                     </Button>
                   )}
-                  {staffMay && (byOutside || task.status === 'pending') && (
+                  {/* BM02 SR-23 (the API checks it too): mark only a task without a result; give back only while the case is open. */}
+                  {staffMay &&
+                    (byOutside ? caseDetail.status !== 'completed' : task.status === 'pending') && (
                     <Button
                       variant="ghost"
                       disabled={thirdParty.isPending}

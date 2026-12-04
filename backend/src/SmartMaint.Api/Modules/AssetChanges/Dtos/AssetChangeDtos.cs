@@ -43,6 +43,9 @@ public enum ChangeListAction
     Delete,
     Approve,
     Reject,
+
+    /// <summary>The writer takes a sent list back to Draft (BM02 SR-22: a list no single manager can approve).</summary>
+    Withdraw,
 }
 
 public sealed record ChangePersonRef(long Id, string FullName);
