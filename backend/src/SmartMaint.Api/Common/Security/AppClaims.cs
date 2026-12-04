@@ -8,4 +8,7 @@ public static class AppClaims
     public const string Name = "name";
     public const string Role = "role";
     public const string PasswordChangeRequired = "pwd_change_required";
+
+    /// <summary>Account.TokenVersion when the token was issued; a token without it counts as version 0.</summary>
+    public const string TokenVersion = "token_version";
 }

@@ -35,7 +35,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   useEffect(() => {
-    const onExpired = () => signOut('session_expired')
+    // Security step 5 (04/12): the API refuses a token whose account was deactivated, or whose password was reset or
+    // changed since it was issued, with these codes; any other 401 is an expired session.
+    const reasons: Record<string, SignOutReason> = {
+      'auth.account_deactivated': 'account_deactivated',
+      'auth.password_reset': 'password_reset',
+      'auth.password_changed': 'password_changed',
+    }
+    const onExpired = (event: Event) =>
+      signOut(reasons[(event as CustomEvent<string>).detail] ?? 'session_expired')
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired)
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired)
   }, [signOut])

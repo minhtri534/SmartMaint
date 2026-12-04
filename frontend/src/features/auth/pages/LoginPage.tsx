@@ -58,6 +58,11 @@ export function LoginPage() {
             given.
           </Alert>
         )}
+        {signOutReason === 'password_changed' && !login.error && (
+          <Alert tone="info">
+            The password of this account was changed. Sign in with the new password.
+          </Alert>
+        )}
         {showGenericError && <Alert>{login.error.message}</Alert>}
 
         <TextField

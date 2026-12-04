@@ -4373,3 +4373,21 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261204041948_AddAccountTokenVersion') THEN
+    ALTER TABLE accounts ADD token_version integer NOT NULL DEFAULT 0;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261204041948_AddAccountTokenVersion') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261204041948_AddAccountTokenVersion', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
