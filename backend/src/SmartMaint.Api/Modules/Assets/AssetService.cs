@@ -6,6 +6,7 @@ using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Core;
+using SmartMaint.Api.Entities.Maintenance;
 using SmartMaint.Api.Modules.Assets.Dtos;
 using SmartMaint.Api.Modules.Audit;
 using SmartMaint.Api.Modules.Cases;
@@ -88,36 +89,22 @@ internal sealed class AssetService(
         {
             history = (await cases
                     .OrderByDescending(c => c.SubmittedAt)
-                    .Select(c => new { c.Id, c.Title, c.Status, c.SubmittedAt, c.ClosedAt, c.RootCause })
+                    .Select(c => new { c.Id, c.Title, c.Status, c.SubmittedAt, c.ClosedAt })
                     .ToListAsync(cancellationToken))
-                .Select(c => new AssetCaseResponse(c.Id, Case.CodeOf(c.Id), c.Title, c.Status, c.SubmittedAt, c.ClosedAt, c.RootCause))
+                .Select(c => new AssetCaseResponse(c.Id, Case.CodeOf(c.Id), c.Title, c.Status, c.SubmittedAt, c.ClosedAt))
                 .ToList();
         }
 
-        // F1 page 3 / F5 way 2: how often it broke, and the replacement links (A07).
+        // F1 page 3: how often it broke.
         var repairs = await AssetRepairStats.RepairsSinceAsync(db, id, clock.GetUtcNow() - AssetRepairStats.Window, cancellationToken);
         var frequent = repairs >= AssetRepairStats.FrequentFailureThreshold;
-        var replaces = asset.ReplacesAssetId is { } oldId
-            ? await db.Assets.AsNoTracking().Where(a => a.Id == oldId).Select(a => new AssetRefResponse(a.Id, a.Name))
-                .SingleOrDefaultAsync(cancellationToken)
-            : null;
-        var replacedBy = await db.Assets.AsNoTracking().Where(a => a.ReplacesAssetId == id)
-            .Select(a => new AssetRefResponse(a.Id, a.Name)).FirstOrDefaultAsync(cancellationToken);
-        var openSurvey = await cases.AnyAsync(
-            c => c.IsSurvey && c.Status != CaseStatus.Closed && c.Status != CaseStatus.Cancelled, cancellationToken);
 
         var summary = ToSummary(asset, openCases);
-        var actions = AllowedActions().ToList();
-        if (currentUser.Role == UserRole.Staff && frequent && !asset.IsRetired && !openSurvey)
-        {
-            actions.Add(AssetAction.OpenSurvey);
-        }
-
         return new AssetDetailResponse(
             summary.Id, summary.Name, summary.TypeId, summary.TypeName, summary.CategoryName, summary.ManufacturerName,
             summary.Location, summary.WarrantyEndDate, summary.UnderWarranty, summary.HasCopyright, summary.RetiredAt,
             openCases, asset.ManufacturerId, asset.CreatedAt, caseCount, history,
-            repairs, frequent, asset.Type.ExpectedLifeYears, replaces, replacedBy, actions);
+            repairs, frequent, AllowedActions());
     }
 
     public async Task<QrTargetResponse> GetQrTargetAsync(long id, CancellationToken cancellationToken)
@@ -145,7 +132,7 @@ internal sealed class AssetService(
         db.Assets.Add(asset);
         await db.SaveChangesAsync(cancellationToken);
 
-        audit.Record(AuditTarget.Asset, AuditOperation.Create, null, Snapshot(asset));
+        audit.Record(AuditTarget.Asset, asset.Id, AuditOperation.Create, null, Snapshot(asset));
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(asset.Id, cancellationToken);
     }
@@ -154,10 +141,16 @@ internal sealed class AssetService(
     {
         var asset = await db.Assets.SingleOrDefaultAsync(a => a.Id == id, cancellationToken) ?? throw AssetErrors.NotFound();
         await EnsureReferencesAsync(request, id, cancellationToken);
+        // Every asset of a trigger is of the trigger's type. An archived plan is history: it does not hold the asset back.
+        if (request.TypeId != asset.TypeId && await db.MaintenanceWorkOrderAssets.AnyAsync(
+                a => a.AssetId == id && a.WorkOrderDetail.Trigger.Status != TriggerStatus.Archived, cancellationToken))
+        {
+            throw AssetErrors.TypeInPlan();
+        }
 
         var before = Snapshot(asset);
         Apply(asset, request);
-        audit.Record(AuditTarget.Asset, AuditOperation.Update, before, Snapshot(asset));
+        audit.Record(AuditTarget.Asset, id, AuditOperation.Update, before, Snapshot(asset));
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
@@ -178,7 +171,7 @@ internal sealed class AssetService(
 
         var before = Snapshot(asset);
         asset.RetiredAt = clock.GetUtcNow();
-        audit.Record(AuditTarget.Asset, AuditOperation.Retire, before, Snapshot(asset));
+        audit.Record(AuditTarget.Asset, id, AuditOperation.Retire, before, Snapshot(asset));
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
@@ -191,8 +184,13 @@ internal sealed class AssetService(
             throw AssetErrors.HasHistory();
         }
 
+        if (await db.MaintenanceWorkOrderAssets.AnyAsync(a => a.AssetId == id, cancellationToken))
+        {
+            throw AssetErrors.InPlan();
+        }
+
         db.Assets.Remove(asset);
-        audit.Record(AuditTarget.Asset, AuditOperation.Delete, Snapshot(asset), null);
+        audit.Record(AuditTarget.Asset, id, AuditOperation.Delete, Snapshot(asset), null);
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -225,7 +223,7 @@ internal sealed class AssetService(
             throw AssetErrors.UnknownManufacturer();
 
         var name = request.Name.Trim().ToLower();
-        if (await db.Assets.AnyAsync(a => a.RoomId == request.RoomId && a.Name.ToLower() == name && a.Id != exceptId, cancellationToken))
+        if (await db.Assets.AnyAsync(a => a.RoomId == request.RoomId && a.Name.ToLower() == name && a.RetiredAt == null && a.Id != exceptId, cancellationToken))
             throw AssetErrors.NameTaken();
     }
 
@@ -255,7 +253,7 @@ internal sealed class AssetService(
     }
 
     private static AssetLocationResponse ToLocation(Room r) =>
-        new(r.Floor.BuildingId, r.Floor.Building.Name, r.Floor.DisplayName, r.Id, r.RoomNumber);
+        new(r.Floor.BuildingId, r.Floor.Building.Name, r.Floor.DisplayName, r.Id, r.RoomNumber, r.FloorId);
 
     private static object Snapshot(Asset a) =>
         new { a.Id, a.Name, a.RoomId, a.TypeId, a.ManufacturerId, a.HasCopyright, a.WarrantyEndDate, a.RetiredAt };

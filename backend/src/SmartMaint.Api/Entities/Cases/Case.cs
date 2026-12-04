@@ -66,10 +66,10 @@ public class Case : AuditableEntity
     public Case? PreviousCase { get; set; }
 
     /// <summary>
-    /// NOT IN ERD v5 (meeting note 18/11): when this case was closed because its work went on in a new case with another
-    /// technician. Such a case is never reopened: the new one is.
+    /// The case that continues this one (its PreviousCaseId, unique). A case that has one was closed by a change of
+    /// technician and is never reopened: the new one is (meeting note 18/11).
     /// </summary>
-    public DateTimeOffset? ReassignedAt { get; set; }
+    public Case? NextCase { get; set; }
 
     /// <summary>ERD: TimeSubmitted.</summary>
     public DateTimeOffset SubmittedAt { get; set; }
@@ -87,9 +87,6 @@ public class Case : AuditableEntity
     /// <summary>NOT IN ERD v5: needed for the 7-day "not fixed" window.</summary>
     public DateTimeOffset? ClosedAt { get; set; }
 
-    /// <summary>ERD: EstimatedCompletionHours.</summary>
-    public decimal? EstimatedCompletionHours { get; set; }
-
     /// <summary>
     /// ERD: ActualCompletionHours = the technician's work hours (meeting 07/11). The clock adds up every stretch In
     /// progress (start / resume → hold / complete); the technician may type the total instead (forgot the clock).
@@ -99,35 +96,8 @@ public class Case : AuditableEntity
     /// <summary>NOT IN ERD v5 (meeting 07/11): when the running work clock started; empty while it is stopped.</summary>
     public DateTimeOffset? ClockStartedAt { get; set; }
 
-    /// <summary>ERD: TimeOutsourced. This case has an outside party (F5); the moment of the hand-over.</summary>
-    public DateTimeOffset? OutsourcedAt { get; set; }
-
-    /// <summary>NOT IN ERD v5 (repair record). Parts are written by hand: there is no stock (N2).</summary>
-    public string? RootCause { get; set; }
-    public string? PartsUsed { get; set; }
-
-    /// <summary>NOT IN ERD v5: filled while Status = OnHold.</summary>
+    /// <summary>NOT IN ERD v5: what an on-hold case waits for (F5). Empty for a plain hold of the technician.</summary>
     public HoldReason? HoldReason { get; set; }
-    public DateOnly? HoldUntil { get; set; }
-
-    /// <summary>NOT IN ERD v5: the customer's rating, once per case.</summary>
-    public int? RatingStars { get; set; }
-    public string? RatingComment { get; set; }
-    public DateTimeOffset? RatedAt { get; set; }
-
-    /// <summary>
-    /// NOT IN ERD v5: the customer's "not fixed" report waiting for the staff member's answer (within 7 days of closing).
-    /// Cleared when the staff member reopens the case or declines the report.
-    /// </summary>
-    public string? NotFixedReason { get; set; }
-    public DateTimeOffset? NotFixedAt { get; set; }
-
-    /// <summary>
-    /// NOT IN ERD v5: when the SLA reminder job told the staff that the deadline is near / passed, so each reminder
-    /// goes out once. Both are cleared when the deadline changes.
-    /// </summary>
-    public DateTimeOffset? SlaWarnedAt { get; set; }
-    public DateTimeOffset? SlaOverdueNotifiedAt { get; set; }
 
     // ----- F4 emergency (all NOT IN ERD v5) ---------------------------------------------------------------------
 
@@ -140,40 +110,11 @@ public class Case : AuditableEntity
     /// <summary>A staff member pressed "Acknowledged" (first response, F4 step ②). Stops the escalation to backup / manager.</summary>
     public DateTimeOffset? AcknowledgedAt { get; set; }
 
-    /// <summary>The technician made the site safe (F4 step ⑧, K06): the first of the two milestones.</summary>
-    public DateTimeOffset? MadeSafeAt { get; set; }
-
     /// <summary>N5: this report was merged into another case of the same incident (status Cancelled, no KPI).</summary>
     public long? MergedIntoCaseId { get; set; }
     public Case? MergedInto { get; set; }
 
-    /// <summary>When the watch job told the backup staff / the managers that nobody acknowledged it, and reminded the technician to accept: once each.</summary>
-    public DateTimeOffset? BackupAlertedAt { get; set; }
-    public DateTimeOffset? ManagerAlertedAt { get; set; }
-    public DateTimeOffset? AcceptRemindedAt { get; set; }
-
-    /// <summary>F4 step ⑫ post-incident report, optional, written by the staff after closing (K08).</summary>
-    public string? IncidentDamage { get; set; }
-    public string? IncidentLessons { get; set; }
-    public IncidentFollowUp? IncidentFollowUp { get; set; }
-    public DateTimeOffset? IncidentReportedAt { get; set; }
-
-    // ----- F5 repair or replace (all NOT IN ERD v5) -------------------------------------------------------------
-
-    /// <summary>F5 step ①: the technician's assessment when the job is beyond them (photos: CaseImages kind Assessment).</summary>
-    public string? AssessmentCondition { get; set; }
-    public string? AssessmentCause { get; set; }
-    public TechnicianRecommendation? AssessmentRecommendation { get; set; }
-    public DateTimeOffset? AssessedAt { get; set; }
-
-    /// <summary>F5 way 2: a survey the staff opened for an asset that fails often (no customer, not in the KPI).</summary>
-    public bool IsSurvey { get; set; }
-
-    /// <summary>Step ⑨: the new asset an outside party installed, from the repair record; feeds the replacement request.</summary>
-    public string? ReplacementModel { get; set; }
-    public string? ReplacementSerial { get; set; }
-
-    public List<CaseThirdParty> ThirdParties { get; set; } = [];
+    // ----- rows of other tables ---------------------------------------------------------------------------------
 
     public List<CaseImage> Images { get; set; } = [];
     public List<CaseStatusHistory> History { get; set; } = [];
@@ -186,12 +127,41 @@ public class Case : AuditableEntity
     /// <summary>F2 checklist items (ERD: CaseTasks). Empty for an incident.</summary>
     public List<Maintenance.CaseTask> Tasks { get; set; } = [];
 
+    // Kept in tables of their own (CaseSheets.cs), because only some cases have them.
+    public List<CaseAlert> Alerts { get; set; } = [];
+    public List<CaseOutsideRequest> OutsideRequests { get; set; } = [];
+    public List<CaseNotFixedReport> NotFixedReports { get; set; } = [];
+    public IncidentReport? IncidentReport { get; set; }
+    public CaseRating? Rating { get; set; }
+
     public bool IsPreventive => TriggerWorkOrderId is not null;
+
+    /// <summary>The technician's latest request for an outside party. Needs OutsideRequests loaded.</summary>
+    public CaseOutsideRequest? LatestOutsideRequest =>
+        OutsideRequests.Where(r => r.RequestedAt is not null).OrderBy(r => r.RequestedAt).ThenBy(r => r.Id).LastOrDefault();
+
+    /// <summary>The "not fixed" report that waits for the staff's answer. Needs NotFixedReports loaded.</summary>
+    public CaseNotFixedReport? OpenNotFixedReport => NotFixedReports.SingleOrDefault(r => r.Answer is null);
+
+    /// <summary>Was this alert sent already? Needs Alerts loaded, like the two methods below.</summary>
+    public bool WasAlerted(CaseAlertKind kind) => Alerts.Any(a => a.Kind == kind);
+
+    /// <summary>Remembers that an alert went out (the first time counts).</summary>
+    public void MarkAlerted(CaseAlertKind kind, DateTimeOffset now)
+    {
+        if (!WasAlerted(kind))
+        {
+            Alerts.Add(new CaseAlert { Kind = kind, SentAt = now });
+        }
+    }
+
+    /// <summary>These alerts may go out again (taken off the case = deleted on save).</summary>
+    public void ForgetAlerts(params CaseAlertKind[] kinds) => Alerts.RemoveAll(a => kinds.Contains(a.Kind));
 
     public static string CodeOf(long id) => $"CS-{id:D6}";
 }
 
-/// <summary>ERD: CaseImages(ID, Image, Notes, Case). Kind (report / before / after) is NOT IN ERD v5.</summary>
+/// <summary>ERD: CaseImages(ID, Image, Case); its Notes was never shown. Kind (report / assessment) is NOT IN ERD v5.</summary>
 public class CaseImage : AuditableEntity
 {
     public long CaseId { get; set; }
@@ -200,8 +170,6 @@ public class CaseImage : AuditableEntity
 
     /// <summary>Path of the file in storage (Supabase Storage bucket, or the local folder in dev), not a URL.</summary>
     public string Image { get; set; } = string.Empty;
-
-    public string? Notes { get; set; }
 }
 
 /// <summary>
@@ -221,6 +189,10 @@ public class CaseStatusHistory : Entity
 
     public long ChangedById { get; set; }
     public Account ChangedBy { get; set; } = null!;
+
+    /// <summary>NOT IN ERD v5: what the row records, so F6 counts it without reading the words of the reason.</summary>
+    public CaseEventType EventType { get; set; }
+
     public string? Reason { get; set; }
 }
 
@@ -232,6 +204,9 @@ public class Cost : AuditableEntity
 {
     public long CaseId { get; set; }
     public Case Case { get; set; } = null!;
+    /// <summary>NOT IN ERD v5: the system's labour line, or any other cost (its name is free text).</summary>
+    public CostKind Kind { get; set; }
+
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public decimal Amount { get; set; }

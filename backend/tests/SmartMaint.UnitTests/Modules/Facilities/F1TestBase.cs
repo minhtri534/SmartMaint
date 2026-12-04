@@ -38,7 +38,7 @@ public abstract class F1TestBase : IDisposable
         Floor5 = new Floor { Building = TowerA, FloorNumber = "5" };
         Floor3 = new Floor { Building = OfficeB, FloorNumber = "3" };
         Room501 = new Room { Floor = Floor5, RoomNumber = "501" };
-        Corridor = new Room { Floor = Floor5, RoomNumber = "Corridor 5", IsCommonArea = true };
+        Corridor = new Room { Floor = Floor5, RoomNumber = "Corridor 5" };
         Room301 = new Room { Floor = Floor3, RoomNumber = "301" };
         Hvac = new AssetCategory { Code = "HVAC", CategoryName = "Air conditioning" };
         SplitAc = new AssetType { Category = Hvac, Code = "AC-SPLIT", Name = "Split air conditioner" };
@@ -50,7 +50,7 @@ public abstract class F1TestBase : IDisposable
         Admin = new Admin("root", "Root Admin", "hash", false);
         Staff = new Staff("staff", "Staff A", "hash", false);
         StaffB = new Staff("staffb", "Staff B", "hash", false);
-        Tenant = new Customer("tenant", "Tenant 501", "hash", false, Room501.Id);
+        Tenant = new Customer("tenant", "Tenant 501", "hash", false);
         Db.Accounts.AddRange(Admin, Staff, StaffB, Tenant);
         Db.SaveChanges();
         Db.StaffBuildingAssignments.AddRange(

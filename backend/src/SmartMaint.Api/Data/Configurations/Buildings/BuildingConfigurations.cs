@@ -13,9 +13,8 @@ internal sealed class BuildingConfiguration : IEntityTypeConfiguration<Building>
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
         builder.Property(x => x.Name).HasMaxLength(100);
         builder.Property(x => x.Address).HasMaxLength(200);
-        // A deleted building, floor or room (soft delete, meeting note 18/11) keeps its name: the indexes stay as they
-        // were so the code already deployed (and its seed) work unchanged.
-        builder.HasIndex(x => x.Name).IsUnique();
+        // The name of a deleted building, floor or room, or of a retired asset, can be used again: only rows in use count.
+        builder.HasIndex(x => x.Name).IsUnique().HasFilter("deleted_at IS NULL");
     }
 }
 
@@ -29,7 +28,7 @@ internal sealed class FloorConfiguration : IEntityTypeConfiguration<Floor>
         builder.Property(x => x.FloorNumber).HasMaxLength(10);
         builder.Ignore(x => x.DisplayName);
         builder.HasOne(x => x.Building).WithMany(x => x.Floors).HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(x => new { x.BuildingId, x.FloorNumber }).IsUnique();
+        builder.HasIndex(x => new { x.BuildingId, x.FloorNumber }).IsUnique().HasFilter("deleted_at IS NULL");
     }
 }
 
@@ -42,7 +41,7 @@ internal sealed class RoomConfiguration : IEntityTypeConfiguration<Room>
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
         builder.Property(x => x.RoomNumber).HasMaxLength(50);
         builder.HasOne(x => x.Floor).WithMany(x => x.Rooms).HasForeignKey(x => x.FloorId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(x => new { x.FloorId, x.RoomNumber }).IsUnique();
+        builder.HasIndex(x => new { x.FloorId, x.RoomNumber }).IsUnique().HasFilter("deleted_at IS NULL");
     }
 }
 
@@ -64,8 +63,7 @@ internal sealed class AssetTypeConfiguration : IEntityTypeConfiguration<AssetTyp
 {
     public void Configure(EntityTypeBuilder<AssetType> builder)
     {
-        builder.ToTable("asset_types", t => t.HasCheckConstraint(
-            "ck_asset_types_expected_life_years", "expected_life_years IS NULL OR expected_life_years BETWEEN 1 AND 100"));
+        builder.ToTable("asset_types");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
         builder.Property(x => x.Code).HasMaxLength(20);
@@ -102,8 +100,7 @@ internal sealed class AssetConfiguration : IEntityTypeConfiguration<Asset>
         builder.HasOne(x => x.Room).WithMany().HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.Type).WithMany().HasForeignKey(x => x.TypeId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.Manufacturer).WithMany().HasForeignKey(x => x.ManufacturerId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne(x => x.ReplacesAsset).WithMany().HasForeignKey(x => x.ReplacesAssetId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(x => new { x.RoomId, x.Name }).IsUnique();
+        builder.HasIndex(x => new { x.RoomId, x.Name }).IsUnique().HasFilter("retired_at IS NULL");
     }
 }
 
@@ -115,6 +112,10 @@ internal sealed class StaffBuildingAssignmentConfiguration : IEntityTypeConfigur
         builder.HasKey(x => new { x.StaffId, x.BuildingId });
         builder.HasOne(x => x.Staff).WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.Building).WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => x.BuildingId);
+        // E8: one primary staff member per building at most.
+        builder.HasIndex(x => x.BuildingId, "Primary").IsUnique()
+            .HasFilter("is_primary").HasDatabaseName("ix_staff_building_assignments_primary");
     }
 }
 

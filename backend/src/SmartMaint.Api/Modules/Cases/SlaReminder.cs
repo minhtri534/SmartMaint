@@ -35,8 +35,9 @@ internal sealed class SlaReminder(AppDbContext db, INotificationService notifica
         var cases = await db.Cases
             .Include(c => c.Room).ThenInclude(r => r.Floor)
             .Include(c => c.Priority)
+            .Include(c => c.Alerts)
             .Where(c => c.DueAt != null && (Running.Contains(c.Status) || (c.Status == CaseStatus.Approved && c.EmergencyAt != null))
-                        && (c.SlaWarnedAt == null || c.SlaOverdueNotifiedAt == null))
+                        && (!c.Alerts.Any(a => a.Kind == CaseAlertKind.SlaWarning) || !c.Alerts.Any(a => a.Kind == CaseAlertKind.SlaOverdue)))
             .ToListAsync(cancellationToken);
 
         var reminded = 0;
@@ -48,53 +49,27 @@ internal sealed class SlaReminder(AppDbContext db, INotificationService notifica
                 .Where(a => a.BuildingId == c.Room.Floor.BuildingId && a.Staff.Status == UserStatus.Active)
                 .Select(a => a.StaffId).ToListAsync(cancellationToken);
 
-            if (now >= due && c.SlaOverdueNotifiedAt is null)
+            if (now >= due && !c.WasAlerted(CaseAlertKind.SlaOverdue))
             {
                 var managers = await db.ManagerBuildingAssignments
                     .Where(a => a.BuildingId == c.Room.Floor.BuildingId && a.Manager.Status == UserStatus.Active)
                     .Select(a => a.ManagerId).ToListAsync(cancellationToken);
-                notifications.Send([.. staff, .. managers], $"{code} \"{c.Title}\" is past its deadline ({due:yyyy-MM-dd HH:mm} UTC).");
-                c.SlaOverdueNotifiedAt = now;
-                c.SlaWarnedAt ??= now;
+                notifications.Send([.. staff, .. managers], $"{code} \"{c.Title}\" is past its deadline ({due:yyyy-MM-dd HH:mm} UTC).", c.Id);
+                c.MarkAlerted(CaseAlertKind.SlaOverdue, now);
+                c.MarkAlerted(CaseAlertKind.SlaWarning, now);
                 reminded++;
             }
             // "Close to the deadline" needs a start (F3); a preventive work order (due day set, not started) only gets "overdue".
-            else if (now < due && c.SlaWarnedAt is null && (c.EmergencyAt ?? c.StartedAt) is { } started && due - now <= (due - started) * WarnWhenLeft)
+            else if (now < due && !c.WasAlerted(CaseAlertKind.SlaWarning) && (c.EmergencyAt ?? c.StartedAt) is { } started && due - now <= (due - started) * WarnWhenLeft)
             {
-                notifications.Send(staff, $"{code} \"{c.Title}\" is close to its deadline ({due:yyyy-MM-dd HH:mm} UTC).");
-                c.SlaWarnedAt = now;
+                notifications.Send(staff, $"{code} \"{c.Title}\" is close to its deadline ({due:yyyy-MM-dd HH:mm} UTC).", c.Id);
+                c.MarkAlerted(CaseAlertKind.SlaWarning, now);
                 reminded++;
             }
         }
 
-        reminded += await RemindQuotesAsync(now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return reminded;
-    }
-
-    /// <summary>F5 page 1: the customer's contract representative has not answered a quote for 3 days → tell the staff once.</summary>
-    public static readonly TimeSpan QuoteAnswerTime = TimeSpan.FromDays(3);
-
-    private async Task<int> RemindQuotesAsync(DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var limit = now - QuoteAnswerTime;
-        var waiting = await db.CaseThirdParties
-            .Include(t => t.Case).ThenInclude(c => c.Room).ThenInclude(r => r.Floor)
-            .Where(t => t.Status == Entities.Cases.OutsideWorkStatus.AwaitingDecision && t.QuoteBearer == CostBearer.Customer
-                        && t.QuoteSentAt <= limit && t.QuoteRemindedAt == null)
-            .ToListAsync(cancellationToken);
-        foreach (var t in waiting)
-        {
-            long[] staff = t.Case.StaffId is { } s
-                ? [s]
-                : [.. await db.StaffBuildingAssignments.Where(a => a.BuildingId == t.Case.Room.Floor.BuildingId)
-                    .Select(a => a.StaffId).ToListAsync(cancellationToken)];
-            notifications.Send(staff,
-                $"{Case.CodeOf(t.CaseId)}: {t.QuoteSentTo} has not answered the quote of {t.CompanyName} for 3 days. Call them.");
-            t.QuoteRemindedAt = now;
-        }
-
-        return waiting.Count;
     }
 }
 

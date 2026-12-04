@@ -70,21 +70,17 @@ internal sealed partial class CaseService(
                 .. c.Images.Select(i => i.Image),
                 .. c.Tasks.SelectMany(t => t.Images).Select(i => i.Image),
                 .. c.Costs.Where(x => x.ReceiptImage != null).Select(x => x.ReceiptImage!),
-                .. c.ThirdParties.Where(t => t.EvidenceImage != null).Select(t => t.EvidenceImage!),
             ],
             cancellationToken);
         var mergedCaseIds = await db.Cases.Where(x => x.MergedIntoCaseId == c.Id).OrderBy(x => x.Id).Select(x => x.Id)
             .ToListAsync(cancellationToken);
-        var nextCaseId = await db.Cases.Where(x => x.PreviousCaseId == c.Id).Select(x => (long?)x.Id)
-            .FirstOrDefaultAsync(cancellationToken);
         var now = clock.GetUtcNow();
         var allowed = AllowedActions(c, scope, now);
         var extras = new CaseMapper.DetailExtras(
             mergedCaseIds,
             scope.Role is UserRole.Staff or UserRole.Manager ? await DecisionInfoAsync(c, cancellationToken) : null,
-            nextCaseId,
             allowed.Contains(CaseAction.Edit) ? StatusChangesOf(c, now) : []);
-        // Meeting 07/11: how the work is done (tasks, costs, repair record) is for the building's people only.
+        // Meeting 07/11: how the work is done (tasks, costs) is for the building's people only.
         return CaseMapper.ToDetail(c, allowed, photoUrls, showWork: scope.Role != UserRole.Customer, extras);
     }
 
@@ -134,7 +130,7 @@ internal sealed partial class CaseService(
         await db.SaveChangesAsync(cancellationToken);
 
         // 01/12: every role's actions are audited; the code exists only after the first save.
-        audit.Record(AuditTarget.Case, AuditOperation.Create, null,
+        audit.Record(AuditTarget.Case, c.Id, AuditOperation.Create, null,
             new { Code = Case.CodeOf(c.Id), c.Title, Status = c.Status.ToString(), Urgency = urgency.ToString() });
 
         // 5.4.2: every staff member of the building (N11).
@@ -142,7 +138,8 @@ internal sealed partial class CaseService(
         var kind = urgency == CasePriority.Emergency ? "EMERGENCY request" : "New request";
         notifications.Send(
             await StaffOfBuildingAsync(room.Floor.BuildingId, cancellationToken),
-            $"{kind} {Case.CodeOf(c.Id)} \"{c.Title}\" in {where}.");
+            $"{kind} {Case.CodeOf(c.Id)} \"{c.Title}\" in {where}.",
+            c.Id);
 
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(c.Id, cancellationToken);
@@ -154,7 +151,6 @@ internal sealed partial class CaseService(
     public Task<CaseDetailResponse> CancelAsync(long id, ReasonRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.Cancel, (c, now) =>
         {
-            StopThirdParties(c, now);
             StopClock(c, now);
             return Task.FromResult<string?>(request.Reason.Trim());
         }, cancellationToken);
@@ -196,7 +192,6 @@ internal sealed partial class CaseService(
         {
             StopClock(c, now);
             c.HoldReason = null;
-            c.HoldUntil = null;
             return Task.FromResult<string?>(null);
         }, cancellationToken);
 
@@ -204,7 +199,6 @@ internal sealed partial class CaseService(
         ActAsync(id, CaseAction.Resume, (c, now) =>
         {
             c.HoldReason = null;
-            c.HoldUntil = null;
             StartClock(c, now);
             return Task.FromResult<string?>(null);
         }, cancellationToken);
@@ -250,7 +244,8 @@ internal sealed partial class CaseService(
             });
             notifications.Send(
                 c.StaffId is { } s ? [s] : await StaffOfBuildingAsync(c.Room.Floor.BuildingId, cancellationToken),
-                $"{c.Technician?.FullName} added a cost to {Case.CodeOf(c.Id)}: {request.Name.Trim()}, {request.Amount:N0} VND.");
+                $"{c.Technician?.FullName} added a cost to {Case.CodeOf(c.Id)}: {request.Name.Trim()}, {request.Amount:N0} VND.",
+                c.Id);
             return null;
         }, cancellationToken);
 
@@ -300,7 +295,7 @@ internal sealed partial class CaseService(
     /// <summary>One labour line = work hours × the technician's hourly rate (E9); replaced when the case is completed again.</summary>
     private void SetLabourCost(Case c)
     {
-        var old = c.Costs.Where(x => x.Name == LabourLine && x.ReceiptCode == null && x.ReceiptImage == null).ToList();
+        var old = c.Costs.Where(x => x.Kind == CostKind.Labour).ToList();
         foreach (var line in old)
         {
             c.Costs.Remove(line);
@@ -311,6 +306,7 @@ internal sealed partial class CaseService(
         {
             c.Costs.Add(new Cost
             {
+                Kind = CostKind.Labour,
                 Name = LabourLine,
                 Description = $"{c.Technician.FullName}: {hours:0.##} h × {rate:N0} VND",
                 Amount = Math.Round(hours * rate, 0),
@@ -330,6 +326,12 @@ internal sealed partial class CaseService(
             {
                 // Meeting 07/11: the staff marked it as done by an outside party.
                 throw CaseErrors.TaskByThirdParty(task.Name);
+            }
+
+            if (request.Status == CaseTaskStatus.Fail && request.FailAction == FailAction.CreateCase && !c.IsPreventive)
+            {
+                // BR-07: only a checklist item of a preventive work order turns into a repair case (as both clients).
+                throw CaseErrors.RepairCaseNotPreventive();
             }
 
             var photos = request.Photos ?? [];
@@ -395,7 +397,8 @@ internal sealed partial class CaseService(
             var kind = request.Dangerous ? "Emergency repair" : "Repair";
             notifications.Send(
                 await StaffOfBuildingAsync(c.Room.Floor.BuildingId, cancellationToken),
-                $"{kind} case {Case.CodeOf(repair.Id)} \"{repair.Title}\" was made from {Case.CodeOf(c.Id)}. Choose a technician.");
+                $"{kind} case {Case.CodeOf(repair.Id)} \"{repair.Title}\" was made from {Case.CodeOf(c.Id)}. Choose a technician.",
+                repair.Id);
             return null;
         }, cancellationToken);
 
@@ -404,21 +407,29 @@ internal sealed partial class CaseService(
     /// The SLA starts over with the next "start"; the old times stay in the status history.
     /// An emergency keeps counting 24/7: its clock restarts now (F4 page 4, back to step ⑦).
     /// </summary>
-    private static void ClearForReopen(Case c, DateTimeOffset now)
+    private void ClearForReopen(Case c, DateTimeOffset now, string? answerNote = null)
     {
         c.StartedAt = null;
         c.DueAt = null;
         c.CompletedAt = null;
         c.ClosedAt = null;
-        c.NotFixedReason = null;
-        c.NotFixedAt = null;
-        c.SlaWarnedAt = null;
-        c.SlaOverdueNotifiedAt = null;
-        c.AcceptRemindedAt = null;
+        AnswerNotFixed(c, NotFixedAnswer.Reopened, answerNote, now);
+        c.ForgetAlerts(CaseAlertKind.SlaWarning, CaseAlertKind.SlaOverdue, CaseAlertKind.AcceptReminder);
         if (c.EmergencyAt is not null)
         {
-            c.MadeSafeAt = null;
             EnterEmergency(c, c.Priority, now, acknowledged: true);
+        }
+    }
+
+    /// <summary>Closes the customer's open "not fixed" report, if there is one.</summary>
+    private void AnswerNotFixed(Case c, NotFixedAnswer answer, string? note, DateTimeOffset now)
+    {
+        if (c.OpenNotFixedReport is { } report)
+        {
+            report.Answer = answer;
+            report.AnswerNote = note;
+            report.AnsweredById = currentUser.Id;
+            report.AnsweredAt = now;
         }
     }
 
@@ -433,25 +444,24 @@ internal sealed partial class CaseService(
             }
 
             c.DueAt = request.NewDueAt.ToUniversalTime();
-            c.SlaWarnedAt = null;
-            c.SlaOverdueNotifiedAt = null;
+            c.ForgetAlerts(CaseAlertKind.SlaWarning, CaseAlertKind.SlaOverdue);
             var note = string.IsNullOrWhiteSpace(request.Note) ? string.Empty : $" {request.Note.Trim()}";
             return Task.FromResult<string?>(
                 $"{CaseHistoryTags.DeadlineMoved} to {request.NewDueAt:yyyy-MM-dd HH:mm} UTC: {ExtendLabels[request.Reason]}.{note}");
-        }, cancellationToken);
+        }, cancellationToken, CaseEventType.DeadlineMoved);
 
     public Task<CaseDetailResponse> ReportNotFixedAsync(long id, ReasonRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.ReportNotFixed, (c, now) =>
         {
-            c.NotFixedReason = request.Reason.Trim();
-            c.NotFixedAt = now;
-            return Task.FromResult<string?>($"Customer reports it is not fixed: {c.NotFixedReason}");
+            var report = new CaseNotFixedReport { Reason = request.Reason.Trim(), ReportedAt = now };
+            c.NotFixedReports.Add(report);
+            return Task.FromResult<string?>($"Customer reports it is not fixed: {report.Reason}");
         }, cancellationToken);
 
     public Task<CaseDetailResponse> AcceptNotFixedAsync(long id, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.AcceptNotFixed, (c, now) =>
         {
-            var reason = $"Not-fixed report accepted: {c.NotFixedReason}";
+            var reason = $"Not-fixed report accepted: {c.OpenNotFixedReport?.Reason}";
             ClearForReopen(c, now);
             return Task.FromResult<string?>(reason);
         }, cancellationToken);
@@ -460,19 +470,20 @@ internal sealed partial class CaseService(
         ActAsync(id, CaseAction.Reopen, (c, now) =>
         {
             var reason = request.Reason.Trim();
-            ClearForReopen(c, now);
+            ClearForReopen(c, now, reason);
             notifications.Send(
                 [.. CustomersOf(c), .. (c.AssignedTechnicianId is { } t ? new[] { t } : [])],
-                $"{Case.CodeOf(c.Id)} \"{c.Title}\" was reopened: {reason}");
+                $"{Case.CodeOf(c.Id)} \"{c.Title}\" was reopened: {reason}",
+                c.Id);
             return Task.FromResult<string?>(reason);
         }, cancellationToken);
 
     public Task<CaseDetailResponse> DeclineNotFixedAsync(long id, ReasonRequest request, CancellationToken cancellationToken) =>
-        ActAsync(id, CaseAction.DeclineNotFixed, (c, _) =>
+        ActAsync(id, CaseAction.DeclineNotFixed, (c, now) =>
         {
-            c.NotFixedReason = null;
-            c.NotFixedAt = null;
-            return Task.FromResult<string?>($"Not-fixed report declined: {request.Reason.Trim()}");
+            var note = request.Reason.Trim();
+            AnswerNotFixed(c, NotFixedAnswer.Declined, note, now);
+            return Task.FromResult<string?>($"Not-fixed report declined: {note}");
         }, cancellationToken);
 
     public Task<CaseDetailResponse> UpdateCostsAsync(long id, UpdateCostsRequest request, CancellationToken cancellationToken) =>
@@ -506,9 +517,7 @@ internal sealed partial class CaseService(
     public Task<CaseDetailResponse> RateAsync(long id, RateCaseRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.Rate, (c, now) =>
         {
-            c.RatingStars = request.Stars;
-            c.RatingComment = string.IsNullOrWhiteSpace(request.Comment) ? null : request.Comment.Trim();
-            c.RatedAt = now;
+            c.Rating = new CaseRating { Stars = request.Stars, Comment = Clean(request.Comment), RatedAt = now };
             return Task.FromResult<string?>(null);
         }, cancellationToken);
 
@@ -518,16 +527,18 @@ internal sealed partial class CaseService(
     /// Loads the case inside the caller's scope, checks the action against the state machine, runs <paramref name="apply"/>
     /// (which changes the fields and returns the reason for the history, if any), moves the status and writes one history
     /// row when the status changed. Meeting 07/11: only status changes are kept; the exceptions are the F4 emergency log
-    /// (its lines are its content) and the rows F6 counts (CaseHistoryTags.IsCounted).
+    /// (its lines are its content) and the deadline moves and "not an emergency" rows F6 counts.
+    /// <paramref name="eventType"/>: what the history row records, when it is more than the status change.
     /// </summary>
     private async Task<CaseDetailResponse> ActAsync(
         long id,
         CaseAction action,
         Func<Case, DateTimeOffset, Task<string?>> apply,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CaseEventType eventType = CaseEventType.StatusChange)
     {
         var scope = await LoadScopeAsync(cancellationToken);
-        var c = await Visible(WithRefs(), scope).SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+        var c = await Visible(WithSheets(WithRefs()).Include(x => x.Alerts).AsSplitQuery(), scope).SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw CaseErrors.NotFound();
 
         var now = clock.GetUtcNow();
@@ -539,11 +550,17 @@ internal sealed partial class CaseService(
         // Read before apply: a decline clears the technician; Edit may move the status itself.
         var technicianBefore = c.AssignedTechnicianId;
         var statusBefore = c.Status;
+        var emergencyBefore = c.EmergencyAt is not null;
         var rule = CaseTransitions.Find(action, scope.Role, c.Status)!;
         var reason = await apply(c, now);
 
         c.Status = rule.To ?? c.Status;
-        var kept = reason is not null && (action == CaseAction.AddLog || CaseHistoryTags.IsCounted(reason));
+        if (emergencyBefore && c.EmergencyAt is null)
+        {
+            eventType = CaseEventType.NotAnEmergency; // K04, from the Edit form
+        }
+
+        var kept = action == CaseAction.AddLog || eventType is CaseEventType.DeadlineMoved or CaseEventType.NotAnEmergency;
         if (c.Status != statusBefore || kept)
         {
             c.History.Add(new CaseStatusHistory
@@ -551,12 +568,13 @@ internal sealed partial class CaseService(
                 NewStatus = c.Status,
                 ChangedById = scope.UserId,
                 ChangedAt = now,
+                EventType = eventType,
                 Reason = reason,
             });
         }
 
         // 01/12: every step of every role goes to the audit log (who, which case, from and to which status).
-        audit.Record(AuditTarget.Case, AuditOperation.Action,
+        audit.Record(AuditTarget.Case, c.Id, AuditOperation.Action,
             new { Code = Case.CodeOf(c.Id), Status = statusBefore.ToString() },
             new { Code = Case.CodeOf(c.Id), Action = action.ToString(), Status = c.Status.ToString(), Reason = reason });
 
@@ -583,42 +601,42 @@ internal sealed partial class CaseService(
         switch (action)
         {
             case CaseAction.Approve:
-                notifications.Send(customer, $"{code} \"{c.Title}\" was approved and given to a technician.");
+                notifications.Send(customer, $"{code} \"{c.Title}\" was approved and given to a technician.", c.Id);
                 notifications.Send(technician, CaseMapper.IsEmergencyFlow(c)
                     ? $"EMERGENCY {code} \"{c.Title}\" in {c.Room.Floor.DisplayName}, {c.Room.RoomNumber} was assigned to you. Accept it now."
-                    : $"{code} \"{c.Title}\" was assigned to you.");
+                    : $"{code} \"{c.Title}\" was assigned to you.", c.Id);
                 break;
             case CaseAction.Reject:
-                notifications.Send(customer, $"{code} \"{c.Title}\" was rejected. {reason}");
+                notifications.Send(customer, $"{code} \"{c.Title}\" was rejected. {reason}", c.Id);
                 break;
             case CaseAction.Accept:
                 // 5.4.2: the staff member who approved it.
-                notifications.Send(c.StaffId is { } staffId ? [staffId] : staffOfBuilding, $"{c.Technician?.FullName} accepted {code}.");
+                notifications.Send(c.StaffId is { } staffId ? [staffId] : staffOfBuilding, $"{c.Technician?.FullName} accepted {code}.", c.Id);
                 break;
             case CaseAction.Decline:
-                notifications.Send(staffOfBuilding, $"A technician declined {code}: {reason} Choose someone else with Edit.");
+                notifications.Send(staffOfBuilding, $"A technician declined {code}: {reason} Choose someone else with Edit.", c.Id);
                 break;
             case CaseAction.Hold:
-                notifications.Send([.. staffOfBuilding, .. customer], $"{code} \"{c.Title}\" is on hold. {reason}");
+                notifications.Send([.. staffOfBuilding, .. customer], $"{code} \"{c.Title}\" is on hold. {reason}", c.Id);
                 break;
             case CaseAction.Complete:
-                notifications.Send(staffOfBuilding, $"{code} \"{c.Title}\" is done and waits for your check.");
+                notifications.Send(staffOfBuilding, $"{code} \"{c.Title}\" is done and waits for your check.", c.Id);
                 break;
             case CaseAction.AcceptNotFixed:
-                notifications.Send([.. technician, .. customer], $"{code} \"{c.Title}\" was reopened: {reason}");
+                notifications.Send([.. technician, .. customer], $"{code} \"{c.Title}\" was reopened: {reason}", c.Id);
                 break;
             case CaseAction.ExtendDue:
-                notifications.Send([.. technician, .. customer], $"{code} \"{c.Title}\": {reason}");
+                notifications.Send([.. technician, .. customer], $"{code} \"{c.Title}\": {reason}", c.Id);
                 break;
             case CaseAction.ReportNotFixed:
-                notifications.Send(staffOfBuilding, $"{code} \"{c.Title}\": the customer says it is not fixed. Reopen it or answer.");
+                notifications.Send(staffOfBuilding, $"{code} \"{c.Title}\": the customer says it is not fixed. Reopen it or answer.", c.Id);
                 break;
             case CaseAction.DeclineNotFixed:
-                notifications.Send(customer, $"{code} \"{c.Title}\": {reason}");
+                notifications.Send(customer, $"{code} \"{c.Title}\": {reason}", c.Id);
                 break;
             case CaseAction.Cancel:
                 long[] involved = [.. customer, .. (c.StaffId is { } s ? new[] { s } : []), .. (technicianBefore is { } t ? new[] { t } : [])];
-                notifications.Send(involved, $"{code} \"{c.Title}\" was cancelled: {reason}");
+                notifications.Send(involved, $"{code} \"{c.Title}\" was cancelled: {reason}", c.Id);
                 break;
             case CaseAction.Edit:
                 // EditAsync tells the people concerned itself (who it is depends on what changed).
@@ -663,19 +681,18 @@ internal sealed partial class CaseService(
         var reopenable = c.ClosedAt is { } closedAt && now - closedAt <= ReopenWindow;
         return action switch
         {
-            CaseAction.Rate => c.RatingStars is null,
-            // F2: a preventive work order is done through its checklist, an incident through the repair record.
+            CaseAction.Rate => c.Rating is null,
             // A work order is done when every checklist item has a result (F2); an incident whenever the technician says so.
             CaseAction.Complete => !c.IsPreventive || c.Tasks.All(t => t.Status != CaseTaskStatus.Pending),
             CaseAction.SetTaskThirdParty => c.Tasks.Count > 0,
             // Meeting note 18/11: a closed case is reopened within 7 days, never one closed by a reassign (its work
             // goes on in the new case).
-            CaseAction.Reopen => reopenable && c.ReassignedAt is null,
+            CaseAction.Reopen => reopenable && c.NextCase is null,
             // O09: only before the deadline passes.
             CaseAction.ExtendDue => c.DueAt is { } due && now < due,
-            CaseAction.ReportNotFixed => c.NotFixedAt is null && reopenable && c.ReassignedAt is null,
-            CaseAction.AcceptNotFixed => c.NotFixedAt is not null && c.ReassignedAt is null,
-            CaseAction.DeclineNotFixed => c.NotFixedAt is not null,
+            CaseAction.ReportNotFixed => c.OpenNotFixedReport is null && reopenable && c.NextCase is null,
+            CaseAction.AcceptNotFixed => c.OpenNotFixedReport is not null && c.NextCase is null,
+            CaseAction.DeclineNotFixed => c.OpenNotFixedReport is not null,
             // F5: while the case waits for the staff's decision or an outside party, the technician does not resume it.
             CaseAction.Resume => c.HoldReason is not (HoldReason.WaitingStaffDecision or HoldReason.WaitingThirdParty),
             CaseAction.RequestDecision => !c.IsPreventive,
@@ -734,11 +751,18 @@ internal sealed partial class CaseService(
         .Include(c => c.Technician)
         .Include(c => c.TriggerWorkOrder)
         .Include(c => c.Tasks)
-        .Include(c => c.ThirdParties)
         .Include(c => c.Followers)
         .Include(c => c.Costs);
 
-    private IQueryable<Case> WithDetail() => WithRefs()
+    /// <summary>What the rules (IsAllowed) and the detail page read besides the list's columns.</summary>
+    private static IQueryable<Case> WithSheets(IQueryable<Case> query) => query
+        .Include(c => c.NextCase)
+        .Include(c => c.OutsideRequests)
+        .Include(c => c.NotFixedReports)
+        .Include(c => c.IncidentReport)
+        .Include(c => c.Rating);
+
+    private IQueryable<Case> WithDetail() => WithSheets(WithRefs())
         .Include(c => c.Asset)
         .Include(c => c.Images)
         .Include(c => c.History).ThenInclude(h => h.ChangedBy)

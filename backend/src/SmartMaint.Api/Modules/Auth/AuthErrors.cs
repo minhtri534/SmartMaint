@@ -7,7 +7,7 @@ internal static class AuthErrors
 {
     // Never say which of username / password was wrong (AUTH-01).
     public static AppException InvalidCredentials() =>
-        new(ErrorKind.Unauthorized, "auth.invalid_credentials", "Username or password is incorrect.");
+        new(ErrorKind.Unauthorized, "auth.invalid_credentials", "E-mail or password is incorrect.");
 
     public static AppException AccountLocked(DateTimeOffset until) =>
         new(ErrorKind.Forbidden, "auth.account_locked",

@@ -199,6 +199,9 @@ public sealed class UpdateTaskRequestValidator : AbstractValidator<UpdateTaskReq
     {
         // Meeting 07/11: "still to do" is allowed too, to add a note or a photo along the way.
         RuleFor(x => x.Status).IsInEnum();
+        // "Moved" is set only by a reassign that continues the job in a new case, never by the technician.
+        RuleFor(x => x.Status).NotEqual(Entities.Maintenance.CaseTaskStatus.Moved)
+            .WithMessage("Choose still to do, successful, fail or not applicable.");
         RuleFor(x => x.Note).MaximumLength(1000);
         RuleFor(x => x.Note).NotEmpty().Must(n => n is not null && n.Trim().Length >= 5)
             .When(x => x.Status == Entities.Maintenance.CaseTaskStatus.Fail)
@@ -299,16 +302,5 @@ public sealed class RequestDecisionRequestValidator : AbstractValidator<RequestD
         RuleFor(x => x.Reason).Text(5, 1000);
         RuleFor(x => x.Photos).NotEmpty().WithMessage("Add at least one photo.");
         RuleFor(x => x.Photos).ValidPhotos();
-    }
-}
-
-
-public sealed class OpenSurveyRequestValidator : AbstractValidator<OpenSurveyRequest>
-{
-    public OpenSurveyRequestValidator()
-    {
-        RuleFor(x => x.AssetId).GreaterThan(0);
-        RuleFor(x => x.ServiceTypeId).GreaterThan(0).WithMessage("Choose the service type.");
-        RuleFor(x => x.Note).MaximumLength(CreateCaseRequestValidator.DescriptionMaxLength);
     }
 }

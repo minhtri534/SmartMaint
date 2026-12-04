@@ -31,7 +31,7 @@ public interface IRoleDetails
 }
 
 /// <summary>
-/// ADM-03 (create). Meeting note 18/11: no username to type (the e-mail or the phone number signs in; a username is
+/// ADM-03 (create). Meeting note 18/11: no username to type (the e-mail signs in, the phone is contact only; a username is
 /// still made from the e-mail for the database) and the e-mail is required: the temporary password goes there.
 /// </summary>
 public sealed record CreateAccountRequest(

@@ -48,10 +48,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<TechnicianRejection> TechnicianRejections => Set<TechnicianRejection>();
     public DbSet<Cost> Costs => Set<Cost>();
     public DbSet<CaseFollower> CaseFollowers => Set<CaseFollower>();
-
-    // Repair or replace (F5)
-    public DbSet<CaseThirdParty> CaseThirdParties => Set<CaseThirdParty>();
-    public DbSet<AssetReplacementRequest> AssetReplacementRequests => Set<AssetReplacementRequest>();
+    public DbSet<CaseAlert> CaseAlerts => Set<CaseAlert>();
+    public DbSet<CaseOutsideRequest> CaseOutsideRequests => Set<CaseOutsideRequest>();
+    public DbSet<CaseNotFixedReport> CaseNotFixedReports => Set<CaseNotFixedReport>();
+    public DbSet<IncidentReport> IncidentReports => Set<IncidentReport>();
+    public DbSet<CaseRating> CaseRatings => Set<CaseRating>();
 
     // Preventive maintenance (F2)
     public DbSet<CaseChecklist> CaseChecklists => Set<CaseChecklist>();

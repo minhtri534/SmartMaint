@@ -21,6 +21,10 @@ internal static class MaintenanceErrors
     public static AppException UnknownAsset() =>
         new(ErrorKind.BadRequest, "maintenance.unknown_asset", "One of the assets does not exist or is retired.");
 
+    public static AppException AssetsOfAnotherType() =>
+        new(ErrorKind.BadRequest, "maintenance.wrong_asset_type",
+            "All assets of a trigger must be of its asset type. Add another trigger for other types.");
+
     public static AppException AssetsInSeveralBuildings() =>
         new(ErrorKind.BadRequest, "maintenance.several_buildings",
             "All assets of a plan must be in the same building, one of the buildings you look after.");

@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using SmartMaint.Api.Data;
-using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Maintenance;
 using SmartMaint.Api.Modules.Maintenance.Dtos;
 using SmartMaint.Api.Entities.Core;
@@ -22,11 +21,8 @@ public interface IChecklistService
     Task DeleteAsync(long id, CancellationToken cancellationToken);
 }
 
-internal sealed class ChecklistService(AppDbContext db, IAuditService audit, TimeProvider clock) : IChecklistService
+internal sealed class ChecklistService(AppDbContext db, IAuditService audit) : IChecklistService
 {
-    private const string PreventiveGroup = "General";
-    private const string PreventiveName = "Preventive maintenance";
-
     public async Task<IReadOnlyList<ChecklistResponse>> ListAsync(CancellationToken cancellationToken) =>
         (await db.CaseChecklists.AsNoTracking()
             .Include(c => c.Tasks)
@@ -34,7 +30,7 @@ internal sealed class ChecklistService(AppDbContext db, IAuditService audit, Tim
             .ToListAsync(cancellationToken))
         .Select(c => new ChecklistResponse(
             c.Id, c.Name, c.Description,
-            c.Tasks.OrderBy(t => t.Id).Select(t => new ChecklistItemResponse(t.Id, t.Name, t.Description)).ToList(),
+            c.Tasks.OrderBy(t => t.Id).Select(t => new ChecklistItemResponse(t.Id, t.Name)).ToList(),
             db.MaintenanceWorkOrderDetails.Count(d => d.ChecklistId == c.Id)))
         .ToList();
 
@@ -55,49 +51,23 @@ internal sealed class ChecklistService(AppDbContext db, IAuditService audit, Tim
         }
         else
         {
-            checklist = new CaseChecklist { CategoryId = await PreventiveCategoryIdAsync(cancellationToken) };
+            checklist = new CaseChecklist();
             db.CaseChecklists.Add(checklist);
         }
 
         checklist.Name = name;
         checklist.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         checklist.Tasks = request.Tasks
-            .Select(t => new ChecklistTask { Name = t.Name.Trim(), Description = string.IsNullOrWhiteSpace(t.Description) ? null : t.Description.Trim() })
+            .Select(t => new ChecklistTask { Name = t.Name.Trim() })
             .ToList();
         await db.SaveChangesAsync(cancellationToken);
 
         // 01/12: audited for every role (the id exists only after the save).
-        audit.Record(AuditTarget.Checklist, id is null ? AuditOperation.Create : AuditOperation.Update, null,
+        audit.Record(AuditTarget.Checklist, checklist.Id, id is null ? AuditOperation.Create : AuditOperation.Update, null,
             new { checklist.Id, checklist.Name, Tasks = checklist.Tasks.Count });
         await db.SaveChangesAsync(cancellationToken);
 
         return (await ListAsync(cancellationToken)).Single(c => c.Id == checklist.Id);
-    }
-
-    /// <summary>
-    /// Meeting note 18/11: a checklist has no service type any more, but every case still needs a category. Its work orders
-    /// share this one; it is archived so nobody can pick it when reporting a problem.
-    /// </summary>
-    private async Task<long> PreventiveCategoryIdAsync(CancellationToken cancellationToken)
-    {
-        var existing = await db.CaseCategories
-            .SingleOrDefaultAsync(c => c.GroupName == PreventiveGroup && c.Name == PreventiveName, cancellationToken);
-        if (existing is not null)
-        {
-            return existing.Id;
-        }
-
-        var normal = await db.PriorityLevels.SingleAsync(p => p.Code == CasePriority.Normal, cancellationToken);
-        var category = new CaseCategory
-        {
-            GroupName = PreventiveGroup,
-            Name = PreventiveName,
-            DefaultPriorityId = normal.Id,
-            ArchivedAt = clock.GetUtcNow(),
-        };
-        db.CaseCategories.Add(category);
-        await db.SaveChangesAsync(cancellationToken);
-        return category.Id;
     }
 
     public async Task DeleteAsync(long id, CancellationToken cancellationToken)
@@ -111,7 +81,7 @@ internal sealed class ChecklistService(AppDbContext db, IAuditService audit, Tim
         }
 
         db.CaseChecklists.Remove(checklist);
-        audit.Record(AuditTarget.Checklist, AuditOperation.Delete, new { checklist.Id, checklist.Name }, null);
+        audit.Record(AuditTarget.Checklist, id, AuditOperation.Delete, new { checklist.Id, checklist.Name }, null);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

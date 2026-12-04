@@ -139,6 +139,8 @@ public sealed class RealtimeInterceptor(RealtimeQueue queue) : SaveChangesInterc
                 case Notification n when entry.State == EntityState.Added:
                     pending.Notifications.Add(n);
                     break;
+                case Notification:
+                    break; // deleted with its account: the case it was about did not change
                 case Case c:
                     pending.Cases.Add(c);
                     var technician = entry.Property(nameof(Case.AssignedTechnicianId));
@@ -211,7 +213,7 @@ public sealed class RealtimeInterceptor(RealtimeQueue queue) : SaveChangesInterc
         _pending.Remove(context);
 
         var changes = new RealtimeChanges();
-        changes.Notifications.AddRange(pending.Notifications.Select(n => new SavedNotification(n.Id, n.UserId, n.Details, n.SentAt)));
+        changes.Notifications.AddRange(pending.Notifications.Select(n => new SavedNotification(n.Id, n.UserId, n.Details, n.SentAt, n.CaseId)));
         foreach (var c in pending.Cases) changes.CaseIds.Add(c.Id);
         changes.CaseIds.UnionWith(pending.CaseIds);
         foreach (var (c, former) in pending.FormerTechnicians) changes.FormerCaseUsers[c.Id] = [former];

@@ -26,7 +26,7 @@ internal static class AccountRules
             .Must(n => n.Trim().Length >= FullNameMinLength).WithMessage($"At least {FullNameMinLength} characters.")
             .MaximumLength(FullNameMaxLength).WithMessage($"At most {FullNameMaxLength} characters.");
 
-    /// <summary>Optional: empty is fine.</summary>
+    /// <summary>Required (it signs in), so every caller also says NotEmpty with its own message.</summary>
     public static IRuleBuilderOptions<T, string?> ValidEmail<T>(this IRuleBuilder<T, string?> rule) =>
         rule.MaximumLength(254)
             .Must(e => string.IsNullOrWhiteSpace(e) || System.Net.Mail.MailAddress.TryCreate(e.Trim(), out _))
@@ -82,7 +82,7 @@ public sealed class UpdateAccountRequestValidator : AbstractValidator<UpdateAcco
     public UpdateAccountRequestValidator()
     {
         RuleFor(x => x.FullName).ValidFullName();
-        RuleFor(x => x.Email).ValidEmail();
+        RuleFor(x => x.Email).NotEmpty().WithMessage("Enter the e-mail: the account signs in with it.").ValidEmail();
         RuleFor(x => x.PhoneNumber).ValidPhone();
         Include(new RoleDetailsValidator());
     }

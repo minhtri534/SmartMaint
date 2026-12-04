@@ -18,7 +18,6 @@ public sealed class ChecklistRequestValidator : AbstractValidator<ChecklistReque
         RuleForEach(x => x.Tasks).ChildRules(t =>
         {
             t.RuleFor(x => x.Name).NotEmpty().Must(n => n.Trim().Length >= 3).WithMessage("At least 3 characters.").MaximumLength(200);
-            t.RuleFor(x => x.Description).MaximumLength(500);
         });
     }
 }
@@ -38,13 +37,14 @@ public sealed class PlanRequestValidator : AbstractValidator<PlanRequest>
     }
 }
 
-/// <summary>One trigger: the maintenance of one kind of asset.</summary>
+/// <summary>One trigger: the maintenance of one asset type.</summary>
 public sealed class TriggerRequestValidator : AbstractValidator<TriggerRequest>
 {
     public const int MaxAssets = 100;
 
     public TriggerRequestValidator()
     {
+        RuleFor(x => x.AssetTypeId).GreaterThan(0).When(x => x.AssetTypeId is not null).WithMessage("Choose an asset type.");
         RuleFor(x => x.ChecklistId).GreaterThan(0).WithMessage("Choose a checklist.");
         RuleFor(x => x.EstimatedHours).InclusiveBetween(0.25m, 24m).When(x => x.EstimatedHours is not null)
             .WithMessage("Between 0.25 and 24 hours.");

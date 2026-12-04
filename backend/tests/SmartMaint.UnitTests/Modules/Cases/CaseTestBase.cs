@@ -47,7 +47,7 @@ public abstract class CaseTestBase : IDisposable
         var floorB = new Floor { Building = buildingB, FloorNumber = "3" };
         RoomA = new Room { Floor = floorA, RoomNumber = "501" };
         RoomA2 = new Room { Floor = floorA, RoomNumber = "502" };
-        CorridorA = new Room { Floor = floorA, RoomNumber = "Corridor 5", IsCommonArea = true };
+        CorridorA = new Room { Floor = floorA, RoomNumber = "Corridor 5" };
         RoomB = new Room { Floor = floorB, RoomNumber = "301" };
         var acType = new AssetType { Category = new AssetCategory { Code = "HVAC", CategoryName = "HVAC" }, Code = "AC", Name = "Split AC" };
         AcInRoomA = new Asset { Room = RoomA, Type = acType, Name = "AC 501" };
@@ -57,9 +57,9 @@ public abstract class CaseTestBase : IDisposable
         Db.AddRange(buildingA, buildingB, floorA, floorB, RoomA, RoomA2, CorridorA, RoomB, AcInRoomA, AssetInRoomB, acInRoomA2, acInCorridor);
         Db.SaveChanges();
 
-        Customer = new Customer("customer", "customer", "hash", false, RoomA.Id);
-        Customer2 = new Customer("customer2", "customer2", "hash", false, RoomA2.Id);
-        CustomerB = new Customer("customerb", "customerb", "hash", false, RoomB.Id);
+        Customer = new Customer("customer", "customer", "hash", false);
+        Customer2 = new Customer("customer2", "customer2", "hash", false);
+        CustomerB = new Customer("customerb", "customerb", "hash", false);
         Staff = new Staff("staff", "staff", "hash", false);
         StaffB = new Staff("staffb", "staffb", "hash", false);
         Technician = new Technician("tech", "tech", "hash", false);
@@ -76,9 +76,9 @@ public abstract class CaseTestBase : IDisposable
             new PriorityLevel { Code = CasePriority.Low, Name = "Low", SlaHours = 72 },
         };
         Db.PriorityLevels.AddRange(priorities);
-        NotCooling = Category("Air conditioning", "Not cooling", priorities[2], emergency: false, photo: false);
-        Leak = Category("Water", "Leaking pipe or tap", priorities[2], emergency: false, photo: true);
-        BurstPipe = Category("Water", "Burst pipe or flooding", priorities[0], emergency: true, photo: false);
+        NotCooling = Category("Air conditioning", "Not cooling");
+        Leak = Category("Water", "Leaking pipe or tap");
+        BurstPipe = Category("Water", "Burst pipe or flooding");
 
         Db.SaveChanges();
         Db.StaffBuildingAssignments.AddRange(
@@ -93,16 +93,9 @@ public abstract class CaseTestBase : IDisposable
 
     public void Dispose() => Db.Dispose();
 
-    private CaseCategory Category(string group, string name, PriorityLevel priority, bool emergency, bool photo)
+    private CaseCategory Category(string group, string name)
     {
-        var category = new CaseCategory
-        {
-            GroupName = group,
-            Name = name,
-            DefaultPriority = priority,
-            IsEmergency = emergency,
-            PhotoRequired = photo,
-        };
+        var category = new CaseCategory { GroupName = group, Name = name };
         Db.CaseCategories.Add(category);
         return category;
     }

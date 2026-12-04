@@ -13,7 +13,7 @@ using SmartMaint.UnitTests.Common;
 namespace SmartMaint.UnitTests.Modules.Cases;
 
 /// <summary>
-/// F5: assessment, decision board, the hand-over to an outside party and its tasks (meeting 07/11), survey.
+/// F5: assessment, decision board, the hand-over to an outside party and its tasks (meeting 07/11).
 /// </summary>
 public sealed class OutsideWorkTests : CaseTestBase
 {
@@ -47,10 +47,28 @@ public sealed class OutsideWorkTests : CaseTestBase
         Assert.Equal(CaseStatus.OnHold, result.Status);
         Assert.Equal(HoldReason.WaitingStaffDecision, result.HoldReason);
         Assert.Equal("Needs a new compressor from the maker", result.Assessment!.Cause); // meeting 07/11: description + reason
-        Assert.Null(result.Assessment.Recommendation);
         Assert.Contains(result.Photos, p => p.Kind == CaseImageKind.Assessment);
         Assert.DoesNotContain(CaseAction.Resume, result.AllowedActions); // the staff decide, not the technician
         Assert.True(Told(Staff, "asks to hand"));
+        var request = Assert.Single(Db.CaseOutsideRequests.Where(r => r.CaseId == id).ToList());
+        Assert.Equal((Technician.Id, Clock.Now, null), (request.RequestedById, request.RequestedAt, request.HandedOverAt));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task RequestDecision_SecondTime_AddsARequestAndKeepsTheFirst()
+    {
+        var id = await WaitingDecisionAsync();
+        await Sut.EditAsync(id, await EditOfAsync(id) with { StatusChange = EditStatusChange.Continue }, default); // do it in the house
+        Clock.Now = Clock.Now.AddHours(1);
+        As(Technician);
+
+        var result = await Sut.RequestDecisionAsync(id,
+            new RequestDecisionRequest("The gas leaks from the coil too", "Needs a welder with a licence", Photo), default);
+
+        Assert.Equal(new AssessmentResponse("The gas leaks from the coil too", "Needs a welder with a licence", Clock.Now), result.Assessment);
+        Assert.Equal(["Needs a new compressor from the maker", "Needs a welder with a licence"],
+            Db.CaseOutsideRequests.Where(r => r.CaseId == id).OrderBy(r => r.Id).Select(r => r.Reason).ToList());
     }
 
     [Fact]
@@ -120,6 +138,32 @@ public sealed class OutsideWorkTests : CaseTestBase
         Assert.Null(result.Assessment); // meeting 07/11: how the work is done is not for the customer
     }
 
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Get_Customer_SeesNoOutsidePartyPhotosOrRequestText()
+    {
+        var id = await WaitingDecisionAsync();
+        As(Customer);
+
+        var result = await Sut.GetAsync(id, default);
+
+        Assert.DoesNotContain(result.Photos, p => p.Kind == CaseImageKind.Assessment);
+        Assert.DoesNotContain(result.History, h => h.Reason?.Contains("compressor") == true);
+        Assert.Contains(result.History, h => h.Reason == CaseHistoryTags.NeedsDecision); // the step stays, without the text
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Get_StaffOfTheBuilding_StillSeesTheOutsidePartyPhotosAndText()
+    {
+        var id = await WaitingDecisionAsync();
+
+        var result = await Sut.GetAsync(id, default);
+
+        Assert.Contains(result.Photos, p => p.Kind == CaseImageKind.Assessment);
+        Assert.Contains(result.History, h => h.Reason == $"{CaseHistoryTags.NeedsDecision}: Needs a new compressor from the maker");
+    }
+
     // ----- outside party (meeting 07/11: only the hand-over is recorded, the party's tasks are marked) -----
 
     [Fact]
@@ -132,9 +176,44 @@ public sealed class OutsideWorkTests : CaseTestBase
 
         Assert.Equal(CaseStatus.OnHold, result.Status);
         Assert.Equal(HoldReason.WaitingThirdParty, result.HoldReason);
-        Assert.Empty(result.ThirdParties); // nothing about the party itself is recorded
+        Assert.Empty(result.ThirdParties); // nothing about the party itself is recorded (kept empty for the web deployed before)
         Assert.True(Told(Technician, "handed to an outside party"));
         Assert.DoesNotContain(CaseAction.Outsource, result.AllowedActions);
+        var request = Assert.Single(Db.CaseOutsideRequests.Where(r => r.CaseId == id).ToList()); // the answer to the request
+        Assert.Equal((Technician.Id, Staff.Id, Clock.Now), (request.RequestedById, request.HandedOverById, request.HandedOverAt));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Outsource_WithoutARequest_IsARowOfItsOwnAndNoAssessment()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        As(Staff);
+
+        var result = await Sut.OutsourceAsync(id, default);
+
+        Assert.Null(result.Assessment);
+        Assert.Null(result.DecisionInfo);
+        var row = Assert.Single(Db.CaseOutsideRequests.Where(r => r.CaseId == id).ToList());
+        Assert.Null(row.RequestedAt);
+        Assert.Equal((Staff.Id, Clock.Now), (row.HandedOverById, row.HandedOverAt));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Outsource_AfterTheStaffLetTheTechnicianContinue_DoesNotAnswerTheOldRequest()
+    {
+        var id = await WaitingDecisionAsync();
+        await Sut.EditAsync(id, await EditOfAsync(id) with { StatusChange = EditStatusChange.Continue }, default);
+
+        var result = await Sut.OutsourceAsync(id, default);
+
+        Assert.Equal("Needs a new compressor from the maker", result.Assessment!.Cause); // still the latest request
+        var rows = Db.CaseOutsideRequests.Where(r => r.CaseId == id).OrderBy(r => r.Id).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.Null(rows[0].HandedOverAt);
+        Assert.Null(rows[1].RequestedAt);
+        Assert.NotNull(rows[1].HandedOverAt);
     }
 
     [Fact]
@@ -217,45 +296,5 @@ public sealed class OutsideWorkTests : CaseTestBase
 
         Assert.Equal(CaseStatus.InProgress, result.Status);
         Assert.Null(result.HoldReason);
-    }
-
-    // ----- survey (way 2) -----
-
-    [Fact]
-    [Trait(TestType.Key, TestType.Normal)]
-    public async Task Survey_Staff_OpensAnApprovedCaseWithoutCustomer()
-    {
-        As(Staff);
-
-        var result = await Sut.OpenSurveyAsync(new OpenSurveyRequest(AcInRoomA.Id, NotCooling.Id, null), default);
-
-        Assert.True(result.IsSurvey);
-        Assert.Equal(CaseStatus.Approved, result.Status);
-        Assert.Null(result.Requester);
-        Assert.Contains(CaseAction.Edit, result.AllowedActions); // the staff names the technician with Edit
-        Assert.Single(result.Tasks);
-    }
-
-    [Fact]
-    [Trait(TestType.Key, TestType.Abnormal)]
-    public async Task Survey_SecondOneOrOtherBuilding_Throws()
-    {
-        As(Staff);
-        await Sut.OpenSurveyAsync(new OpenSurveyRequest(AcInRoomA.Id, NotCooling.Id, null), default);
-
-        Assert.Equal("case.survey_not_allowed", await ErrorCodeAsync(() =>
-            Sut.OpenSurveyAsync(new OpenSurveyRequest(AcInRoomA.Id, NotCooling.Id, null), default)));
-        Assert.Equal("case.survey_not_allowed", await ErrorCodeAsync(() =>
-            Sut.OpenSurveyAsync(new OpenSurveyRequest(AssetInRoomB.Id, NotCooling.Id, null), default)));
-    }
-
-    [Fact]
-    [Trait(TestType.Key, TestType.Boundary)]
-    public async Task Survey_IsNotCountedAsARepair()
-    {
-        As(Staff);
-        await Sut.OpenSurveyAsync(new OpenSurveyRequest(AcInRoomA.Id, NotCooling.Id, null), default);
-
-        Assert.Equal(0, await AssetRepairStats.RepairsSinceAsync(Db, AcInRoomA.Id, Clock.Now.AddYears(-1), default));
     }
 }

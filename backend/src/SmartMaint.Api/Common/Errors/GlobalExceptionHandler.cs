@@ -1,11 +1,14 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace SmartMaint.Api.Common.Errors;
 
 /// <summary>
 /// Turns exceptions into ProblemDetails. Controllers and services never build error responses themselves:
-/// services throw <see cref="AppException"/>, validators throw <see cref="ValidationException"/>.
+/// services throw <see cref="AppException"/>, validators throw <see cref="ValidationException"/>; a unique index hit by a
+/// race answers 409 here.
 /// </summary>
 internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
 {
@@ -28,6 +31,13 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
                 await context.Response.WriteAsJsonAsync(problem, options: null, "application/problem+json", cancellationToken);
                 return true;
             }
+
+            // Two requests saved the same thing at the same moment (two ratings, two "not fixed" reports...): the service
+            // checked first, the database's unique index decided.
+            case DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } }:
+                await ProblemFactory.WriteAsync(context, StatusCodes.Status409Conflict, "data.already_saved",
+                    "Someone saved the same thing at the same moment. Reload the page and try again.");
+                return true;
 
             default:
                 logger.LogError(exception, "Unhandled exception on {Method} {Path}", context.Request.Method, context.Request.Path);

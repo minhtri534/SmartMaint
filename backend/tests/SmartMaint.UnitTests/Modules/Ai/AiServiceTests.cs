@@ -32,14 +32,11 @@ public sealed class AiServiceTests : IDisposable
     public AiServiceTests()
     {
         _db = TestDbContextFactory.Create(_clock);
-        var customer = new Customer("customer", "Customer", "hash", false, roomId: 1);
+        var customer = new Customer("customer", "Customer", "hash", false);
         var normal = new PriorityLevel { Code = CasePriority.Normal, Name = "Normal", SlaHours = 24 };
         var emergency = new PriorityLevel { Code = CasePriority.Emergency, Name = "Emergency", SlaHours = 2 };
-        _notCooling = new CaseCategory { GroupName = "Air conditioning", Name = "Not cooling", DefaultPriority = normal };
-        _burstPipe = new CaseCategory
-        {
-            GroupName = "Water", Name = "Burst pipe or flooding", DefaultPriority = emergency, IsEmergency = true,
-        };
+        _notCooling = new CaseCategory { GroupName = "Air conditioning", Name = "Not cooling" };
+        _burstPipe = new CaseCategory { GroupName = "Water", Name = "Burst pipe or flooding" };
         _db.AddRange(customer, normal, emergency, _notCooling, _burstPipe);
         _db.SaveChanges();
         _me.Id = customer.Id;

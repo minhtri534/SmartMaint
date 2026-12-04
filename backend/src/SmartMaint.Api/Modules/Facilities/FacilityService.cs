@@ -44,7 +44,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
         db.Buildings.Add(building);
         await db.SaveChangesAsync(cancellationToken);
 
-        audit.Record(AuditTarget.Building, AuditOperation.Create, null, Snapshot(building));
+        audit.Record(AuditTarget.Building, building.Id, AuditOperation.Create, null, Snapshot(building));
         await db.SaveChangesAsync(cancellationToken);
         return await NodeAsync(building.Id, cancellationToken);
     }
@@ -58,7 +58,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
         var before = Snapshot(building);
         building.Name = name;
         building.Address = Blank(request.Address);
-        audit.Record(AuditTarget.Building, AuditOperation.Update, before, Snapshot(building));
+        audit.Record(AuditTarget.Building, id, AuditOperation.Update, before, Snapshot(building));
         await db.SaveChangesAsync(cancellationToken);
         return await NodeAsync(id, cancellationToken);
     }
@@ -76,7 +76,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
         }
 
         building.DeletedAt = clock.GetUtcNow();
-        audit.Record(AuditTarget.Building, AuditOperation.Delete, Snapshot(building), null);
+        audit.Record(AuditTarget.Building, id, AuditOperation.Delete, Snapshot(building), null);
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -95,7 +95,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
         db.Floors.Add(floor);
         await db.SaveChangesAsync(cancellationToken);
 
-        audit.Record(AuditTarget.Floor, AuditOperation.Create, null, Snapshot(floor));
+        audit.Record(AuditTarget.Floor, floor.Id, AuditOperation.Create, null, Snapshot(floor));
         await db.SaveChangesAsync(cancellationToken);
         return new FloorNodeResponse(floor.Id, floor.FloorNumber, floor.DisplayName, []);
     }
@@ -108,7 +108,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
 
         var before = Snapshot(floor);
         floor.FloorNumber = number;
-        audit.Record(AuditTarget.Floor, AuditOperation.Update, before, Snapshot(floor));
+        audit.Record(AuditTarget.Floor, id, AuditOperation.Update, before, Snapshot(floor));
         await db.SaveChangesAsync(cancellationToken);
         return (await NodeAsync(floor.BuildingId, cancellationToken)).Floors.Single(f => f.Id == id);
     }
@@ -124,7 +124,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
         }
 
         floor.DeletedAt = clock.GetUtcNow();
-        audit.Record(AuditTarget.Floor, AuditOperation.Delete, Snapshot(floor), null);
+        audit.Record(AuditTarget.Floor, id, AuditOperation.Delete, Snapshot(floor), null);
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -143,7 +143,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
         db.Rooms.Add(room);
         await db.SaveChangesAsync(cancellationToken);
 
-        audit.Record(AuditTarget.Room, AuditOperation.Create, null, Snapshot(room));
+        audit.Record(AuditTarget.Room, room.Id, AuditOperation.Create, null, Snapshot(room));
         await db.SaveChangesAsync(cancellationToken);
         return new RoomNodeResponse(room.Id, room.RoomNumber, 0);
     }
@@ -157,7 +157,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
 
         var before = Snapshot(room);
         room.RoomNumber = number;
-        audit.Record(AuditTarget.Room, AuditOperation.Update, before, Snapshot(room));
+        audit.Record(AuditTarget.Room, id, AuditOperation.Update, before, Snapshot(room));
         await db.SaveChangesAsync(cancellationToken);
         return (await NodeAsync(room.Floor.BuildingId, cancellationToken))
             .Floors.SelectMany(f => f.Rooms).Single(r => r.Id == id);
@@ -175,14 +175,8 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
             throw FacilityErrors.NotEmpty("room");
         }
 
-        // Older customer accounts may still point here; a customer no longer belongs to a room (meeting note 18/11).
-        foreach (var customer in await db.Customers.Where(c => c.RoomId == id).ToListAsync(cancellationToken))
-        {
-            customer.RoomId = null;
-        }
-
         room.DeletedAt = clock.GetUtcNow();
-        audit.Record(AuditTarget.Room, AuditOperation.Delete, Snapshot(room), null);
+        audit.Record(AuditTarget.Room, id, AuditOperation.Delete, Snapshot(room), null);
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -190,7 +184,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
 
     private async Task EnsureBuildingNameFreeAsync(string name, long? exceptId, CancellationToken cancellationToken)
     {
-        if (await db.Buildings.AnyAsync(b => b.Name.ToLower() == name.ToLower() && b.Id != exceptId, cancellationToken))
+        if (await db.Buildings.AnyAsync(b => b.Name.ToLower() == name.ToLower() && b.DeletedAt == null && b.Id != exceptId, cancellationToken))
         {
             throw FacilityErrors.BuildingNameTaken();
         }
@@ -199,7 +193,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
     private async Task EnsureFloorFreeAsync(long buildingId, string number, long? exceptId, CancellationToken cancellationToken)
     {
         if (await db.Floors.AnyAsync(
-                f => f.BuildingId == buildingId && f.FloorNumber.ToLower() == number.ToLower() && f.Id != exceptId,
+                f => f.BuildingId == buildingId && f.FloorNumber.ToLower() == number.ToLower() && f.DeletedAt == null && f.Id != exceptId,
                 cancellationToken))
         {
             throw FacilityErrors.FloorTaken();
@@ -209,7 +203,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
     private async Task EnsureRoomFreeAsync(long floorId, string number, long? exceptId, CancellationToken cancellationToken)
     {
         if (await db.Rooms.AnyAsync(
-                r => r.FloorId == floorId && r.RoomNumber.ToLower() == number.ToLower() && r.Id != exceptId,
+                r => r.FloorId == floorId && r.RoomNumber.ToLower() == number.ToLower() && r.DeletedAt == null && r.Id != exceptId,
                 cancellationToken))
         {
             throw FacilityErrors.RoomTaken();

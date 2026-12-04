@@ -45,7 +45,7 @@ internal sealed class AuthService(
 
         user.RecordSuccessfulLogin(now);
         // BR-16; since 01/12 (decision 20) the sign-in of every role is kept.
-        audit.Record(user.Id, user.Role, AuditTarget.Account, AuditOperation.SignIn, null, new { user.Id, user.Email });
+        audit.Record(user.Id, AuditTarget.Account, user.Id, AuditOperation.SignIn, null, new { user.Id, user.Email });
 
         await db.SaveChangesAsync(cancellationToken);
         return IssueToken(user);

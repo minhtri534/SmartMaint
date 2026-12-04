@@ -14,7 +14,7 @@ namespace SmartMaint.Api.Modules.Maintenance;
 
 /// <summary>
 /// F2 plans (PM-01..03), shaped like UpKeep. Meeting note 01/12 (decision 21): a plan only holds its title, description,
-/// start and end date; each trigger holds the maintenance of one kind of asset: checklist, urgency, hours, how often,
+/// start and end date; each trigger holds the maintenance of one asset type: checklist, urgency, hours, how often,
 /// its first due day and its assets. The plan's dates bound every trigger: no work order outside them.
 /// The staff of a building makes a plan (with its first trigger), a manager of that building approves or rejects it
 /// (E10), then it runs until paused or archived. Moving only the plan's end date of a running plan keeps it running
@@ -122,11 +122,10 @@ internal sealed class MaintenancePlanService(
 
         var plan = new MaintenanceTrigger { StaffId = currentUser.Id, Status = TriggerStatus.PendingApproval };
         ApplyPlan(plan, request.Name, request.Description, request.StartDate, request.EndDate);
-        var buildingId = await CheckTriggerAsync(plan, null, request.Trigger, cancellationToken);
+        var (buildingId, typeId) = await CheckTriggerAsync(plan, null, request.Trigger, cancellationToken);
         var trigger = new MaintenanceWorkOrderDetail();
         plan.Details.Add(trigger);
-        await ApplyTriggerAsync(plan, trigger, request.Trigger, cancellationToken);
-        Sync(plan);
+        await ApplyTriggerAsync(trigger, request.Trigger, typeId, cancellationToken);
         db.MaintenanceTriggers.Add(plan);
         await NotifyManagersAsync(buildingId, $"Maintenance plan \"{plan.Name}\" waits for your approval.", cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -142,22 +141,21 @@ internal sealed class MaintenancePlanService(
         var plan = await FindAsync(id, PlanAction.Edit, cancellationToken);
         var name = request.Name.Trim();
         var description = Clean(request.Description);
-        if (name == NameOf(plan) && description == plan.Description && request.StartDate == plan.StartDate
+        if (name == plan.Name && description == plan.Description && request.StartDate == plan.StartDate
             && request.EndDate == plan.EndDate)
         {
             return await GetAsync(id, cancellationToken); // nothing changed: keep the approval
         }
 
         CheckWindow(plan.Details, request.StartDate, request.EndDate);
-        var onlyEnd = name == NameOf(plan) && description == plan.Description && request.StartDate == plan.StartDate;
+        var onlyEnd = name == plan.Name && description == plan.Description && request.StartDate == plan.StartDate;
         if (plan.Status is TriggerStatus.Active or TriggerStatus.Paused && onlyEnd)
         {
             // Only the end date moved: the approved plan keeps running (decision 18/11, "extend without approval").
             FollowPlanEnd(plan, plan.EndDate, request.EndDate);
             plan.EndDate = request.EndDate;
-            Sync(plan);
             SkipPastDueDays(plan);
-            await NotifyManagersAsync(BuildingIdOf(plan), $"Maintenance plan \"{NameOf(plan)}\": the end date was changed, it keeps running.", cancellationToken);
+            await NotifyManagersAsync(BuildingIdOf(plan), $"Maintenance plan \"{plan.Name}\": the end date was changed, it keeps running.", cancellationToken);
             Audit(plan, AuditOperation.Update, "extend");
         }
         else
@@ -169,7 +167,6 @@ internal sealed class MaintenancePlanService(
 
             FollowPlanEnd(plan, plan.EndDate, request.EndDate);
             ApplyPlan(plan, name, description, request.StartDate, request.EndDate);
-            Sync(plan);
             await BackToApprovalAsync(plan, cancellationToken);
             Audit(plan, AuditOperation.Update, "edit");
         }
@@ -188,11 +185,10 @@ internal sealed class MaintenancePlanService(
             throw MaintenanceErrors.TooManyTriggers();
         }
 
-        await CheckTriggerAsync(plan, null, request, cancellationToken);
+        var (_, typeId) = await CheckTriggerAsync(plan, null, request, cancellationToken);
         var trigger = new MaintenanceWorkOrderDetail();
         plan.Details.Add(trigger);
-        await ApplyTriggerAsync(plan, trigger, request, cancellationToken);
-        Sync(plan);
+        await ApplyTriggerAsync(trigger, request, typeId, cancellationToken);
         await BackToApprovalAsync(plan, cancellationToken);
         Audit(plan, AuditOperation.Update, "add trigger");
         await db.SaveChangesAsync(cancellationToken);
@@ -209,9 +205,8 @@ internal sealed class MaintenancePlanService(
             return await GetAsync(id, cancellationToken); // nothing changed: keep the approval
         }
 
-        await CheckTriggerAsync(plan, trigger, request, cancellationToken);
-        await ApplyTriggerAsync(plan, trigger, request, cancellationToken);
-        Sync(plan);
+        var (_, typeId) = await CheckTriggerAsync(plan, trigger, request, cancellationToken);
+        await ApplyTriggerAsync(trigger, request, typeId, cancellationToken);
         await BackToApprovalAsync(plan, cancellationToken);
         Audit(plan, AuditOperation.Update, "edit trigger");
         await db.SaveChangesAsync(cancellationToken);
@@ -236,7 +231,6 @@ internal sealed class MaintenancePlanService(
         var buildingId = BuildingIdOf(plan);
         plan.Details.Remove(trigger);
         db.MaintenanceWorkOrderDetails.Remove(trigger);
-        Sync(plan);
         await BackToApprovalAsync(plan, cancellationToken, buildingId);
         Audit(plan, AuditOperation.Update, "delete trigger");
         await db.SaveChangesAsync(cancellationToken);
@@ -251,7 +245,7 @@ internal sealed class MaintenancePlanService(
             plan.Status = TriggerStatus.Active;
             plan.ApprovingManagerId = currentUser.Id;
             plan.RejectReason = null;
-            notifications.Send([plan.StaffId], $"Maintenance plan \"{NameOf(plan)}\" was approved and is running.");
+            notifications.Send([plan.StaffId], $"Maintenance plan \"{plan.Name}\" was approved and is running.");
         }, cancellationToken);
 
     public Task<PlanDetailResponse> RejectAsync(long id, RejectPlanRequest request, CancellationToken cancellationToken) =>
@@ -260,7 +254,7 @@ internal sealed class MaintenancePlanService(
             plan.Status = TriggerStatus.Rejected;
             plan.ApprovingManagerId = currentUser.Id;
             plan.RejectReason = request.Reason.Trim();
-            notifications.Send([plan.StaffId], $"Maintenance plan \"{NameOf(plan)}\" was rejected: {plan.RejectReason}");
+            notifications.Send([plan.StaffId], $"Maintenance plan \"{plan.Name}\" was rejected: {plan.RejectReason}");
         }, cancellationToken);
 
     public Task<PlanDetailResponse> PauseAsync(long id, CancellationToken cancellationToken) =>
@@ -326,6 +320,7 @@ internal sealed class MaintenancePlanService(
             .Include(p => p.ApprovingManager)
             .Include(p => p.Details).ThenInclude(d => d.Checklist).ThenInclude(c => c.Tasks)
             .Include(p => p.Details).ThenInclude(d => d.PriorityLevel)
+            .Include(p => p.Details).ThenInclude(d => d.AssetType)
             .Include(p => p.Details).ThenInclude(d => d.Assets).ThenInclude(a => a.Technician)
             .Include(p => p.Details).ThenInclude(d => d.Assets).ThenInclude(a => a.Asset)
             .ThenInclude(a => a.Room).ThenInclude(r => r.Floor).ThenInclude(f => f.Building)
@@ -339,17 +334,13 @@ internal sealed class MaintenancePlanService(
 
     private static long BuildingIdOf(MaintenanceTrigger plan) => BuildingOf(plan)?.Id ?? 0;
 
-    /// <summary>The name shown: plans made before 19/11 have none, they read "checklist · building".</summary>
-    private static string NameOf(MaintenanceTrigger plan) =>
-        plan.Name ?? $"{plan.Details.First().Checklist.Name} · {BuildingOf(plan)?.Name}";
-
     /// <summary>A new first due day or plan start cannot be in the past (one day of slack for the time zone).</summary>
     private DateOnly Earliest => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(-1);
 
     /// <summary>
     /// New plan dates: every asset row still starts inside them (its end follows the plan's end, see FollowPlanEnd).
     /// </summary>
-    private static void CheckWindow(IEnumerable<MaintenanceWorkOrderDetail> triggers, DateOnly? start, DateOnly? end)
+    private static void CheckWindow(IEnumerable<MaintenanceWorkOrderDetail> triggers, DateOnly start, DateOnly? end)
     {
         if (triggers.SelectMany(t => t.Assets).Any(a => !Inside(a.StartTime, start, end)))
         {
@@ -357,16 +348,15 @@ internal sealed class MaintenancePlanService(
         }
     }
 
-    private static bool Inside(DateOnly day, DateOnly? start, DateOnly? end) =>
-        (start is null || day >= start) && (end is null || day <= end);
+    private static bool Inside(DateOnly day, DateOnly start, DateOnly? end) => day >= start && (end is null || day <= end);
 
     /// <summary>
-    /// Checks one trigger and returns the plan's building: its checklist exists, its assets are in service, in one building
-    /// the caller looks after and the same as the plan's other triggers, none of them in another trigger of the plan; its
-    /// technicians are active; each asset row's start and end lie inside the plan's dates, and a row's start that is new or
-    /// moved is not in the past.
+    /// Checks one trigger and returns the plan's building and the trigger's asset type: its checklist exists, its assets are
+    /// in service, of that type, in one building the caller looks after and the same as the plan's other triggers, none of
+    /// them in another trigger of the plan; its technicians are active; each asset row's start and end lie inside the plan's
+    /// dates, and a row's start that is new or moved is not in the past.
     /// </summary>
-    private async Task<long> CheckTriggerAsync(
+    private async Task<(long BuildingId, long AssetTypeId)> CheckTriggerAsync(
         MaintenanceTrigger plan, MaintenanceWorkOrderDetail? existing, TriggerRequest request, CancellationToken cancellationToken)
     {
         if (!await db.CaseChecklists.AnyAsync(c => c.Id == request.ChecklistId, cancellationToken))
@@ -391,11 +381,17 @@ internal sealed class MaintenancePlanService(
         var assetIds = request.Assets.Select(a => a.AssetId).Distinct().ToList();
         var assets = await db.Assets.AsNoTracking()
             .Where(a => assetIds.Contains(a.Id) && a.RetiredAt == null)
-            .Select(a => new { a.Id, a.Room.Floor.BuildingId })
+            .Select(a => new { a.Id, a.TypeId, a.Room.Floor.BuildingId })
             .ToListAsync(cancellationToken);
         if (assets.Count != assetIds.Count)
         {
             throw MaintenanceErrors.UnknownAsset();
+        }
+
+        var typeId = request.AssetTypeId ?? assets[0].TypeId;
+        if (assets.Any(a => a.TypeId != typeId))
+        {
+            throw MaintenanceErrors.AssetsOfAnotherType();
         }
 
         var buildingIds = await scope.GetBuildingIdsAsync(cancellationToken) ?? [];
@@ -420,11 +416,12 @@ internal sealed class MaintenancePlanService(
             throw MaintenanceErrors.UnknownTechnician();
         }
 
-        return building[0];
+        return (building[0], typeId);
     }
 
     private static bool Same(MaintenanceWorkOrderDetail t, TriggerRequest r) =>
-        t.ChecklistId == r.ChecklistId && t.PriorityLevel.Code == r.Priority && t.EstimatedHours == r.EstimatedHours
+        (r.AssetTypeId ?? t.AssetTypeId) == t.AssetTypeId
+        && t.ChecklistId == r.ChecklistId && t.PriorityLevel.Code == r.Priority && t.EstimatedHours == r.EstimatedHours
         && t.Frequency == r.Frequency && t.FrequencyType == r.FrequencyType && t.LeadDays == r.LeadDays
         && t.Assets.OrderBy(a => a.AssetId).Select(a => (a.AssetId, a.TechnicianId, a.StartTime, a.EndTime))
             .SequenceEqual(r.Assets.OrderBy(a => a.AssetId).Select(a => (a.AssetId, a.TechnicianId, a.StartDate, (DateOnly?)a.EndDate)));
@@ -440,16 +437,15 @@ internal sealed class MaintenancePlanService(
     }
 
     private async Task ApplyTriggerAsync(
-        MaintenanceTrigger plan, MaintenanceWorkOrderDetail trigger, TriggerRequest r, CancellationToken cancellationToken)
+        MaintenanceWorkOrderDetail trigger, TriggerRequest r, long typeId, CancellationToken cancellationToken)
     {
+        trigger.AssetTypeId = typeId;
         trigger.ChecklistId = r.ChecklistId;
         trigger.EstimatedHours = r.EstimatedHours;
         trigger.PriorityLevelId = (await db.PriorityLevels.SingleAsync(p => p.Code == r.Priority, cancellationToken)).Id;
         trigger.Frequency = r.Frequency;
         trigger.FrequencyType = r.FrequencyType;
         trigger.LeadDays = r.LeadDays;
-        // The ERD column keeps the trigger's first due day: the earliest start of its asset rows.
-        trigger.StartDate = r.Assets.Min(a => a.StartDate);
 
         // Changes only what differs: an asset that stays keeps its schedule position (LastDueDate) unless its own start
         // moved, so an edit never makes a work order twice; removing and re-adding the same (trigger, asset) key in one save
@@ -494,27 +490,6 @@ internal sealed class MaintenancePlanService(
         }
     }
 
-    /// <summary>
-    /// The plan's end date stays the triggers' end (ERD column; old asset rows without an end follow it); each asset row
-    /// keeps its own end since 01/12. The plan's own schedule columns (ERD) keep the first trigger's values for the code
-    /// deployed before 19/11.
-    /// </summary>
-    private static void Sync(MaintenanceTrigger plan)
-    {
-        foreach (var trigger in plan.Details)
-        {
-            trigger.EndDate = plan.EndDate;
-        }
-
-        var first = plan.Details.OrderBy(d => d.Id == 0 ? long.MaxValue : d.Id).FirstOrDefault();
-        if (first is not null)
-        {
-            plan.Frequency = first.Frequency;
-            plan.FrequencyType = first.FrequencyType;
-            plan.LeadDays = first.LeadDays;
-        }
-    }
-
     /// <summary>A change to a running, paused or rejected plan sends it back to the building manager (E10).</summary>
     private async Task BackToApprovalAsync(MaintenanceTrigger plan, CancellationToken cancellationToken, long? buildingId = null)
     {
@@ -523,8 +498,8 @@ internal sealed class MaintenancePlanService(
         plan.ApprovingManagerId = null;
         plan.RejectReason = null;
         await NotifyManagersAsync(buildingId ?? BuildingIdOf(plan), wasPending
-            ? $"Maintenance plan \"{NameOf(plan)}\" was changed while waiting for your approval."
-            : $"Maintenance plan \"{NameOf(plan)}\" was changed and waits for your approval again.", cancellationToken);
+            ? $"Maintenance plan \"{plan.Name}\" was changed while waiting for your approval."
+            : $"Maintenance plan \"{plan.Name}\" was changed and waits for your approval again.", cancellationToken);
     }
 
     private void SkipPastDueDays(MaintenanceTrigger plan)
@@ -553,8 +528,8 @@ internal sealed class MaintenancePlanService(
 
     /// <summary>01/12 (decision 20): every role's actions are audited.</summary>
     private void Audit(MaintenanceTrigger plan, AuditOperation operation, string action) =>
-        audit.Record(AuditTarget.MaintenancePlan, operation, null,
-            new { plan.Id, Name = NameOf(plan), Action = action, Status = plan.Status.ToString() });
+        audit.Record(AuditTarget.MaintenancePlan, plan.Id, operation, null,
+            new { plan.Id, Name = plan.Name, Action = action, Status = plan.Status.ToString() });
 
     // ----- mapping ----------------------------------------------------------------------------------------------
 
@@ -580,11 +555,11 @@ internal sealed class MaintenancePlanService(
                     .Select(a => new PlanAssetResponse(
                         a.AssetId, a.Asset.Name, a.Asset.Room.RoomNumber,
                         a.Technician is null ? null : new PersonRef(a.Technician.Id, a.Technician.FullName),
-                        a.StartTime, MaintenanceSchedule.EndOf(a, d), a.LastDueDate, MaintenanceSchedule.NextDue(a, d), a.Asset.IsRetired))
+                        a.StartTime, a.EndTime, a.LastDueDate, MaintenanceSchedule.NextDue(a, d), a.Asset.IsRetired))
                     .ToList();
                 return new PlanTriggerResponse(
-                    d.Id, d.ChecklistId, d.Checklist.Name, d.Checklist.Tasks.Count, d.EstimatedHours, d.PriorityLevel.Code,
-                    d.Frequency, d.FrequencyType, d.LeadDays, d.StartDate,
+                    d.Id, d.AssetTypeId, d.AssetType.Name, d.ChecklistId, d.Checklist.Name, d.Checklist.Tasks.Count, d.EstimatedHours, d.PriorityLevel.Code,
+                    d.Frequency, d.FrequencyType, d.LeadDays, d.Assets.Min(a => a.StartTime),
                     assets.Where(a => !a.IsRetired).Min(a => a.NextDueDate), MaintenanceSchedule.Expired(d),
                     workOrders.GetValueOrDefault(d.Id), assets);
             })
@@ -593,13 +568,13 @@ internal sealed class MaintenancePlanService(
         var expired = p.Status is TriggerStatus.Active or TriggerStatus.Paused && triggers.All(t => t.Expired);
 
         return new PlanDetailResponse(
-            p.Id, NameOf(p), p.Status, expired,
+            p.Id, p.Name, p.Status, expired,
             triggers.Select(t => new PlanEvery(t.Frequency, t.FrequencyType)).Distinct().ToList(),
             building.Id, building.Name, triggers.Sum(t => t.Assets.Count),
             stopped ? null : triggers.Min(t => t.NextDueDate),
             new PersonRef(p.Staff.Id, p.Staff.FullName),
             p.ApprovingManager is null ? null : new PersonRef(p.ApprovingManager.Id, p.ApprovingManager.FullName),
-            p.StartDate ?? p.Details.Min(d => d.StartDate), p.EndDate,
+            p.StartDate, p.EndDate,
             p.Description, p.RejectReason, p.CreatedAt, p.LastPaused, p.LastTriggered, p.ArchivedAt,
             triggers, workOrders.Values.Sum(), AllowedActions(p));
     }

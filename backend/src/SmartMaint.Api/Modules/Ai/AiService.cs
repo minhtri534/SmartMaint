@@ -22,7 +22,7 @@ internal sealed partial class AiService(
 
     private const string RequestSystemPrompt =
         """
-        You help tenants of an office or apartment building report a maintenance problem.
+        You help tenants of a leased office building report a maintenance problem.
         Read the tenant's description and pick the best matching service type from the catalogue (use its id only),
         or null when none fits. Suggest an urgency: emergency only for danger to people or property right now
         (flooding, fire, someone trapped), high when work is blocked, normal for most problems, low for cosmetic ones.

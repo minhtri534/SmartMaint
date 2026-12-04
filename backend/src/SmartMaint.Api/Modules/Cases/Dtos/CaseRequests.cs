@@ -97,7 +97,7 @@ public sealed record ReasonRequest(string Reason);
 
 /// <summary>
 /// The technician sets the status to Completed (meeting 07/11): nothing else to fill in — the tasks, the hours and the
-/// costs were recorded on the way. Only an asset replaced by an outside party (old F5 flow) needs the new model.
+/// costs were recorded on the way.
 /// </summary>
 public sealed record CompleteWorkRequest;
 
@@ -189,6 +189,3 @@ public sealed record IncidentReportRequest(string Damage, string Lessons, Incide
 /// party — what is wrong (description), why they cannot do it (reason), and at least one photo. The case waits On Hold.
 /// </summary>
 public sealed record RequestDecisionRequest(string Description, string Reason, IReadOnlyList<string> Photos);
-
-/// <summary>F5 way 2: a survey of an asset that fails often, assigned like any case.</summary>
-public sealed record OpenSurveyRequest(long AssetId, long ServiceTypeId, string? Note);

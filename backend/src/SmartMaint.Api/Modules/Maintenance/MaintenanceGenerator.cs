@@ -29,6 +29,9 @@ internal sealed class MaintenanceGenerator(AppDbContext db, INotificationService
     /// <summary>Due days are in Vietnam time: a work order is due at the end of its day (23:59 UTC+7).</summary>
     private static readonly TimeSpan Vietnam = TimeSpan.FromHours(7);
 
+    private const string PreventiveGroup = "General";
+    private const string PreventiveName = "Preventive maintenance";
+
     public async Task<int> RunOnceAsync(CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
@@ -43,6 +46,7 @@ internal sealed class MaintenanceGenerator(AppDbContext db, INotificationService
             .ToListAsync(cancellationToken);
 
         var made = 0;
+        long? categoryId = null;
         foreach (var plan in plans)
         {
             foreach (var detail in plan.Details)
@@ -60,7 +64,8 @@ internal sealed class MaintenanceGenerator(AppDbContext db, INotificationService
                         continue;
                     }
 
-                    var workOrder = NewWorkOrder(plan, detail, entry, due, now);
+                    categoryId ??= await PreventiveCategoryIdAsync(now, cancellationToken);
+                    var workOrder = NewWorkOrder(plan, detail, entry, categoryId.Value, due, now);
                     db.Cases.Add(workOrder);
                     await db.SaveChangesAsync(cancellationToken);
                     made++;
@@ -68,14 +73,15 @@ internal sealed class MaintenanceGenerator(AppDbContext db, INotificationService
                     var code = Case.CodeOf(workOrder.Id);
                     if (workOrder.AssignedTechnicianId is { } technicianId)
                     {
-                        notifications.Send([technicianId], $"{code} preventive maintenance of {entry.Asset.Name} is due {due:yyyy-MM-dd}.");
+                        notifications.Send([technicianId], $"{code} preventive maintenance of {entry.Asset.Name} is due {due:yyyy-MM-dd}.", workOrder.Id);
                     }
 
                     var staff = await StaffOfBuildingAsync(entry.Asset.Room.Floor.BuildingId, cancellationToken);
                     var warning = await RecentRepairAsync(entry.Asset.Id, detail, now, cancellationToken);
                     notifications.Send(staff, warning is null
                         ? $"{code} preventive maintenance of {entry.Asset.Name} was made (due {due:yyyy-MM-dd})."
-                        : $"{code} preventive maintenance of {entry.Asset.Name} is due {due:yyyy-MM-dd}, but {warning}. Keep it, move the deadline or cancel it.");
+                        : $"{code} preventive maintenance of {entry.Asset.Name} is due {due:yyyy-MM-dd}, but {warning}. Keep it, move the deadline or cancel it.",
+                        workOrder.Id);
                 }
             }
 
@@ -87,7 +93,7 @@ internal sealed class MaintenanceGenerator(AppDbContext db, INotificationService
     }
 
     private static Case NewWorkOrder(
-        MaintenanceTrigger plan, MaintenanceWorkOrderDetail detail, MaintenanceWorkOrderAsset entry, DateOnly due, DateTimeOffset now)
+        MaintenanceTrigger plan, MaintenanceWorkOrderDetail detail, MaintenanceWorkOrderAsset entry, long categoryId, DateOnly due, DateTimeOffset now)
     {
         var dueAt = new DateTimeOffset(due.ToDateTime(new TimeOnly(23, 59)), Vietnam).ToUniversalTime();
         var c = new Case
@@ -95,9 +101,8 @@ internal sealed class MaintenanceGenerator(AppDbContext db, INotificationService
             TriggerWorkOrderId = detail.Id,
             RoomId = entry.Asset.RoomId,
             AssetId = entry.AssetId,
-            CategoryId = detail.Checklist.CategoryId,
-            // Plans made before 19/11 have no name: the checklist names the work as before.
-            Title = $"Preventive: {plan.Name ?? detail.Checklist.Name}",
+            CategoryId = categoryId,
+            Title = $"Preventive: {plan.Name}",
             Description = $"Scheduled maintenance of {entry.Asset.Name}, due {due:yyyy-MM-dd} (plan #{plan.Id}). " +
                           (plan.Description is { } note ? $"{note} " : string.Empty) + "Go through every checklist item.",
             Status = CaseStatus.Approved,
@@ -106,10 +111,9 @@ internal sealed class MaintenanceGenerator(AppDbContext db, INotificationService
             AssignedTechnicianId = entry.TechnicianId,
             SubmittedAt = now,
             DueAt = dueAt,
-            EstimatedCompletionHours = detail.EstimatedHours,
             Tasks = detail.Checklist.Tasks
                 .OrderBy(t => t.Id)
-                .Select(t => new CaseTask { Name = t.Name, Description = t.Description, Status = CaseTaskStatus.Pending })
+                .Select(t => new CaseTask { Name = t.Name, Status = CaseTaskStatus.Pending })
                 .ToList(),
         };
 
@@ -125,6 +129,24 @@ internal sealed class MaintenanceGenerator(AppDbContext db, INotificationService
         });
 
         return c;
+    }
+
+    /// <summary>
+    /// Meeting note 18/11: a checklist has no service type, but every case needs a category. All work orders share this
+    /// one; it is archived so nobody can pick it when reporting a problem.
+    /// </summary>
+    private async Task<long> PreventiveCategoryIdAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var category = await db.CaseCategories
+            .SingleOrDefaultAsync(c => c.GroupName == PreventiveGroup && c.Name == PreventiveName, cancellationToken);
+        if (category is null)
+        {
+            category = new CaseCategory { GroupName = PreventiveGroup, Name = PreventiveName, ArchivedAt = now };
+            db.CaseCategories.Add(category);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return category.Id;
     }
 
     /// <summary>G3: an open case on the asset, or one closed within 10% of the period (P04). Null when none.</summary>

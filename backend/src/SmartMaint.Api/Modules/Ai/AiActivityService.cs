@@ -49,7 +49,7 @@ internal sealed class AiActivityService(AppDbContext db) : IAiActivityService
     public async Task<AiActivitySummaryResponse> SummaryAsync(AiActivityQuery query, CancellationToken cancellationToken)
     {
         var rows = await Filter(query)
-            .Select(m => new { m.Conversation.UserId, m.Conversation.User.Role, m.Conversation.ContextType, Answered = m.Reply != null })
+            .Select(m => new { m.Conversation.UserId, m.Conversation.ContextType, Answered = m.Reply != null })
             .ToListAsync(cancellationToken);
 
         var answered = rows.Count(r => r.Answered);
@@ -58,7 +58,6 @@ internal sealed class AiActivityService(AppDbContext db) : IAiActivityService
             answered,
             rows.Count - answered,
             rows.Select(r => r.UserId).Distinct().Count(),
-            rows.GroupBy(r => r.Role).ToDictionary(g => g.Key, g => g.Count()),
             rows.GroupBy(r => FeatureOf(r.ContextType)).ToDictionary(g => g.Key, g => g.Count()));
     }
 

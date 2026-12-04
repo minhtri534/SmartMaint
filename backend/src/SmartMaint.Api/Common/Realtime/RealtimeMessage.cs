@@ -16,7 +16,7 @@ public static class RealtimeTypes
     /// <summary>Answer to the client's "ping" text (keeps proxies from closing an idle socket).</summary>
     public const string Pong = "pong";
 
-    /// <summary>A new in-app notification for this user: <c>{id, details, sentAt}</c>.</summary>
+    /// <summary>A new in-app notification for this user: <c>{id, details, sentAt, caseId}</c>.</summary>
     public const string Notification = "notification";
 
     /// <summary>A case this user can see changed (status, tasks, costs, photos, people...): <c>{id, code, status}</c>.</summary>

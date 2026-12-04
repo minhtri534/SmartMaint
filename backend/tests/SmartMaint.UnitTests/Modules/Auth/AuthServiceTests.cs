@@ -145,23 +145,22 @@ public sealed class AuthServiceTests : IDisposable
         await _sut.LoginAsync(new LoginRequest("root@test.local", Password), default);
 
         var row = Assert.Single(_db.AuditLogs);
-        Assert.Equal(admin.Id, row.AdminId);
+        Assert.Equal(admin.Id, row.AccountId);
         Assert.Equal(AuditOperation.SignIn, row.Operation);
         Assert.Equal(_clock.Now, row.OccurredAt);
     }
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public async Task Login_NonAdministrator_IsAuditedWithoutTheAdminColumn()
+    public async Task Login_NonAdministrator_IsAuditedToo()
     {
         var user = await SeedUserAsync();
 
         await _sut.LoginAsync(new LoginRequest("user.one@test.local", Password), default);
 
-        // 01/12: every role's sign-in is recorded; the ERD's admin column stays empty for a staff member.
+        // 01/12: every role's sign-in is recorded.
         var row = Assert.Single(_db.AuditLogs);
         Assert.Equal(user.Id, row.AccountId);
-        Assert.Null(row.AdminId);
         Assert.Equal(AuditOperation.SignIn, row.Operation);
     }
 

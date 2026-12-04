@@ -22,12 +22,11 @@ public sealed record AssetCategoryResponse(long Id, string Code, string Category
 
 public sealed record AssetCategoryRequest(string Code, string CategoryName, string? Description);
 
-/// <summary>ERD: AssetType(CategoryID, Code, Name, Description). UsedBy = its assets + the faults linked to it.</summary>
+/// <summary>ERD: AssetType(CategoryID, Code, Name, Description). UsedBy = its assets, faults, triggers and change-list lines.</summary>
 public sealed record AssetTypeResponse(
-    long Id, long CategoryId, string CategoryName, string Code, string Name, string? Description, int? ExpectedLifeYears, int UsedBy, int AssetCount);
+    long Id, long CategoryId, string CategoryName, string Code, string Name, string? Description, int UsedBy, int AssetCount);
 
-/// <summary>ExpectedLifeYears: NOT IN ERD v5 (F5 R03), optional.</summary>
-public sealed record AssetTypeRequest(long CategoryId, string Code, string Name, string? Description, int? ExpectedLifeYears = null);
+public sealed record AssetTypeRequest(long CategoryId, string Code, string Name, string? Description);
 
 /// <summary>ERD: Manufacturers(Name, PhoneNumber, Email).</summary>
 public sealed record ManufacturerResponse(long Id, string Name, string? PhoneNumber, string? Email, int UsedBy);

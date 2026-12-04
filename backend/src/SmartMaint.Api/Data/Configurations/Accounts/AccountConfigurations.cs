@@ -39,11 +39,7 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
 
 internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
 {
-    public void Configure(EntityTypeBuilder<Customer> builder)
-    {
-        builder.ToTable("customers");
-        builder.HasOne(x => x.Room).WithMany().HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Restrict);
-    }
+    public void Configure(EntityTypeBuilder<Customer> builder) => builder.ToTable("customers");
 }
 
 internal sealed class StaffConfiguration : IEntityTypeConfiguration<Staff>

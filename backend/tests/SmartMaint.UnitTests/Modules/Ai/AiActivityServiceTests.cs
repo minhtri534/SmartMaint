@@ -114,7 +114,7 @@ public sealed class AiActivityServiceTests : CaseTestBase
 
     [Fact]
     [Trait(TestType.Key, TestType.Normal)]
-    public async Task Summary_CountsByRoleAndFeature()
+    public async Task Summary_CountsPeopleAnswersAndFeatures()
     {
         Asked(Customer, AiService.ChatContext, Day(10));
         Asked(Customer, AiService.RequestContext, Day(10), answered: false);
@@ -124,7 +124,6 @@ public sealed class AiActivityServiceTests : CaseTestBase
         var s = await _sut.SummaryAsync(new AiActivityQuery(), default);
 
         Assert.Equal((4, 3, 1, 3), (s.Total, s.Answered, s.Unanswered, s.People));
-        Assert.Equal(2, s.ByRole[UserRole.Customer]);
         Assert.Equal(2, s.ByFeature[AiFeature.Chat]);
         Assert.Equal(1, s.ByFeature[AiFeature.TechnicianSuggestion]);
     }
@@ -136,7 +135,7 @@ public sealed class AiActivityServiceTests : CaseTestBase
         var s = await _sut.SummaryAsync(new AiActivityQuery(), default);
 
         Assert.Equal((0, 0, 0, 0), (s.Total, s.Answered, s.Unanswered, s.People));
-        Assert.Empty(s.ByRole);
+        Assert.Empty(s.ByFeature);
     }
 
     // ----- Validator ------------------------------------------------------------------------------------------------

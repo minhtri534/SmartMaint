@@ -130,6 +130,23 @@ public sealed class CaseWorkflowTests : CaseTestBase
         Assert.Equal(Technician.Id, Assert.Single(result.Rejections).Technician.Id);
         Assert.Equal(Technician2.Id, result.Technician?.Id);
     }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Decline_OfAReopenedCase_IsNotShownToTheCustomer()
+    {
+        var id = await CaseAtAsync(CaseStatus.Closed);
+        await Sut.ReopenAsync(id, new ReasonRequest("The customer says it is not fixed"), default);
+        As(Technician);
+        await Sut.DeclineAsync(id, new ReasonRequest("Fully booked with another job"), default);
+        As(Customer);
+
+        var result = await Sut.GetAsync(id, default);
+
+        Assert.Empty(result.Rejections); // 03/12: the declines are for the building's people only
+        Assert.DoesNotContain(result.History, h => h.Reason == "Fully booked with another job");
+        Assert.Equal(CaseStatus.Approved, result.History[^1].To); // the step itself stays
+    }
     // ----- Start: the SLA clock -----
 
     [Fact]
@@ -267,7 +284,6 @@ public sealed class CaseWorkflowTests : CaseTestBase
 
         Assert.Equal(CaseStatus.Completed, result.Status); // reported done is not closed (BR-13)
         Assert.Equal(3m, result.WorkedHours);
-        Assert.Null(result.RepairReport); // no repair record any more
         Assert.Equal(Clock.Now, result.CompletedAt);
     }
 
@@ -375,6 +391,38 @@ public sealed class CaseWorkflowTests : CaseTestBase
         Assert.Null(task.DoneBy);
         Assert.Equal("Before cleaning", Assert.Single(task.Photos).Caption);
         Assert.Single(task.Notes);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task UpdateTask_RepairCaseFromAnIncidentTask_IsRefused()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        As(Technician);
+        var taskId = (await Sut.GetAsync(id, default)).Tasks.Single().Id;
+
+        var code = await ErrorCodeAsync(() => Sut.UpdateTaskAsync(id, taskId, new UpdateTaskRequest(
+            SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.Fail, "Compressor burnt out",
+            [new TaskPhotoRequest(Photo[0], null)], FailAction.CreateCase, false), default));
+
+        Assert.Equal("case.repair_case_preventive_only", code);
+        Assert.Equal(1, Db.Cases.Count()); // no repair case
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task UpdateTask_FailedIncidentTaskWithoutRepairCase_IsSaved()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        As(Technician);
+        var taskId = (await Sut.GetAsync(id, default)).Tasks.Single().Id;
+
+        var result = await Sut.UpdateTaskAsync(id, taskId, new UpdateTaskRequest(
+            SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.Fail, "Compressor burnt out",
+            [new TaskPhotoRequest(Photo[0], null)], null, false), default);
+
+        Assert.Equal(SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.Fail, Assert.Single(result.Tasks).Status);
+        Assert.Equal(1, Db.Cases.Count());
     }
 
     // ----- Close and reopen: from the staff's Edit (meeting 07/11) -----
@@ -513,6 +561,7 @@ public sealed class CaseWorkflowTests : CaseTestBase
         var completed = await CaseAtAsync(CaseStatus.Completed);
         As(Customer);
         await Sut.RateAsync(closed, new RateCaseRequest(5, null), default);
+        Assert.Equal(5, Assert.Single(Db.CaseRatings.ToList()).Stars);
 
         Assert.Equal("case.invalid_transition", await ErrorCodeAsync(() => Sut.RateAsync(closed, new RateCaseRequest(1, null), default)));
         Assert.Equal("case.invalid_transition", await ErrorCodeAsync(() => Sut.RateAsync(completed, new RateCaseRequest(5, null), default)));

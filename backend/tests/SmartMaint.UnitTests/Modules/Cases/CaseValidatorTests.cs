@@ -158,4 +158,12 @@ public sealed class CaseValidatorTests
     [InlineData(6, false)]
     public void Rate_Stars_OneToFive(int stars, bool valid) =>
         Assert.Equal(valid, new RateCaseRequestValidator().Validate(new RateCaseRequest(stars, null)).IsValid);
+
+    [Theory]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    [InlineData(SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.Moved, false)] // only a reassign sets it
+    [InlineData(SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.Pass, true)]
+    [InlineData(SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.NotApplicable, true)]
+    public void UpdateTask_Moved_IsInvalid(SmartMaint.Api.Entities.Maintenance.CaseTaskStatus status, bool valid) =>
+        Assert.Equal(valid, new UpdateTaskRequestValidator().Validate(new UpdateTaskRequest(status, null, null, null, false)).IsValid);
 }

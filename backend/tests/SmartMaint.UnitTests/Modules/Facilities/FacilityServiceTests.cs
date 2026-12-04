@@ -49,20 +49,6 @@ public sealed class FacilityServiceTests : F1TestBase
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public async Task DeleteRoom_AnOlderCustomerStillPointsAtIt_ClearsTheLink()
-    {
-        var room = await Sut.CreateRoomAsync(new RoomRequest(Floor5.Id, "599"), default);
-        var customer = new SmartMaint.Api.Entities.Accounts.Customer("old.tenant", "Old Tenant", "hash", false, room.Id);
-        Db.Customers.Add(customer);
-        await Db.SaveChangesAsync();
-
-        await Sut.DeleteRoomAsync(room.Id, default);
-
-        Assert.Null(Db.Customers.Single(c => c.Id == customer.Id).RoomId);
-    }
-
-    [Fact]
-    [Trait(TestType.Key, TestType.Boundary)]
     public async Task DeleteFloor_WhenItsLastRoomIsGone_Succeeds()
     {
         var floor = await Sut.CreateFloorAsync(new FloorRequest(OfficeB.Id, "4"), default);
@@ -95,4 +81,21 @@ public sealed class FacilityServiceTests : F1TestBase
     public async Task CreateBuilding_NameAlreadyUsed_Throws() =>
         Assert.Equal("facility.building_name_taken",
             await ErrorCodeAsync(() => Sut.CreateBuildingAsync(new BuildingRequest("TOWER A", null), default)));
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task DeletedBuildingFloorAndRoom_TheirNamesCanBeUsedAgain()
+    {
+        var floor = await Sut.CreateFloorAsync(new FloorRequest(OfficeB.Id, "4"), default);
+        var room = await Sut.CreateRoomAsync(new RoomRequest(floor.Id, "401"), default);
+        var building = await Sut.CreateBuildingAsync(new BuildingRequest("Tower C", null), default);
+        await Sut.DeleteRoomAsync(room.Id, default);
+
+        Assert.NotEqual(room.Id, (await Sut.CreateRoomAsync(new RoomRequest(floor.Id, "401"), default)).Id);
+        await Sut.DeleteRoomAsync(Db.Rooms.Single(r => r.RoomNumber == "401" && r.DeletedAt == null).Id, default);
+        await Sut.DeleteFloorAsync(floor.Id, default);
+        Assert.NotEqual(floor.Id, (await Sut.CreateFloorAsync(new FloorRequest(OfficeB.Id, "4"), default)).Id);
+        await Sut.DeleteBuildingAsync(building.Id, default);
+        Assert.NotEqual(building.Id, (await Sut.CreateBuildingAsync(new BuildingRequest("Tower C", null), default)).Id);
+    }
 }

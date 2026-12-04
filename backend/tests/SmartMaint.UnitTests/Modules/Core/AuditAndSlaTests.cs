@@ -1,3 +1,7 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using SmartMaint.Api.Common.Errors;
 using SmartMaint.Api.Data;
 using SmartMaint.Api.Entities.Accounts;
@@ -62,8 +66,8 @@ public sealed class AuditAndSlaTests : IDisposable
     [Trait(TestType.Key, TestType.Normal)]
     public async Task ListAudit_FilteredByOperation_ReturnsOnlyThoseRows()
     {
-        _audit.Record(AuditTarget.Account, AuditOperation.Create, null, new { Id = 1 });
-        _audit.Record(AuditTarget.Account, AuditOperation.Deactivate, null, new { Id = 1 });
+        _audit.Record(AuditTarget.Account, 1, AuditOperation.Create, null, new { Id = 1 });
+        _audit.Record(AuditTarget.Account, 1, AuditOperation.Deactivate, null, new { Id = 1 });
         await _db.SaveChangesAsync();
 
         var page = await _audit.ListAsync(new AuditLogQuery { Operation = AuditOperation.Deactivate }, default);
@@ -80,8 +84,8 @@ public sealed class AuditAndSlaTests : IDisposable
         var tech = new Technician("tech", "Tech One", "hash", false);
         _db.Add(tech);
         await _db.SaveChangesAsync();
-        _audit.Record(AuditTarget.Account, AuditOperation.Create, null, new { Id = 1 });
-        _audit.Record(tech.Id, UserRole.Technician, AuditTarget.Case, AuditOperation.Action, null, new { Action = "Accept" });
+        _audit.Record(AuditTarget.Account, 1, AuditOperation.Create, null, new { Id = 1 });
+        _audit.Record(tech.Id, AuditTarget.Case, 1, AuditOperation.Action, null, new { Action = "Accept" });
         await _db.SaveChangesAsync();
 
         var page = await _audit.ListAsync(new AuditLogQuery { Role = UserRole.Technician }, default);
@@ -91,29 +95,17 @@ public sealed class AuditAndSlaTests : IDisposable
         Assert.Equal("Tech One", row.ActorName);
         Assert.Equal(UserRole.Technician, row.ActorRole);
         Assert.Equal(AuditTarget.Case, row.TargetType);
-        Assert.Null(_db.AuditLogs.Single(a => a.AccountId == tech.Id).AdminId);
     }
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public async Task ListAudit_RowWithOnlyTheAdminColumn_IsShownAsThatAdministrator()
+    public async Task ListAudit_FilteredByARoleWithoutActions_IsEmpty()
     {
-        // A row written by the code deployed before 01/12 after the migration ran: no AccountId.
-        _db.AuditLogs.Add(new AuditLog
-        {
-            AdminId = _me.Id,
-            TargetType = AuditTarget.Account,
-            Operation = AuditOperation.SignIn,
-            OccurredAt = _clock.GetUtcNow(),
-        });
+        _audit.Record(AuditTarget.Account, 1, AuditOperation.Create, null, new { Id = 1 });
         await _db.SaveChangesAsync();
 
-        var page = await _audit.ListAsync(new AuditLogQuery { Role = UserRole.Admin }, default);
-
-        var row = Assert.Single(page.Items);
-        Assert.Equal(_me.Id, row.ActorId);
-        Assert.Equal("Root Admin", row.ActorName);
-        Assert.Equal(UserRole.Admin, row.ActorRole);
+        Assert.Empty((await _audit.ListAsync(new AuditLogQuery { Role = UserRole.Customer }, default)).Items);
+        Assert.Equal(_me.Id, Assert.Single((await _audit.ListAsync(new AuditLogQuery { Role = UserRole.Admin }, default)).Items).ActorId);
     }
 
     [Fact]
@@ -123,7 +115,7 @@ public sealed class AuditAndSlaTests : IDisposable
         // Background jobs (SLA reminders, work order generation) have no user.
         _me.IsAuthenticated = false;
 
-        _audit.Record(AuditTarget.Case, AuditOperation.Action, null, new { Action = "Remind" });
+        _audit.Record(AuditTarget.Case, 1, AuditOperation.Action, null, new { Action = "Remind" });
         await _db.SaveChangesAsync();
 
         Assert.Empty(_db.AuditLogs);
@@ -133,10 +125,10 @@ public sealed class AuditAndSlaTests : IDisposable
     [Trait(TestType.Key, TestType.Normal)]
     public async Task ListAudit_OldestFirst_ReversesTheOrder()
     {
-        _audit.Record(AuditTarget.Account, AuditOperation.Create, null, null);
+        _audit.Record(AuditTarget.Account, 1, AuditOperation.Create, null, null);
         await _db.SaveChangesAsync();
         _clock.Now = _clock.Now.AddMinutes(5);
-        _audit.Record(AuditTarget.Account, AuditOperation.Deactivate, null, null);
+        _audit.Record(AuditTarget.Account, 1, AuditOperation.Deactivate, null, null);
         await _db.SaveChangesAsync();
 
         var page = await _audit.ListAsync(new AuditLogQuery { OldestFirst = true }, default);
@@ -149,7 +141,7 @@ public sealed class AuditAndSlaTests : IDisposable
     public async Task ListAudit_ToDate_IncludesTheWholeLastDay()
     {
         _clock.Now = new DateTimeOffset(2026, 11, 2, 23, 59, 59, TimeSpan.Zero);
-        _audit.Record(AuditTarget.Account, AuditOperation.Update, null, null);
+        _audit.Record(AuditTarget.Account, 1, AuditOperation.Update, null, null);
         await _db.SaveChangesAsync();
 
         var sameDay = await _audit.ListAsync(new AuditLogQuery { To = new DateOnly(2026, 11, 2) }, default);
@@ -157,5 +149,33 @@ public sealed class AuditAndSlaTests : IDisposable
 
         Assert.Equal(1, sameDay.TotalCount);
         Assert.Equal(0, dayBefore.TotalCount);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task UpdateSla_AuditRow_NamesTheLevel()
+    {
+        var level = _db.PriorityLevels.First();
+
+        await _levels.UpdateSlaAsync(level.Id, new UpdateSlaRequest(12), default);
+
+        var row = Assert.Single((await _audit.ListAsync(new AuditLogQuery { TargetType = AuditTarget.PriorityLevel }, default)).Items);
+        Assert.Equal(level.Id, row.TargetId);
+    }
+
+    // ----- two saves at the same moment -----
+
+    [Theory]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    [InlineData(PostgresErrorCodes.UniqueViolation, 409)]
+    [InlineData(PostgresErrorCodes.NotNullViolation, 500)]
+    public async Task ExceptionHandler_UniqueIndexHit_Answers409_OtherDatabaseErrorsStay500(string sqlState, int status)
+    {
+        var context = new DefaultHttpContext { Response = { Body = new MemoryStream() } };
+        var error = new DbUpdateException("save failed", new PostgresException("refused", "ERROR", "ERROR", sqlState));
+
+        await new GlobalExceptionHandler(NullLogger<GlobalExceptionHandler>.Instance).TryHandleAsync(context, error, default);
+
+        Assert.Equal(status, context.Response.StatusCode);
     }
 }

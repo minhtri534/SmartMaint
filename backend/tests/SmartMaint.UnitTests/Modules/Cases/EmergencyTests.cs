@@ -134,6 +134,90 @@ public sealed class EmergencyTests : CaseTestBase
 
     // ----- escalation clocks -----
 
+    // ----- a customer's Emergency request still waiting for review (03/12) -----
+
+    private async Task<long> PendingEmergencyAsync(CasePriority urgency = CasePriority.Emergency)
+    {
+        As(Customer);
+        return (await Sut.CreateAsync(NewRequest(NotCooling, RoomA) with { Urgency = urgency }, default)).Id;
+    }
+
+    private const string StillWaiting = "is still waiting for review";
+    private const string NobodyReviewed = "nobody has reviewed it";
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Watch_PendingEmergencyRequest_RemindsEveryStaffMemberAtTenMinutesOnce()
+    {
+        await PendingEmergencyAsync();
+
+        Clock.Now = Clock.Now.AddMinutes(9);
+        Assert.Equal(0, await RunWatchAsync());
+
+        Clock.Now = Clock.Now.AddMinutes(1);
+        Assert.Equal(1, await RunWatchAsync());
+        Assert.True(Told(Staff, $"{StillWaiting} after 10 min"));
+        Assert.True(Told(_backup, $"{StillWaiting} after 10 min")); // primary and backup alike
+        Assert.False(Told(Manager, NobodyReviewed));
+        Assert.Equal(0, await RunWatchAsync());
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Watch_PendingEmergencyRequest_TellsTheManagersAtThirtyMinutesOnce()
+    {
+        await PendingEmergencyAsync();
+        Clock.Now = Clock.Now.AddMinutes(29);
+        Assert.Equal(1, await RunWatchAsync()); // the staff only
+        Assert.False(Told(Manager, NobodyReviewed));
+
+        Clock.Now = Clock.Now.AddMinutes(1);
+        Assert.Equal(1, await RunWatchAsync());
+        Assert.True(Told(Manager, $"{NobodyReviewed} for 30 min"));
+        Assert.Equal(0, await RunWatchAsync());
+        Assert.Equal(1, Db.Notifications.Count(n => n.UserId == Staff.Id && n.Details.Contains(StillWaiting)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Watch_PendingEmergencyRequestForThirtyMinutes_TellsStaffAndManagersInOneRun()
+    {
+        await PendingEmergencyAsync();
+        Clock.Now = Clock.Now.AddMinutes(45);
+
+        Assert.Equal(2, await RunWatchAsync());
+        Assert.True(Told(Staff, StillWaiting));
+        Assert.True(Told(Manager, NobodyReviewed));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Watch_EmergencyRequestApprovedOrRejectedInTime_IsNotChasedAsWaiting()
+    {
+        var approved = await PendingEmergencyAsync();
+        var rejected = await PendingEmergencyAsync();
+        Clock.Now = Clock.Now.AddMinutes(5);
+        As(Staff);
+        var result = await Sut.ApproveAsync(approved, Approval(CasePriority.Emergency), default);
+        await Sut.RejectAsync(rejected, new RejectCaseRequest(RejectReason.OutOfScope, "Not part of the building services"), default);
+        Clock.Now = Clock.Now.AddMinutes(40);
+
+        await RunWatchAsync();
+
+        Assert.NotNull(result.Emergency!.AcknowledgedAt); // approval keeps today's rule: clock started, acknowledged
+        Assert.DoesNotContain(Db.Notifications, n => n.Details.Contains(StillWaiting) || n.Details.Contains(NobodyReviewed));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Watch_PendingRequestOfAnotherUrgency_ChasesNobody()
+    {
+        await PendingEmergencyAsync(CasePriority.High);
+        Clock.Now = Clock.Now.AddMinutes(45);
+
+        Assert.Equal(0, await RunWatchAsync());
+    }
+
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
     public async Task Watch_NotAcknowledged_BackupIsToldAtTenMinutesOnce()
@@ -185,6 +269,38 @@ public sealed class EmergencyTests : CaseTestBase
 
         Assert.True(Told(Technician, "still waits for you to accept it"));
         Assert.True(Told(Staff, "has not accepted EMERGENCY"));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Watch_ManagerTold_RecordsBothAlertsAndNeverRepeatsThem()
+    {
+        var id = await EmergencyAtAsync(CaseStatus.Approved);
+        Clock.Now = Clock.Now.AddMinutes(30);
+
+        Assert.Equal(2, await RunWatchAsync()); // the backup staff and the managers in one run
+        Clock.Now = Clock.Now.AddMinutes(1);
+        Assert.Equal(0, await RunWatchAsync());
+
+        Assert.Equal([CaseAlertKind.BackupAlert, CaseAlertKind.ManagerAlert],
+            Db.CaseAlerts.Where(a => a.CaseId == id).Select(a => a.Kind).ToList().Order());
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Watch_AnotherTechnicianNamed_RemindsThatOneToo()
+    {
+        var id = await EmergencyAtAsync(CaseStatus.Approved, named: true);
+        Clock.Now = Clock.Now.AddMinutes(10);
+        Assert.Equal(1, await RunWatchAsync());
+        Assert.Equal(0, await RunWatchAsync()); // once
+
+        As(Staff);
+        await Sut.ReassignAsync(id, new ReassignRequest(Technician2.Id), default);
+
+        Assert.Equal(1, await RunWatchAsync());
+        Assert.Equal(0, await RunWatchAsync());
+        Assert.True(Told(Technician2, "still waits for you to accept it"));
     }
 
     // ----- not an emergency after all: the staff lowers the urgency with Edit (meeting 07/11) -----
@@ -242,6 +358,7 @@ public sealed class EmergencyTests : CaseTestBase
         var result = await Sut.AddLogAsync(id, new EmergencyLogRequest(EmergencyLogKind.ThirdParty, "Plumbing contractor, 0901 234 567, in 30 min"), default);
 
         Assert.StartsWith("Third party called:", result.History.Last().Reason);
+        Assert.Equal(CaseEventType.LogThirdParty, Db.CaseStatusHistory.OrderBy(h => h.Id).Last().EventType);
         Assert.True(Told(Technician, "Plumbing contractor"));
     }
 
@@ -283,6 +400,41 @@ public sealed class EmergencyTests : CaseTestBase
 
         Assert.Equal(IncidentFollowUp.PreventivePlan, result.IncidentReport!.FollowUp);
         Assert.Contains(CaseAction.WriteIncidentReport, result.AllowedActions); // may be rewritten
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task IncidentReport_Customer_IsNotShown()
+    {
+        var id = await EmergencyAtAsync(CaseStatus.Closed);
+        await Sut.WriteIncidentReportAsync(id, new IncidentReportRequest(
+            "Corridor floor wet for an hour", "Old pipe joints in restrooms", IncidentFollowUp.PreventivePlan), default);
+        As(Customer);
+
+        var result = await Sut.GetAsync(id, default);
+
+        Assert.Null(result.IncidentReport); // 03/12: for the building's people only
+        As(Manager);
+        Assert.NotNull((await Sut.GetAsync(id, default)).IncidentReport);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task IncidentReport_WrittenTwice_IsOneReportWithTheLastText()
+    {
+        var id = await EmergencyAtAsync(CaseStatus.Closed);
+        await Sut.WriteIncidentReportAsync(id, new IncidentReportRequest(
+            "Corridor floor wet for an hour", "Old pipe joints in restrooms", IncidentFollowUp.PreventivePlan), default);
+        Clock.Now = Clock.Now.AddHours(2);
+        As(_backup);
+
+        var result = await Sut.WriteIncidentReportAsync(id, new IncidentReportRequest(
+            "Corridor floor and one office wet", "Old pipe joints in restrooms", IncidentFollowUp.ReplacementReview), default);
+
+        Assert.Equal(new IncidentReportResponse(
+            "Corridor floor and one office wet", "Old pipe joints in restrooms", IncidentFollowUp.ReplacementReview, Clock.Now), result.IncidentReport);
+        var report = Assert.Single(Db.IncidentReports.Where(r => r.CaseId == id).ToList());
+        Assert.Equal(_backup.Id, report.ReportedById); // who wrote it last
     }
 
     [Fact]

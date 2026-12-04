@@ -1,3 +1,4 @@
 namespace SmartMaint.Api.Modules.Notifications.Dtos;
 
-public sealed record NotificationResponse(long Id, string Details, DateTimeOffset SentAt);
+/// <summary>CaseId = the case it is about; empty for other messages and on old ones (their text may carry the code).</summary>
+public sealed record NotificationResponse(long Id, string Details, DateTimeOffset SentAt, long? CaseId);

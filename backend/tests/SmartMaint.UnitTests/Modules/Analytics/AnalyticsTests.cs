@@ -77,7 +77,7 @@ public sealed class AnalyticsTests : CaseTestBase
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public async Task Overview_DeadlineMoved_BothRatesAreShown()
+    public async Task Overview_DeadlineMoved_CountsByTheDeadlineInForce()
     {
         var id = await CaseAtAsync(CaseStatus.InProgress);
         As(Staff);
@@ -90,27 +90,60 @@ public sealed class AnalyticsTests : CaseTestBase
 
         var kpis = (await Analytics.OverviewAsync(All, default)).Current;
 
-        Assert.Equal(1.0, kpis.OnTimeRate);         // by the deadline in force
-        Assert.Equal(0.0, kpis.OnTimeOriginalRate); // by the first SLA deadline (S02)
-        Assert.Equal(1, kpis.DeadlineMoves);
+        Assert.Equal(1.0, kpis.OnTimeRate); // late for the first deadline (24 h), on time for the moved one
     }
 
     [Fact]
     [Trait(TestType.Key, TestType.Abnormal)]
-    public async Task Overview_SurveyAndRejected_AreNotInTheRates()
+    public async Task Overview_Rejected_IsNotInTheRates()
     {
         await CompletedAsync(2);
         var rejected = await CaseAtAsync(CaseStatus.Pending);
         As(Staff);
         await Sut.RejectAsync(rejected, new RejectCaseRequest(RejectReason.MissingInfo, "Which socket, please?"), default);
-        await Sut.OpenSurveyAsync(new OpenSurveyRequest(AcInRoomA.Id, NotCooling.Id, null), default);
 
         var kpis = (await Analytics.OverviewAsync(All, default)).Current;
 
-        Assert.Equal(2, kpis.Reported); // the survey is not a report
+        Assert.Equal(2, kpis.Reported);
         Assert.Equal(1, kpis.Rejected);
         Assert.Equal(1, kpis.Completed);
         Assert.Equal(1.0, kpis.OnTimeRate);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task HoldTime_DecisionAndOutsideParty_AreOneGroup()
+    {
+        var asked = await CaseAtAsync(CaseStatus.InProgress);
+        As(Technician);
+        await Sut.RequestDecisionAsync(asked, new RequestDecisionRequest("Compressor bearing worn", "Needs the maker", Photo), default);
+        var handedOver = await CaseAtAsync(CaseStatus.InProgress);
+        As(Staff);
+        await Sut.OutsourceAsync(handedOver, default);
+        Clock.Now = Clock.Now.AddHours(2);
+        As(Manager);
+
+        var row = Assert.Single((await Analytics.OverviewAsync(All, default)).HoldTime);
+
+        Assert.Equal("Staff decision / outside party", row.Reason);
+        Assert.Equal(2, row.Times);
+        Assert.Equal(4, row.TotalHours);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task HoldTime_PlainHold_IsThePauseOfTheTechnician()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        As(Technician);
+        await Sut.HoldAsync(id, default);
+        Clock.Now = Clock.Now.AddHours(1);
+        As(Manager);
+
+        var row = Assert.Single((await Analytics.OverviewAsync(All, default)).HoldTime);
+
+        Assert.Equal("Paused by the technician", row.Reason);
+        Assert.Equal(1, row.TotalHours);
     }
 
     [Fact]
@@ -248,6 +281,23 @@ public sealed class AnalyticsTests : CaseTestBase
     }
 
     [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Attention_PendingEmergencyRequest_IsListedFromTenMinutes()
+    {
+        As(Customer);
+        var id = (await Sut.CreateAsync(NewRequest(NotCooling, RoomA) with { Urgency = CasePriority.Emergency }, default)).Id;
+        As(Manager);
+
+        Clock.Now = Clock.Now.AddMinutes(9);
+        Assert.DoesNotContain(await Analytics.AttentionAsync(default), i => i.CaseId == id);
+
+        Clock.Now = Clock.Now.AddMinutes(1);
+        var item = Assert.Single(await Analytics.AttentionAsync(default), i => i.CaseId == id);
+        Assert.Equal(AttentionKind.EmergencyNotAcknowledged, item.Kind); // 03/12: same kind, "not reviewed" in the text
+        Assert.Contains("not reviewed", item.Text);
+    }
+
+    [Fact]
     [Trait(TestType.Key, TestType.Normal)]
     public async Task Attention_OnHoldForMoreThanThreeDays_IsListed()
     {
@@ -256,6 +306,22 @@ public sealed class AnalyticsTests : CaseTestBase
         As(Manager);
 
         Assert.Contains(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.LongHold);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Attention_NotFixedReport_IsListedUntilTheStaffAnswers()
+    {
+        var id = await CaseAtAsync(CaseStatus.Closed);
+        As(Customer);
+        await Sut.ReportNotFixedAsync(id, new ReasonRequest("Still warm air after one day"), default);
+        As(Staff);
+
+        var item = Assert.Single(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.NotFixedReport);
+        Assert.Equal((id, Clock.Now), (item.CaseId, item.Since));
+
+        await Sut.DeclineNotFixedAsync(id, new ReasonRequest("Checked on site, it cools to 24 degrees"), default);
+        Assert.DoesNotContain(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.NotFixedReport);
     }
 
     // ----- ANA-04 -----
@@ -375,5 +441,51 @@ public sealed class AnalyticsTests : CaseTestBase
             new AnalyticsQuery { From = new DateOnly(2026, 10, 10), To = new DateOnly(2026, 10, 1) });
 
         Assert.False(result.IsValid);
+    }
+
+    // ----- event types (02/12): counted by what the row is, not by its words -----
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Overview_EmergencyDowngraded_IsCountedOnce()
+    {
+        var id = await CaseAtAsync(CaseStatus.Pending);
+        As(Staff);
+        await Sut.ApproveAsync(id, Approval(CasePriority.Emergency), default);
+
+        var edited = await Sut.EditAsync(id, await EditOfAsync(id) with { Urgency = CasePriority.Normal }, default);
+
+        Assert.Equal("Not an emergency, moved to F3.", edited.History.Last().Reason); // the text shown is the same
+        Assert.Equal(CaseEventType.NotAnEmergency, Db.CaseStatusHistory.OrderBy(h => h.Id).Last().EventType);
+        As(Manager);
+        Assert.Equal(1, (await Analytics.OverviewAsync(All, default)).Emergency.Downgraded);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Overview_ACancelReasonThatReadsLikeADowngrade_IsNotCounted()
+    {
+        var id = await CaseAtAsync(CaseStatus.Pending);
+        As(Customer);
+        await Sut.CancelAsync(id, new ReasonRequest("Not an emergency after all, it works again"), default);
+        As(Manager);
+
+        Assert.Equal(0, (await Analytics.OverviewAsync(All, default)).Emergency.Downgraded);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Attention_DeadlineMovedOnceOrTwice_OnlyTwiceIsListed()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        As(Staff);
+        await Sut.ExtendDueAsync(id, new ExtendDueRequest(Clock.Now.AddHours(48), ExtendDueReason.WaitingParts, null), default);
+        As(Manager);
+        Assert.DoesNotContain(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.ExtendedTwice);
+        As(Staff);
+        await Sut.ExtendDueAsync(id, new ExtendDueRequest(Clock.Now.AddHours(72), ExtendDueReason.Other, null), default);
+        As(Manager);
+
+        Assert.Contains(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.ExtendedTwice && i.CaseId == id);
     }
 }

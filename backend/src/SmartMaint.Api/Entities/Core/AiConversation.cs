@@ -7,13 +7,11 @@ namespace SmartMaint.Api.Entities.Core;
 // are 1-M as ERD review #5 asked (one account asks many times, a conversation may hold several messages).
 // Logged in docs/database/ERD_v5_Thay_Doi_Khi_Code.md.
 
-/// <summary>ERD: AIConversation(ID, ContextType, ContextID, UserID).</summary>
+/// <summary>ERD: AIConversation(ID, ContextType, UserID); its ContextID was never used.</summary>
 public class AiConversation : Entity
 {
     /// <summary>What the conversation is about: "case_request" (a customer writing a request), later "case".</summary>
     public string ContextType { get; set; } = string.Empty;
-
-    public long? ContextId { get; set; }
 
     public long UserId { get; set; }
     public Account User { get; set; } = null!;

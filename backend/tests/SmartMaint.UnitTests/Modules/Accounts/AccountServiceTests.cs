@@ -5,6 +5,7 @@ using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Core;
+using SmartMaint.Api.Entities.Maintenance;
 using SmartMaint.Api.Modules.Accounts;
 using SmartMaint.Api.Modules.Accounts.Dtos;
 using SmartMaint.Api.Modules.Audit;
@@ -106,6 +107,7 @@ public sealed class AccountServiceTests : IDisposable
         var mail = Assert.Single(_email.Sent);
         Assert.Equal("duc@test.local", mail.To);
         Assert.Contains("https://app.test/login", mail.Body);
+        Assert.DoesNotContain(" or ", mail.Body.Split('\n').Single(l => l.StartsWith("Sign in at"))); // the e-mail only, no phone sign-in
         var saved = _db.Technicians.Single(t => t.Id == result.Account.Id);
         var password = mail.Body.Split('\n').Single(l => l.StartsWith("    ")).Trim();
         Assert.True(_hasher.Verify(saved.PasswordHash, password));
@@ -130,7 +132,8 @@ public sealed class AccountServiceTests : IDisposable
 
         var id = await CreateAsync(request);
 
-        Assert.Null(_db.Customers.Single(c => c.Id == id).RoomId);
+        Assert.Empty(_db.StaffBuildingAssignments.Where(a => a.StaffId == id));
+        Assert.Empty((await _sut.GetAsync(id, default)).Buildings);
     }
 
     [Fact]
@@ -155,7 +158,7 @@ public sealed class AccountServiceTests : IDisposable
         var second = await CreateAsync(new("Staff Two", "staff2@test.local", null, UserRole.Staff, null, null,
             [new BuildingAssignmentRequest(_towerA.Id, false)]));
 
-        var result = await _sut.UpdateAsync(second, new UpdateAccountRequest("Staff Two", null, null, null, null,
+        var result = await _sut.UpdateAsync(second, new UpdateAccountRequest("Staff Two", "staff2@test.local", null, null, null,
             [new BuildingAssignmentRequest(_towerA.Id, true)]), default);
 
         Assert.True(Assert.Single(result.Buildings).IsPrimary);
@@ -169,7 +172,7 @@ public sealed class AccountServiceTests : IDisposable
         var id = await CreateAsync(NewTechnician());
 
         var code = await ErrorCodeAsync(() => _sut.UpdateAsync(id,
-            new UpdateAccountRequest("Pham Minh Duc", null, null, null, [9999], null), default));
+            new UpdateAccountRequest("Pham Minh Duc", "duc@test.local", null, null, [9999], null), default));
 
         Assert.Equal("account.unknown_specialty", code);
     }
@@ -181,7 +184,7 @@ public sealed class AccountServiceTests : IDisposable
         var id = await CreateAsync(NewTechnician() with { SpecialtyIds = [_electrical.Id] });
 
         var result = await _sut.UpdateAsync(id,
-            new UpdateAccountRequest("Pham Minh Duc", null, null, 90000m, [_electrical.Id, _plumbing.Id], null), default);
+            new UpdateAccountRequest("Pham Minh Duc", "duc@test.local", null, 90000m, [_electrical.Id, _plumbing.Id], null), default);
 
         Assert.Equal(["Electrical", "Plumbing"], result.Specialties.Select(s => s.Name));
         Assert.Equal(2, _db.TechnicianSpecialties.Count(t => t.TechnicianId == id));
@@ -395,9 +398,53 @@ public sealed class AccountServiceTests : IDisposable
     }
 
     [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Delete_AccountNamedOnACaseSheet_IsRefused()
+    {
+        var requester = await CreateAsync(NewTechnician());
+        var handedOver = await CreateAsync(NewTechnician() with { Email = "second@smartmaint.test", PhoneNumber = "0901234568" });
+        var answered = await CreateAsync(NewTechnician() with { Email = "third@smartmaint.test", PhoneNumber = "0901234569" });
+        var reported = await CreateAsync(NewTechnician() with { Email = "fourth@smartmaint.test", PhoneNumber = "0901234570" });
+        _db.CaseOutsideRequests.Add(new CaseOutsideRequest { CaseId = 1, RequestedById = requester, Description = "d", Reason = "r" });
+        _db.CaseOutsideRequests.Add(new CaseOutsideRequest { CaseId = 1, HandedOverById = handedOver });
+        _db.CaseNotFixedReports.Add(new CaseNotFixedReport { CaseId = 1, Reason = "r", AnsweredById = answered });
+        _db.IncidentReports.Add(new IncidentReport { CaseId = 1, ReportedById = reported });
+        await _db.SaveChangesAsync();
+
+        foreach (var id in new[] { requester, handedOver, answered, reported })
+        {
+            Assert.Equal("account.action_not_allowed", await ErrorCodeAsync(() => _sut.DeleteAsync(id, default)));
+        }
+    }
+
+    [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
     public async Task Delete_OwnAccount_IsNotOffered()
     {
         Assert.DoesNotContain(AccountAction.Delete, (await _sut.GetAsync(_me.Id, default)).AllowedActions);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Delete_TechnicianNamedOnlyInAPlan_IsRefused()
+    {
+        var id = await CreateAsync(NewTechnician());
+        _db.MaintenanceWorkOrderAssets.Add(new MaintenanceWorkOrderAsset { WorkOrderDetailId = 1, AssetId = 1, TechnicianId = id });
+        await _db.SaveChangesAsync();
+
+        Assert.DoesNotContain(AccountAction.Delete, (await _sut.GetAsync(id, default)).AllowedActions);
+        Assert.Equal("account.action_not_allowed", await ErrorCodeAsync(() => _sut.DeleteAsync(id, default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Update_AuditRow_NamesTheAccount()
+    {
+        var id = await CreateAsync(NewTechnician());
+
+        await _sut.UpdateAsync(id, new UpdateAccountRequest("Pham Minh Duc", "duc.new@test.local", null, null, null, null), default);
+
+        Assert.Equal("duc.new@test.local", _db.Accounts.Single(a => a.Id == id).Email);
+        Assert.Equal(id, _db.AuditLogs.Single(a => a.Operation == AuditOperation.Update).TargetId);
     }
 }

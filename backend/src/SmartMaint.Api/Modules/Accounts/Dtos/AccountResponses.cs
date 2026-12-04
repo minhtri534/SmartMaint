@@ -21,7 +21,7 @@ public record AccountSummaryResponse(
     long Id,
     string Username,
     string FullName,
-    string? Email,
+    string Email,
     string? PhoneNumber,
     UserRole Role,
     UserStatus Status,
@@ -41,7 +41,7 @@ public sealed record AccountDetailResponse(
     long Id,
     string Username,
     string FullName,
-    string? Email,
+    string Email,
     string? PhoneNumber,
     UserRole Role,
     UserStatus Status,
@@ -53,7 +53,6 @@ public sealed record AccountDetailResponse(
     decimal? HourlyRate,
     IReadOnlyList<SpecialtyResponse> Specialties,
     IReadOnlyList<AssignedBuildingResponse> Buildings,
-    bool HasHistory,
     IReadOnlyList<AccountAction> AllowedActions)
     : AccountSummaryResponse(Id, Username, FullName, Email, PhoneNumber, Role, Status, IsLocked, LastLoginAt, CreatedAt);
 

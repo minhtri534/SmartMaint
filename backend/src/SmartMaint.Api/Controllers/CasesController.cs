@@ -216,10 +216,4 @@ public sealed class CasesController(ICaseService cases) : ControllerBase
     [AuthorizeRoles(UserRole.Staff)]
     public Task<CaseDetailResponse> Outsource(long id, CancellationToken cancellationToken) =>
         cases.OutsourceAsync(id, cancellationToken);
-
-    /// <summary>F5 way 2: survey of an asset that fails often.</summary>
-    [HttpPost("surveys")]
-    [AuthorizeRoles(UserRole.Staff)]
-    public Task<CaseDetailResponse> OpenSurvey(OpenSurveyRequest request, CancellationToken cancellationToken) =>
-        cases.OpenSurveyAsync(request, cancellationToken);
 }

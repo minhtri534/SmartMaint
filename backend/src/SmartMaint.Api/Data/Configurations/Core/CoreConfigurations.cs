@@ -16,12 +16,11 @@ internal sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
         builder.HasLookup(x => x.Operation, "operation_id");
         builder.Property(x => x.OldValue).HasColumnType("text");
         builder.Property(x => x.NewValue).HasColumnType("text");
-        builder.HasOne(x => x.Admin).WithMany().HasForeignKey(x => x.AdminId).OnDelete(DeleteBehavior.Restrict);
         // 01/12: the actor of any role (NOT IN ERD v5).
         builder.HasOne(x => x.Account).WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => x.OccurredAt);
-        builder.HasIndex(x => x.AdminId);
         builder.HasIndex(x => x.AccountId);
+        builder.HasIndex(x => new { x.TargetType, x.TargetId });
     }
 }
 
@@ -34,6 +33,8 @@ internal sealed class NotificationConfiguration : IEntityTypeConfiguration<Notif
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
         builder.Property(x => x.Details).HasMaxLength(500);
         builder.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        // A message about a case is worth nothing without the case, and its text would still lead to the missing page.
+        builder.HasOne(x => x.Case).WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Cascade);
         builder.HasIndex(x => new { x.UserId, x.SentAt });
     }
 }
@@ -42,7 +43,9 @@ internal sealed class AiConversationConfiguration : IEntityTypeConfiguration<AiC
 {
     public void Configure(EntityTypeBuilder<AiConversation> builder)
     {
-        builder.ToTable("ai_conversations");
+        // The values AiService writes (its ...Context constants).
+        builder.ToTable("ai_conversations", t => t.HasCheckConstraint("ck_ai_conversations_context_type",
+            "context_type IN ('case_request', 'chat', 'technician_suggestion')"));
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
         builder.Property(x => x.ContextType).HasMaxLength(30);

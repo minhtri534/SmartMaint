@@ -41,13 +41,12 @@ public enum AssetChangeKind
     DeleteAsset,
 }
 
-/// <summary>NOT IN ERD v5: a list of changes to buildings, floors, rooms and assets.</summary>
+/// <summary>
+/// NOT IN ERD v5: a list of changes to buildings, floors, rooms and assets. It may touch several buildings, so it has no
+/// building of its own: they are read from its lines (AssetChangeBuildings).
+/// </summary>
 public class AssetChangeList : AuditableEntity
 {
-    /// <summary>Lists written before 24/11 belonged to one building; a tree list may touch several, so it is empty.</summary>
-    public long? BuildingId { get; set; }
-    public Building? Building { get; set; }
-
     public string Title { get; set; } = string.Empty;
     public string? Note { get; set; }
 

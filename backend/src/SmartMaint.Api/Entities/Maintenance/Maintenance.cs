@@ -60,39 +60,31 @@ public enum TaskDoneBy
     ThirdParty,
 }
 
-/// <summary>ERD: CaseChecklists(ID, Name, Description, Category) — a checklist template for a service type.</summary>
+/// <summary>ERD: CaseChecklists(ID, Name, Description) — a checklist template; its Category is gone (meeting note 18/11).</summary>
 public class CaseChecklist : AuditableEntity
 {
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
 
-    /// <summary>ERD: Category -> CaseCategories. The generated cases get this service type.</summary>
-    public long CategoryId { get; set; }
-    public CaseCategory Category { get; set; } = null!;
-
     public List<ChecklistTask> Tasks { get; set; } = [];
 }
 
-/// <summary>ERD: ChecklistTasks(ID, Name, Description, Checklist) — one item of a template.</summary>
+/// <summary>ERD: ChecklistTasks(ID, Name, Checklist) — one item of a template; its Description was never typed.</summary>
 public class ChecklistTask : AuditableEntity
 {
     public long ChecklistId { get; set; }
     public CaseChecklist Checklist { get; set; } = null!;
     public string Name { get; set; } = string.Empty;
-    public string? Description { get; set; }
 }
 
 /// <summary>
-/// ERD: MaintenanceTriggers(ID, Frequency, FrequencyType, Staff, ApprovingManager, Status, LastPaused, LastTriggered) —
-/// a preventive maintenance plan. E10: a manager approves it before it runs.
+/// ERD: MaintenanceTriggers(ID, Staff, ApprovingManager, Status, LastPaused, LastTriggered) — a preventive maintenance
+/// plan. E10: a manager approves it before it runs. The ERD's Frequency and FrequencyType are on its triggers.
 /// </summary>
 public class MaintenanceTrigger : AuditableEntity
 {
-    /// <summary>
-    /// NOT IN ERD v5 (meeting note 18/11): the plan's name, also the title of its work orders. Empty on plans made by the
-    /// code deployed before 19/11: "checklist · building" is shown.
-    /// </summary>
-    public string? Name { get; set; }
+    /// <summary>NOT IN ERD v5 (meeting note 18/11): the plan's name, also the title of its work orders.</summary>
+    public string Name { get; set; } = string.Empty;
 
     /// <summary>NOT IN ERD v5 (meeting note 18/11): what the technician should know, copied into each work order.</summary>
     public string? Description { get; set; }
@@ -100,20 +92,11 @@ public class MaintenanceTrigger : AuditableEntity
     /// <summary>
     /// NOT IN ERD v5 (meeting note 01/12, decision 21): the plan's dates bound every trigger: no first due day before
     /// <see cref="StartDate"/>, no work order after <see cref="EndDate"/> (empty = no end). Moving the end date later
-    /// extends a running plan without a new approval. Empty only on plans made before 01/12 and not yet backfilled.
+    /// extends a running plan without a new approval.
     /// </summary>
-    public DateOnly? StartDate { get; set; }
+    public DateOnly StartDate { get; set; }
 
     public DateOnly? EndDate { get; set; }
-
-    /// <summary>
-    /// ERD: every Frequency FrequencyType. Since 19/11 each trigger (<see cref="MaintenanceWorkOrderDetail"/>) has its
-    /// own; this keeps the first trigger's value for the code deployed before.
-    /// </summary>
-    public int Frequency { get; set; }
-
-    /// <summary>ERD: FrequencyType -> FrequencyType.ID (column frequency_type_id). See <see cref="Frequency"/>.</summary>
-    public FrequencyUnit FrequencyType { get; set; }
 
     /// <summary>ERD: Staff — who made the plan.</summary>
     public long StaffId { get; set; }
@@ -131,9 +114,6 @@ public class MaintenanceTrigger : AuditableEntity
     /// <summary>When the job last made work orders for this plan.</summary>
     public DateTimeOffset? LastTriggered { get; set; }
 
-    /// <summary>NOT IN ERD v5: the first trigger's lead days, kept for the code deployed before 19/11.</summary>
-    public int LeadDays { get; set; } = 3;
-
     /// <summary>NOT IN ERD v5 (meeting note 18/11): when the plan was archived.</summary>
     public DateTimeOffset? ArchivedAt { get; set; }
 
@@ -146,12 +126,16 @@ public class MaintenanceTrigger : AuditableEntity
 /// <summary>
 /// ERD: MaintenanceWorkOrderDetails(ID, Trigger, Checklist, EstimatedHours, PriorityLevel) — since 19/11 one trigger
 /// (schedule) of a plan; since 01/12 (decision 21) each trigger has its own checklist, hours and urgency (the maintenance
-/// of one kind of asset). Its <see cref="EndDate"/> is kept equal to the plan's end date.
+/// of one asset type). Its first and last day are those of its asset rows.
 /// </summary>
 public class MaintenanceWorkOrderDetail : AuditableEntity
 {
     public long TriggerId { get; set; }
     public MaintenanceTrigger Trigger { get; set; } = null!;
+
+    /// <summary>NOT IN ERD v5 (Review 2): the kind of asset this trigger maintains; every asset of it is of this type.</summary>
+    public long AssetTypeId { get; set; }
+    public AssetType AssetType { get; set; } = null!;
 
     /// <summary>NOT IN ERD v5 (meeting note 18/11): every <see cref="Frequency"/> <see cref="FrequencyType"/>s.</summary>
     public int Frequency { get; set; } = 1;
@@ -161,12 +145,6 @@ public class MaintenanceWorkOrderDetail : AuditableEntity
 
     /// <summary>NOT IN ERD v5: work orders are made this many days before the due day (Leader 02/11: 3).</summary>
     public int LeadDays { get; set; } = 3;
-
-    /// <summary>NOT IN ERD v5: the first due day. Each asset row keeps its own copy (StartTime) for its schedule.</summary>
-    public DateOnly StartDate { get; set; }
-
-    /// <summary>NOT IN ERD v5: no work order is due after this day; empty = no end. Moving it later extends the plan.</summary>
-    public DateOnly? EndDate { get; set; }
 
     public long ChecklistId { get; set; }
     public CaseChecklist Checklist { get; set; } = null!;
@@ -181,7 +159,8 @@ public class MaintenanceWorkOrderDetail : AuditableEntity
 
 /// <summary>
 /// ERD: MaintenanceWorkOrderAssets(WorkOrderDetail, Asset, Technician, StartTime, EndTime) — one asset of a plan.
-/// StartTime = the first due day of this asset, EndTime = the last day the plan applies to it (ERD review #3).
+/// StartTime = the first due day of this asset, EndTime = the last day the plan applies to it (ERD review #3; empty = no
+/// end, only on a plan made before 01/12).
 /// The schedule is fixed (Leader 02/11): due days are StartTime + n × frequency, late work does not move them.
 /// </summary>
 public class MaintenanceWorkOrderAsset

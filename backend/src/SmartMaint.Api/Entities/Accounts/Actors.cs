@@ -1,5 +1,3 @@
-using SmartMaint.Api.Entities.Buildings;
-
 namespace SmartMaint.Api.Entities.Accounts;
 
 // The 5 actor tables of the ERD. Each row has the same ID as its Account row (1-1).
@@ -11,15 +9,10 @@ public sealed class Customer : Account
     {
     }
 
-    public Customer(string username, string fullName, string passwordHash, bool mustChangePassword, long? roomId = null)
-        : base(username, fullName, UserRole.Customer, passwordHash, mustChangePassword) => RoomId = roomId;
-
-    /// <summary>
-    /// NOT IN ERD v5. Meeting note 18/11: customers no longer have a rented room and may report in any room. Only accounts
-    /// made before that still hold a value, which nothing reads.
-    /// </summary>
-    public long? RoomId { get; set; }
-    public Room? Room { get; set; }
+    public Customer(string username, string fullName, string passwordHash, bool mustChangePassword)
+        : base(username, fullName, UserRole.Customer, passwordHash, mustChangePassword)
+    {
+    }
 }
 
 /// <summary>ERD: Staff(ID). Facility staff (old name "Facility Officer"), looks after the buildings of StaffBuildingAssignments.</summary>

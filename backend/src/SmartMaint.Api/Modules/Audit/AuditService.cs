@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using SmartMaint.Api.Common.Models;
 using SmartMaint.Api.Common.Security;
 using SmartMaint.Api.Data;
-using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Core;
 using SmartMaint.Api.Modules.Audit.Dtos;
 
@@ -13,7 +12,7 @@ internal sealed class AuditService(AppDbContext db, ICurrentUser currentUser, Ti
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public void Record(AuditTarget target, AuditOperation operation, object? oldValue, object? newValue)
+    public void Record(AuditTarget target, long targetId, AuditOperation operation, object? oldValue, object? newValue)
     {
         // Background jobs have nobody signed in: nothing to record.
         if (!currentUser.IsAuthenticated)
@@ -21,16 +20,16 @@ internal sealed class AuditService(AppDbContext db, ICurrentUser currentUser, Ti
             return;
         }
 
-        Record(currentUser.Id, currentUser.Role, target, operation, oldValue, newValue);
+        Record(currentUser.Id, target, targetId, operation, oldValue, newValue);
     }
 
-    public void Record(long accountId, UserRole role, AuditTarget target, AuditOperation operation, object? oldValue, object? newValue) =>
+    public void Record(
+        long accountId, AuditTarget target, long targetId, AuditOperation operation, object? oldValue, object? newValue) =>
         db.AuditLogs.Add(new AuditLog
         {
             AccountId = accountId,
-            // The ERD column keeps meaning "an Administrator did it".
-            AdminId = role == UserRole.Admin ? accountId : null,
             TargetType = target,
+            TargetId = targetId,
             Operation = operation,
             OldValue = oldValue is null ? null : JsonSerializer.Serialize(oldValue, Json),
             NewValue = newValue is null ? null : JsonSerializer.Serialize(newValue, Json),
@@ -42,8 +41,7 @@ internal sealed class AuditService(AppDbContext db, ICurrentUser currentUser, Ti
         var rows = db.AuditLogs.AsNoTracking();
         if (query.Role is { } role)
         {
-            // Rows written by the code deployed before 01/12 only have the Administrator column.
-            rows = rows.Where(a => (a.Account != null ? a.Account.Role : UserRole.Admin) == role);
+            rows = rows.Where(a => a.Account.Role == role);
         }
 
         if (query.TargetType is { } target)
@@ -77,10 +75,11 @@ internal sealed class AuditService(AppDbContext db, ICurrentUser currentUser, Ti
             .Select(a => new AuditLogResponse(
                 a.Id,
                 a.OccurredAt,
-                a.AccountId ?? a.AdminId ?? 0,
-                a.Account != null ? a.Account.FullName : a.Admin != null ? a.Admin.FullName : "Unknown",
-                a.Account != null ? a.Account.Role : UserRole.Admin,
+                a.AccountId,
+                a.Account.FullName,
+                a.Account.Role,
                 a.TargetType,
+                a.TargetId,
                 a.Operation,
                 a.OldValue,
                 a.NewValue))

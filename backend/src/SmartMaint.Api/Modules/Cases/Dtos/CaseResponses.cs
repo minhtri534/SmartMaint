@@ -7,7 +7,7 @@ namespace SmartMaint.Api.Modules.Cases.Dtos;
 public sealed record PersonResponse(long Id, string FullName);
 
 /// <summary>A customer in the followers dialog, found by username or e-mail (meeting note 18/11).</summary>
-public sealed record FollowerOptionResponse(long Id, string FullName, string Username, string? Email);
+public sealed record FollowerOptionResponse(long Id, string FullName, string Username, string Email);
 
 /// <summary>Current = who follows the case now; Matches = the customers found by the search.</summary>
 public sealed record FollowerOptionsResponse(IReadOnlyList<FollowerOptionResponse> Current, IReadOnlyList<FollowerOptionResponse> Matches);
@@ -26,16 +26,15 @@ public sealed record StatusChangeResponse(
 /// <summary>ERD: TechnicianRejections — a technician declined the assignment.</summary>
 public sealed record RejectionResponse(PersonResponse Technician, DateTimeOffset RejectedAt, string Reason);
 
-public sealed record RepairReportResponse(string RootCause, string? PartsUsed, decimal LaborHours);
-
 public sealed record RatingResponse(int Stars, string? Comment, DateTimeOffset RatedAt);
 
-/// <summary>ExpectedResumeOn is empty while the case waits for the staff's decision or an outside party (F5).</summary>
-public sealed record HoldResponse(HoldReason Reason, DateOnly? ExpectedResumeOn);
+/// <summary>The case waits for the staff's decision or an outside party (F5).</summary>
+public sealed record HoldResponse(HoldReason Reason);
 
 /// <summary>ERD: Costs. Shown to staff, managers and the technician, never to the customer (meeting 07/11).</summary>
 public sealed record CostResponse(
-    long Id, string Name, string? Description, decimal Amount, string? ReceiptCode, string? ReceiptUrl, long? AddedById);
+    long Id, string Name, string? Description, decimal Amount, string? ReceiptCode, string? ReceiptUrl, long? AddedById,
+    CostKind Kind);
 
 /// <summary>The customer's "not fixed" report waiting for the staff member.</summary>
 public sealed record NotFixedResponse(string Reason, DateTimeOffset ReportedAt);
@@ -78,8 +77,6 @@ public record CaseSummaryResponse(
     bool IsPreventive,
     EmergencyResponse? Emergency,
     HoldReason? HoldReason,
-    bool IsSurvey,
-    OutsideWorkBriefResponse? OutsideWork,
     DateTimeOffset? PlannedStartAt,
     DateTimeOffset? PlannedEndAt,
     DateTimeOffset? ExpectedDueAt,
@@ -110,8 +107,6 @@ public sealed record CaseDetailResponse(
     bool IsPreventive,
     EmergencyResponse? Emergency,
     HoldReason? HoldReason,
-    bool IsSurvey,
-    OutsideWorkBriefResponse? OutsideWork,
     DateTimeOffset? PlannedStartAt,
     DateTimeOffset? PlannedEndAt,
     DateTimeOffset? ExpectedDueAt,
@@ -124,7 +119,6 @@ public sealed record CaseDetailResponse(
     IReadOnlyList<PhotoResponse> Photos,
     IReadOnlyList<StatusChangeResponse> History,
     IReadOnlyList<RejectionResponse> Rejections,
-    RepairReportResponse? RepairReport,
     RatingResponse? Rating,
     HoldResponse? Hold,
     IReadOnlyList<CostResponse>? Costs,
@@ -138,7 +132,8 @@ public sealed record CaseDetailResponse(
     IReadOnlyList<CaseRefResponse> MergedCases,
     IncidentReportResponse? IncidentReport,
     AssessmentResponse? Assessment,
-    IReadOnlyList<ThirdPartyResponse> ThirdParties,
+    /// <summary>Always empty since 02/12 (the table is gone): the web deployed before reads its length. Remove with the next release.</summary>
+    IReadOnlyList<object> ThirdParties,
     DecisionInfoResponse? DecisionInfo,
     CaseRefResponse? NextCase,
     IReadOnlyList<EditStatusChange> StatusChanges,
@@ -146,14 +141,14 @@ public sealed record CaseDetailResponse(
     : CaseSummaryResponse(
         Id, Code, Title, Status, Urgency, ServiceTypeName, Location, Requester, Staff, Technician,
         SubmittedAt, DueAt, SlaStartedAt, CompletedAt, IsEmergencyFlow, IsPreventive, Emergency,
-        HoldReason, IsSurvey, OutsideWork, PlannedStartAt, PlannedEndAt, ExpectedDueAt, ServiceTypeId, Asset, DuplicateOf);
+        HoldReason, PlannedStartAt, PlannedEndAt, ExpectedDueAt, ServiceTypeId, Asset, DuplicateOf);
 
 /// <summary>A link to another case.</summary>
 public sealed record CaseRefResponse(long Id, string Code);
 
 /// <summary>
-/// F4: the 24/7 clock started at <see cref="StartedAt"/>; first response (acknowledged) and "made safe" are the two
-/// milestones before "fixed" (Completed). <see cref="MergedInto"/>: this report was merged into that case (N5).
+/// F4: the 24/7 clock started at <see cref="StartedAt"/>; first response (acknowledged) is the milestone before "fixed"
+/// (Completed). <see cref="MergedInto"/>: this report was merged into that case (N5, only cases of before 07/11).
 /// </summary>
 public sealed record EmergencyResponse(
     DateTimeOffset StartedAt, DateTimeOffset? AcknowledgedAt, CaseRefResponse? MergedInto);
@@ -163,51 +158,19 @@ public sealed record IncidentReportResponse(string Damage, string Lessons, Incid
 
 // ----- F5 repair or replace -----------------------------------------------------------------------------------------
 
-public sealed record AssessmentResponse(
-    string Condition, string Cause, TechnicianRecommendation? Recommendation, DateTimeOffset AssessedAt);
-
-/// <summary>The latest outside party of a case, for lists.</summary>
-public sealed record OutsideWorkBriefResponse(
-    OutsideWorkKind Kind, OutsideWorkJob Job, OutsideWorkStatus Status, string CompanyName, DateTimeOffset? AppointmentAt);
-
-/// <summary>One call to an outside party. StartedAt → FinishedAt is the outside phase (N16).</summary>
-public sealed record ThirdPartyResponse(
-    long Id,
-    OutsideWorkKind Kind,
-    OutsideWorkJob Job,
-    OutsideWorkStatus Status,
-    string CompanyName,
-    string Contact,
-    DateTimeOffset? AppointmentAt,
-    string? Note,
-    int RedoCount,
-    CostBearer? QuoteBearer,
-    string? QuoteSentTo,
-    DateTimeOffset? QuoteSentAt,
-    bool? DecisionGo,
-    string? DecidedBy,
-    DateTimeOffset? DecidedAt,
-    string? EvidenceUrl,
-    DateTimeOffset StartedAt,
-    DateTimeOffset? FinishedAt);
+public sealed record AssessmentResponse(string Condition, string Cause, DateTimeOffset AssessedAt);
 
 /// <summary>
 /// F5 step ③ decision board (G4, G5): facts only, no money. SuggestReplace is a hint, the staff decide (N22):
-/// warranty over AND (≥ 3 repairs in 12 months OR the technician recommends replacing OR past its normal life).
+/// warranty over AND ≥ 3 repairs in 12 months.
 /// </summary>
 public sealed record DecisionInfoResponse(
     int RepairsLast12Months,
     int ReopensLast12Months,
     decimal AssetAgeYears,
-    int? ExpectedLifeYears,
     DateOnly? WarrantyEndDate,
     bool UnderWarranty,
-    bool ManufacturerOnly,
     string? ManufacturerName,
     string? ManufacturerPhone,
-    TechnicianRecommendation? Recommendation,
     bool SuggestReplace,
     IReadOnlyList<string> Reasons);
-
-/// <summary>The new asset written in the repair record, and where the replacement request stands.</summary>
-public sealed record ReplacementResponse(string Model, string? Serial, ReplacementStatus? RequestStatus, long? NewAssetId);
