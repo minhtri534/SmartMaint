@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
 import '../../../shared/app_icons.dart';
-import '../../../shared/blocks.dart';
 import '../../../shared/buttons.dart';
 import '../../../shared/page.dart';
 import '../case_models.dart';
@@ -40,6 +39,7 @@ class _MyRequestsPageState extends ConsumerState<MyRequestsPage> {
     // A+ 01/12: the floating tab bar leaves no room for a pinned button, so the main action opens the content.
     return LargeTitlePage(
       title: 'My requests',
+      summary: data == null ? null : '${open.length} open, $inWork with a technician',
       onRefresh: () => ref.refresh(casesProvider.future),
       actions: [
         IconButton(
@@ -49,7 +49,6 @@ class _MyRequestsPageState extends ConsumerState<MyRequestsPage> {
         ),
       ],
       slivers: [
-        if (data != null) SliverToBoxAdapter(child: PageSummary('${open.length} open, $inWork with a technician')),
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.l),

@@ -222,7 +222,6 @@ class CaseSummary {
         completedAt = j['completedAt'] as String?,
         isEmergencyFlow = j['isEmergencyFlow'] as bool? ?? false,
         isPreventive = j['isPreventive'] as bool? ?? false,
-        isSurvey = j['isSurvey'] as bool? ?? false,
         emergency = EmergencyInfo.fromJson(j['emergency']),
         holdReason = HoldReason.parse(j['holdReason'] as String?),
         plannedStartAt = j['plannedStartAt'] as String?,
@@ -250,7 +249,6 @@ class CaseSummary {
   final String? completedAt;
   final bool isEmergencyFlow;
   final bool isPreventive;
-  final bool isSurvey;
   final EmergencyInfo? emergency;
   final HoldReason? holdReason;
 
@@ -351,13 +349,6 @@ class Rating {
   final String ratedAt;
 }
 
-class RepairReport {
-  const RepairReport(this.rootCause, this.partsUsed, this.laborHours);
-  final String rootCause;
-  final String? partsUsed;
-  final double laborHours;
-}
-
 class Assessment {
   const Assessment(this.condition, this.cause, this.assessedAt);
   final String condition;
@@ -387,13 +378,6 @@ class CaseDetail extends CaseSummary {
               ),
             )
             .toList(),
-        repairReport = j['repairReport'] == null
-            ? null
-            : RepairReport(
-                j['repairReport']['rootCause'] as String,
-                j['repairReport']['partsUsed'] as String?,
-                (j['repairReport']['laborHours'] as num).toDouble(),
-              ),
         rating = j['rating'] == null
             ? null
             : Rating(
@@ -401,7 +385,6 @@ class CaseDetail extends CaseSummary {
                 j['rating']['comment'] as String?,
                 j['rating']['ratedAt'] as String,
               ),
-        expectedResumeOn = j['hold']?['expectedResumeOn'] as String?,
         costs = j['costs'] == null ? null : _list(j['costs']).map(Cost.fromJson).toList(),
         totalCost = (j['totalCost'] as num?)?.toInt(),
         workedHours = (j['workedHours'] as num?)?.toDouble(),
@@ -426,10 +409,7 @@ class CaseDetail extends CaseSummary {
   final List<CasePhoto> photos;
   final List<StatusChange> history;
 
-  /// Empty for the customer (meeting 07/11).
-  final RepairReport? repairReport;
   final Rating? rating;
-  final String? expectedResumeOn;
 
   /// Null for the customer.
   final List<Cost>? costs;

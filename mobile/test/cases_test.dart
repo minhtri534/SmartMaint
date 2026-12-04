@@ -31,7 +31,6 @@ Map<String, dynamic> row({
       'isPreventive': false,
       'emergency': null,
       'holdReason': null,
-      'isSurvey': false,
       'plannedStartAt': null,
       'plannedEndAt': null,
       'expectedDueAt': null,

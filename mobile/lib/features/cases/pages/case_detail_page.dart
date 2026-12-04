@@ -9,6 +9,7 @@ import '../../../core/format.dart';
 import '../../../shared/app_icons.dart';
 import '../../../shared/blocks.dart';
 import '../../../shared/buttons.dart';
+import '../../../shared/hero_band.dart';
 import '../../../shared/motion.dart';
 import '../../../shared/page.dart';
 import '../../../shared/photo_picker.dart';
@@ -42,7 +43,11 @@ class _CaseDetailPageState extends ConsumerState<CaseDetailPage> {
     final c = query.value;
 
     return Scaffold(
-      appBar: AppBar(title: c == null ? const Text('Case') : CodeText(c.code, style: context.text.titleMedium)),
+      appBar: AppBar(
+        title: c == null ? const Text('Case') : CodeText(c.code, style: context.text.titleMedium?.copyWith(color: context.colors.heroInk)),
+        // No glow here: the band under the bar would cut it in two.
+        flexibleSpace: const HeroBackdrop(glow: false),
+      ),
       body: switch (query) {
         AsyncValue(value: final CaseDetail c) => RefreshIndicator(
             onRefresh: () => ref.refresh(caseDetailProvider(widget.id).future),
@@ -83,31 +88,38 @@ class _CaseDetailPageState extends ConsumerState<CaseDetailPage> {
       physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
       padding: const EdgeInsets.only(bottom: Space.xxl),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.gutter + Space.xs, Space.s, Space.gutter, Space.xl),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: Space.s,
-                runSpacing: Space.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  StatusPill(c.status),
-                  if (c.isPreventive) const Pill('Planned', tone: Tone.neutral, dot: false),
-                  UrgencyText(c.urgency),
-                ],
-              ),
-              const SizedBox(height: Space.m - 2),
-              Text(
-                c.title.isEmpty ? c.serviceTypeName : c.title,
-                style: context.text.titleLarge?.copyWith(fontSize: 24, letterSpacing: -0.4),
-              ),
-              const SizedBox(height: 2),
-              Text(place, style: context.text.bodyMedium?.copyWith(color: colors.muted)),
-            ],
+        // Direction 3 (01/12): status, title and place on the navy band under the app bar.
+        HeroBand(
+          gridShift: MediaQuery.paddingOf(context).top + kToolbarHeight,
+          glow: false,
+          padding: const EdgeInsets.fromLTRB(Space.gutter + Space.xs, Space.xs, Space.gutter, Space.xl),
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: Space.s,
+                  runSpacing: Space.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    StatusPill(c.status),
+                    if (c.isPreventive) const Pill('Planned', tone: Tone.neutral, dot: false),
+                    if (c.urgency.isRaised) Pill(c.urgency.label, tone: c.urgency == Urgency.emergency ? Tone.negative : Tone.warning),
+                  ],
+                ),
+                const SizedBox(height: Space.m - 2),
+                Text(
+                  c.title.isEmpty ? c.serviceTypeName : c.title,
+                  style: context.text.titleLarge?.copyWith(fontSize: 24, letterSpacing: -0.4, color: colors.heroInk),
+                ),
+                const SizedBox(height: 2),
+                Text(place, style: context.text.bodyMedium?.copyWith(color: colors.heroMuted)),
+              ],
+            ),
           ),
         ),
+        const SizedBox(height: Space.xl),
 
         ..._banners(context, c, role, last),
 
@@ -147,15 +159,6 @@ class _CaseDetailPageState extends ConsumerState<CaseDetailPage> {
               children: [
                 InfoRow(label: 'What is wrong', value: c.assessment!.condition),
                 InfoRow(label: 'Why', value: c.assessment!.cause),
-              ],
-            ),
-          if (!isCustomer && c.repairReport != null)
-            Section(
-              title: c.isPreventive ? 'Maintenance report' : 'Repair record',
-              children: [
-                InfoRow(label: c.isPreventive ? 'Note' : 'Cause', value: c.repairReport!.rootCause),
-                InfoRow(label: 'Parts used', value: c.repairReport!.partsUsed ?? '—'),
-                InfoRow(label: 'Hours worked', value: '${c.repairReport!.laborHours} h'),
               ],
             ),
           if (c.rating != null)
@@ -234,14 +237,7 @@ class _CaseDetailPageState extends ConsumerState<CaseDetailPage> {
               : null,
         ),
       if (c.status == CaseStatus.onHold && c.holdReason != null)
-        InfoBanner(
-          'On hold: ${c.holdReason!.label}.'
-          '${c.expectedResumeOn != null ? ' Expected to continue on ${c.expectedResumeOn}.' : ''}',
-        ),
-      if (c.isSurvey)
-        const InfoBanner(
-          'Asset survey opened by the staff: assess whether to repair or replace it. Not counted in the KPIs.',
-        ),
+        InfoBanner('On hold: ${c.holdReason!.label}.'),
       if (c.notFixedReason != null)
         InfoBanner(
           isCustomer

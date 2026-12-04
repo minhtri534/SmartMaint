@@ -87,6 +87,10 @@ class AppColors extends ThemeExtension<AppColors> {
 
   LinearGradient get brand => LinearGradient(colors: [brandFrom, brandTo]);
 
+  /// A large-title bar over the fixed navy band: see-through at rest, navy once content scrolls under it.
+  WidgetStateColor get heroBar =>
+      WidgetStateColor.resolveWith((s) => s.contains(WidgetState.scrolledUnder) ? hero : hero.withValues(alpha: 0));
+
   static const light = AppColors(
     frame: Color(0xFFF0F3F8),
     surface: Color(0xFFFFFFFF),
@@ -157,7 +161,7 @@ class AppColors extends ThemeExtension<AppColors> {
     barIdle: Color(0xFF93A6CB),
     badge: Color(0xFF38D3F2),
     badgeInk: Color(0xFF05101F),
-    hero: Color(0xFF0B1830),
+    hero: Color(0xFF0F1E42),
     heroInk: Color(0xFFF2F6FD),
     heroMuted: Color(0xFF9FB2D3),
     heroLine: Color(0x1478AAFF),
@@ -293,14 +297,16 @@ ThemeData buildTheme(Brightness brightness) {
           p: SharedAxisPageTransitionsBuilder(transitionType: SharedAxisTransitionType.scaled, fillColor: c.frame),
       },
     ),
+    // Direction 3 "header band" (Leader 01/12): every screen opens on navy, so app bars are navy with white text
+    // and the status bar icons are light in both themes.
     appBarTheme: AppBarTheme(
-      backgroundColor: c.frame,
+      backgroundColor: c.hero,
       surfaceTintColor: Colors.transparent,
-      foregroundColor: c.ink,
+      foregroundColor: c.heroInk,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: true,
-      systemOverlayStyle: brightness == Brightness.light ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
+      systemOverlayStyle: SystemUiOverlayStyle.light,
     ),
     dividerTheme: DividerThemeData(color: c.rule, thickness: 1, space: 1),
     inputDecorationTheme: InputDecorationTheme(

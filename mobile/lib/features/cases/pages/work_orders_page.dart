@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme.dart';
 import '../../../shared/app_icons.dart';
-import '../../../shared/blocks.dart';
 import '../../../shared/page.dart';
 import '../../auth/auth_controller.dart';
 import '../case_models.dart';
@@ -80,12 +79,9 @@ class _WorkOrdersPageState extends ConsumerState<WorkOrdersPage> {
 
     return LargeTitlePage(
       title: 'Jobs',
+      summary: data == null ? null : (summary.isEmpty ? 'Everything is on time.' : '${summary.join(', ')}.'),
       onRefresh: () => ref.refresh(casesProvider.future),
       slivers: [
-        if (data != null)
-          SliverToBoxAdapter(
-            child: PageSummary(summary.isEmpty ? 'Everything is on time.' : '${summary.join(', ')}.'),
-          ),
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.m),

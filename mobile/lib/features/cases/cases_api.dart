@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api_client.dart';
+import '../auth/auth_controller.dart';
 import 'case_models.dart';
 
 /// One function per endpoint of CasesController / CatalogController that a customer or technician calls
@@ -182,8 +183,12 @@ class CasesApi {
 
 final casesApiProvider = Provider<CasesApi>((ref) => CasesApi(ref.watch(apiClientProvider)));
 
-/// The role's whole case list (own + followed requests / own work orders).
-final casesProvider = FutureProvider<List<CaseSummary>>((ref) => ref.watch(casesApiProvider).list());
+/// The role's whole case list (own + followed requests / own work orders). Read again whenever another account
+/// signs in, so one person's list is never shown to the next (bug seen 01/12: customer → technician showed nothing).
+final casesProvider = FutureProvider<List<CaseSummary>>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(casesApiProvider).list();
+});
 
 final caseDetailProvider =
     FutureProvider.autoDispose.family<CaseDetail, int>((ref, id) => ref.watch(casesApiProvider).get(id));

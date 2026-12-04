@@ -9,6 +9,7 @@ import '../../../core/api_error.dart';
 import '../../../shared/app_icons.dart';
 import '../../../shared/blocks.dart';
 import '../../../shared/buttons.dart';
+import '../../../shared/hero_band.dart';
 import '../../../shared/page.dart';
 import '../../../shared/photo_picker.dart';
 import '../../../shared/picker_field.dart';
@@ -299,7 +300,6 @@ class _NewRequestPageState extends ConsumerState<NewRequestPage> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final types = ref.watch(serviceTypesProvider);
     final buildings = ref.watch(buildingsProvider);
     if (widget.fromId != null) ref.watch(caseDetailProvider(widget.fromId!));
@@ -322,7 +322,10 @@ class _NewRequestPageState extends ConsumerState<NewRequestPage> {
             icon: AppIcon(_step == 0 ? AppIcons.close : AppIcons.back),
             onPressed: () => _step == 0 ? Navigator.of(context).maybePop() : _go(_step - 1),
           ),
-          bottom: PreferredSize(preferredSize: const Size.fromHeight(34), child: _Stepper(names: _stepNames, step: _step)),
+          bottom: PreferredSize(preferredSize: const Size.fromHeight(46), child: _Stepper(names: _stepNames, step: _step)),
+          // Direction 3 (01/12): the navy band with the grid, rounded at the bottom like every other screen.
+          flexibleSpace: const ClipRRect(borderRadius: BorderRadius.vertical(bottom: HeroBand.radius), child: HeroBackdrop()),
+          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(bottom: HeroBand.radius)),
         ),
         body: switch ((types, buildings)) {
           (AsyncValue(:final error?), _) || (_, AsyncValue(:final error?)) => ListView(
@@ -344,7 +347,7 @@ class _NewRequestPageState extends ConsumerState<NewRequestPage> {
                 animation: a,
                 secondaryAnimation: b,
                 transitionType: SharedAxisTransitionType.horizontal,
-                fillColor: c.frame,
+                fillColor: Colors.transparent,
                 child: child,
               ),
               child: KeyedSubtree(
@@ -721,7 +724,7 @@ class _Stepper extends StatelessWidget {
       label: 'Step ${step + 1} of ${names.length}: ${names[step]}',
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.s),
+        padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, 18),
         child: Row(
           children: [
             for (var i = 0; i < names.length; i++) ...[
@@ -734,7 +737,7 @@ class _Stepper extends StatelessWidget {
                       duration: Motion.off(context) ? Duration.zero : Motion.medium,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: i <= step ? c.accent : c.border,
+                        color: i <= step ? c.badge : c.heroInk.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -745,7 +748,7 @@ class _Stepper extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: context.text.labelSmall?.copyWith(
                         fontSize: 11.5,
-                        color: i < step ? c.accentInk : (i == step ? c.ink : c.faint),
+                        color: i < step ? c.badge : (i == step ? c.heroInk : c.heroMuted),
                         fontWeight: i == step ? FontWeight.w700 : FontWeight.w500,
                       ),
                     ),

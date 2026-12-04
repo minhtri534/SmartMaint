@@ -8,6 +8,7 @@ import '../../core/api_error.dart';
 import '../../core/format.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/blocks.dart';
+import '../../shared/hero_band.dart';
 import '../../shared/motion.dart';
 import '../../shared/page.dart';
 import '../../shared/slide_action.dart';
@@ -43,43 +44,54 @@ class TechnicianHomePage extends ConsumerWidget {
       if (overdue > 0) '$overdue past the deadline',
     ];
 
+    final colors = context.colors;
+    // Direction 3 (01/12): the date, "Today" and the summary on the navy band; the week strip rides over its edge.
     return HeaderPage(
       onRefresh: () => ref.refresh(casesProvider.future),
-      children: [
+      header: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(Space.gutter + Space.xs, 0, Space.gutter, 0),
+          padding: const EdgeInsets.only(left: Space.xs),
           child: Row(
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(DateFormat('EEEE, d MMMM', 'en_GB').format(DateTime.now()), style: context.text.labelMedium),
-                    Text('Today', style: context.text.displaySmall),
+                    Text(
+                      DateFormat('EEEE, d MMMM', 'en_GB').format(DateTime.now()),
+                      style: context.text.labelMedium?.copyWith(color: colors.heroMuted),
+                    ),
+                    Text('Today', style: context.text.displaySmall?.copyWith(color: colors.heroInk)),
                   ],
                 ),
               ),
-              _RoundButton(glyph: AppIcons.scan, label: 'Scan a QR label', onTap: () => context.push('/scan')),
+              BandIconButton(
+                icon: const AppIcon(AppIcons.scan),
+                tooltip: 'Scan a QR label',
+                onPressed: () => context.push('/scan'),
+              ),
             ],
           ),
         ),
         if (cases.value != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(Space.gutter + Space.xs, Space.xs, Space.gutter, 0),
+            padding: const EdgeInsets.fromLTRB(Space.xs, Space.xs, 0, 0),
             child: Text(
               summary.isEmpty ? 'Nothing assigned to you right now.' : '${summary.join(', ')}.',
-              style: context.text.bodyMedium?.copyWith(color: context.colors.muted),
+              style: context.text.bodyMedium?.copyWith(color: colors.heroMuted),
             ),
           ),
+      ],
+      children: [
         if (cases.isLoading && cases.value == null)
-          const Padding(padding: EdgeInsets.only(top: Space.xl), child: LoadingBlock())
+          const Padding(padding: EdgeInsets.only(top: HeaderPage.overlap + Space.l), child: LoadingBlock())
         else if (cases.hasError && cases.value == null)
           Padding(
-            padding: const EdgeInsets.only(top: Space.xl),
+            padding: const EdgeInsets.only(top: HeaderPage.overlap + Space.l),
             child: ErrorBlock(message: '${cases.error}', onRetry: () => ref.invalidate(casesProvider)),
           )
         else ...[
-          _gutter(Enter(child: _WeekStrip(cases: data)), top: Space.l),
+          _gutter(Enter(child: _WeekStrip(cases: data))),
           if (next != null)
             _gutter(
               Enter(
@@ -296,30 +308,6 @@ class _WeekStrip extends StatelessWidget {
           for (final c in jobs)
             CaseTile(c: c, note: jobNote(c)),
         ],
-      ),
-    );
-  }
-}
-
-class _RoundButton extends StatelessWidget {
-  const _RoundButton({required this.glyph, required this.label, required this.onTap});
-  final Glyph glyph;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Tooltip(
-      message: label,
-      child: Material(
-        color: c.surface,
-        shape: CircleBorder(side: BorderSide(color: c.border)),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: SizedBox.square(dimension: 46, child: Center(child: AppIcon(glyph, size: 22, semanticLabel: label))),
-        ),
       ),
     );
   }
