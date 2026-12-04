@@ -6,6 +6,7 @@ export interface AssetLocation {
   floorName: string
   roomId: number
   roomName: string
+  floorId: number
 }
 
 export interface AssetSummary {
@@ -25,11 +26,8 @@ export interface AssetSummary {
   openCases: number
 }
 
-/**
- * 'propose_change': staff of the building, put the asset in a change list (meeting note 18/11).
- * 'open_survey': staff, F5 way 2 (the asset fails often).
- */
-export type AssetAction = 'propose_change' | 'open_survey'
+/** 'propose_change': staff of the building, put the asset in a change list (meeting note 18/11). */
+export type AssetAction = 'propose_change'
 
 /** A case of the asset (G5). Status values as in features/cases. */
 export interface AssetCase {
@@ -39,7 +37,6 @@ export interface AssetCase {
   status: string
   submittedAt: string
   closedAt: string | null
-  rootCause: string | null
 }
 
 export interface AssetDetail extends AssetSummary {
@@ -51,11 +48,6 @@ export interface AssetDetail extends AssetSummary {
   /** F1 page 3 / F5: repairs in the last 12 months; from 3 the asset "fails often". */
   repairsLast12Months: number
   frequentFailure: boolean
-  /** NOT IN ERD v5 (R03): normal life of its type, in years. */
-  expectedLifeYears: number | null
-  /** NOT IN ERD v5 (A07): installed in place of / replaced by. */
-  replaces: AssetRef | null
-  replacedBy: AssetRef | null
   allowedActions: AssetAction[]
 }
 
@@ -79,12 +71,6 @@ export interface AssetFilters {
   /** name_asc, name_desc, warranty_asc or warranty_desc */
   sort?: string
   page: number
-}
-
-export interface ImportRow {
-  line: number
-  name: string
-  errors: string[]
 }
 
 export interface QrTarget {
@@ -117,15 +103,4 @@ export interface PlaceOption {
     name: string
     rooms: { id: number; name: string }[]
   }[]
-}
-
-export interface AssetRef {
-  id: number
-  name: string
-}
-
-export interface ServiceTypeOption {
-  id: number
-  groupName: string
-  name: string
 }

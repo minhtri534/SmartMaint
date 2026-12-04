@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useFieldArray, useWatch, type UseFormReturn } from 'react-hook-form'
 import {
   Button,
+  ConfirmDialog,
   controlClass,
   Dialog,
   DialogActions,
@@ -9,6 +10,7 @@ import {
   Icon,
   LoadingBlock,
   SearchInput,
+  SearchSelect,
   Select,
   TextField,
 } from '@/shared/ui'
@@ -24,6 +26,7 @@ import {
   FREQUENCY_UNITS,
   URGENCY_LABELS,
   type AssetOption,
+  type AssetTypeOption,
   type Checklist,
   type TechnicianOption,
 } from '../types'
@@ -51,24 +54,60 @@ interface RowsProps {
 }
 
 /**
- * The fields of one trigger (meeting note 01/12, decision 21): the maintenance of one kind of asset: its checklist,
- * urgency and hours, how often. Its asset rows are TriggerAssetRows (Leader 01/12, like UpKeep's "Assets & Locations":
+ * The fields of one trigger (meeting note 01/12, decision 21): the maintenance of one asset type, chosen first (Review 2:
+ * another type empties the asset rows): its checklist, urgency and hours, how often. Its asset rows are TriggerAssetRows (Leader 01/12, like UpKeep's "Assets & Locations":
  * each row is a location, an asset of it, a start and an end date, and the technician, which opens once the other four
  * are filled). Used by the new plan form (its first trigger) and the trigger form.
  */
 export function TriggerFields({
   form,
+  types,
   checklists,
 }: {
   form: UseFormReturn<TriggerFormValues>
+  types: AssetTypeOption[]
   checklists: Checklist[]
 }) {
   const {
     register,
+    control,
+    setValue,
     formState: { errors },
   } = form
+  const [typeId, rows] = useWatch({ control, name: ['assetTypeId', 'rows'] })
+  // The type waiting for a yes, because the rows of the other type would go.
+  const [nextType, setNextType] = useState<string | null>(null)
+  const changeType = (id: string) => {
+    setValue('assetTypeId', id, { shouldValidate: true })
+    setValue('rows', [])
+    setNextType(null)
+  }
+
   return (
     <div className="flex flex-col gap-4">
+      <SearchSelect
+        label="Asset type *"
+        placeholder="Type a type or a category…"
+        value={typeId}
+        error={errors.assetTypeId?.message}
+        onChange={(id) => {
+          if (id === typeId) return
+          if (rows.length > 0) setNextType(id)
+          else changeType(id)
+        }}
+        options={types.map((t) => ({
+          value: String(t.id),
+          label: `${t.categoryName} · ${t.name}`,
+        }))}
+      />
+      <ConfirmDialog
+        open={nextType !== null}
+        onClose={() => setNextType(null)}
+        title="Change asset type"
+        description={`A trigger maintains one asset type: ${rows.length === 1 ? 'the asset row is' : `the ${rows.length} asset rows are`} removed.`}
+        confirmLabel="Change type"
+        onConfirm={() => nextType !== null && changeType(nextType)}
+      />
       <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <Select
           label="Checklist *"
@@ -159,6 +198,7 @@ export function TriggerAssetRows({
   const { fields, append, remove } = useFieldArray({ control, name: 'rows' })
   const rows = useWatch({ control, name: 'rows' }) ?? []
   const [bulk, setBulk] = useState(false)
+  const typeId = useWatch({ control, name: 'assetTypeId' })
   const options = assets.data ?? []
   // One building per plan: the plan's, else the building of the first asset chosen here.
   const picked = rows.map((r) => r.assetId).filter((id) => id !== '')
@@ -180,18 +220,22 @@ export function TriggerAssetRows({
           {fields.length} {fields.length === 1 ? 'asset' : 'assets'}
         </span>
         <div className="flex gap-2">
-          <Button onClick={() => add()} disabled={!assets.data}>
+          <Button onClick={() => add()} disabled={options.length === 0}>
             <Icon name="plus" className="size-4" />
             Add row
           </Button>
-          <Button onClick={() => setBulk(true)} disabled={!assets.data}>
+          <Button onClick={() => setBulk(true)} disabled={options.length === 0}>
             <Icon name="checklist" className="size-4" />
             Bulk select assets
           </Button>
         </div>
       </div>
 
-      {assets.isPending ? (
+      {typeId === '' ? (
+        <p className="border-border rounded-control text-muted border border-dashed px-4 py-6 text-center text-sm">
+          Choose the asset type first.
+        </p>
+      ) : assets.isPending ? (
         <LoadingBlock rows={3} />
       ) : assets.error ? (
         <ErrorBlock
@@ -201,7 +245,9 @@ export function TriggerAssetRows({
         />
       ) : fields.length === 0 ? (
         <p className="border-border rounded-control text-muted border border-dashed px-4 py-6 text-center text-sm">
-          No asset yet. Add a row, or pick several with Bulk select.
+          {options.length === 0
+            ? 'No asset of this type in your buildings.'
+            : 'No asset yet. Add a row, or pick several with Bulk select.'}
         </p>
       ) : (
         <div className="border-border rounded-control overflow-hidden border">

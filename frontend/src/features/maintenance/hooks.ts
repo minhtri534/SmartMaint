@@ -24,8 +24,17 @@ export function usePlanWorkOrders(id: number) {
   })
 }
 
-export function usePlanAssets() {
-  return useQuery({ queryKey: maintenanceKeys.assets, queryFn: maintenanceApi.assets })
+export function useAssetTypeOptions() {
+  return useQuery({ queryKey: maintenanceKeys.assetTypes, queryFn: maintenanceApi.assetTypes })
+}
+
+/** The assets of one type ('' = no type chosen yet: nothing is loaded). */
+export function usePlanAssets(typeId: string) {
+  return useQuery({
+    queryKey: maintenanceKeys.assets(typeId),
+    queryFn: () => maintenanceApi.assets(typeId),
+    enabled: typeId !== '',
+  })
 }
 
 export function useTechnicianOptions() {

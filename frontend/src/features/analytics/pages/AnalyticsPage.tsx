@@ -112,7 +112,7 @@ export function AnalyticsPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Analytics"
-        description={`${formatDate(filters.from!)} – ${formatDate(filters.to!)}. Duplicates and asset surveys are not counted.`}
+        description={`${formatDate(filters.from!)} – ${formatDate(filters.to!)}. Duplicates are not counted.`}
         actions={
           <>
             <div className="flex flex-wrap items-center gap-2">
@@ -195,7 +195,7 @@ function OverviewTab({ filters, isManager }: { filters: AnalyticsFilters; isMana
 }
 
 const HELP = {
-  reported: 'Requests reported in the period. Duplicates and asset surveys are not counted.',
+  reported: 'Requests reported in the period. Duplicates are not counted.',
   firstResponse:
     "Average time from a report to the staff's first decision (approve or reject). For an emergency: from the moment it became one to the staff acknowledging it.",
   resolution:
@@ -339,11 +339,6 @@ function OverviewView({ o, isManager }: { o: Overview; isManager: boolean }) {
         <Card>
           <PanelHeader
             title="Time on hold"
-            subtitle={
-              o.avgOutsideHours === null
-                ? 'No outside work finished in the period'
-                : `Outside party: ${hours(o.avgOutsideHours)} on average`
-            }
             help="Hours cases spent on hold in the period, by why they were put on hold."
           />
           {o.holdTime.length === 0 ? (

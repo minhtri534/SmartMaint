@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { paths, qrLandingPath } from '@/app/paths'
+import { useAuth } from '@/features/auth'
 import {
   Button,
   EmptyBlock,
@@ -20,6 +21,9 @@ import { useAssetsForLabels, usePlaces } from '../hooks'
  * /qr/assets/{id}, which sends a tenant to the report form and staff to the asset (AST-07). Print with the browser.
  */
 export function QrLabelsPage() {
+  const { user } = useAuth()
+  // The staff have no asset list (meeting 07/11): they come back to the Buildings page.
+  const isStaff = user?.role === 'staff'
   const [params] = useSearchParams()
   const onlyAsset = Number(params.get('assetId')) || null
   const [buildingId, setBuildingId] = useState<number | undefined>()
@@ -32,9 +36,15 @@ export function QrLabelsPage() {
       <div className="print:hidden">
         <PageHeader
           above={
-            <LinkButton variant="ghost" to={paths.assets} className="-ml-3">
-              Assets
-            </LinkButton>
+            isStaff ? (
+              <LinkButton variant="ghost" to={paths.facilities} className="-ml-3">
+                Buildings
+              </LinkButton>
+            ) : (
+              <LinkButton variant="ghost" to={paths.assets} className="-ml-3">
+                Assets
+              </LinkButton>
+            )
           }
           title="QR labels"
           description={

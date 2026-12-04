@@ -199,7 +199,7 @@ function ChecklistForm({ item, onDone }: { item: Checklist | null; onDone: () =>
         id: item?.id ?? null,
         name: v.name,
         description: v.description || null,
-        tasks: v.tasks.map((t) => ({ name: t.name, description: null })),
+        tasks: v.tasks.map((t) => ({ name: t.name })),
       },
       { onSuccess: onDone },
     ),

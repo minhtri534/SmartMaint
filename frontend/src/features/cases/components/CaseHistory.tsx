@@ -86,8 +86,6 @@ export function RejectionList({ rejections }: { rejections: Rejection[] }) {
 
 const KIND_LABELS: Record<CasePhoto['kind'], string> = {
   report: 'Reported',
-  before: 'Before repair',
-  after: 'After repair',
   assessment: 'Assessment',
 }
 

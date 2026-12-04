@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { Link, useNavigate, useParams } from 'react-router'
 import { planDetailPath, planTriggerPath } from '@/app/paths'
 import {
@@ -18,6 +18,7 @@ import { formatDate } from '@/shared/utils/format'
 import { maintenanceApi } from '../api'
 import { TriggerAssetRows, TriggerFields } from '../components/TriggerFields'
 import {
+  useAssetTypeOptions,
   useChecklists,
   useMaintenanceMutation,
   usePlan,
@@ -33,7 +34,13 @@ import {
   triggerSchema,
   type TriggerFormValues,
 } from '../schemas'
-import type { Checklist, PlanDetail, PlanTrigger, TechnicianOption } from '../types'
+import type {
+  AssetTypeOption,
+  Checklist,
+  PlanDetail,
+  PlanTrigger,
+  TechnicianOption,
+} from '../types'
 
 /**
  * New / edit trigger of a plan (Staff). Meeting note 01/12: triggers are edited apart from the plan. Saving sends the
@@ -42,20 +49,27 @@ import type { Checklist, PlanDetail, PlanTrigger, TechnicianOption } from '../ty
 export function TriggerFormPage() {
   const params = useParams()
   const plan = usePlan(Number(params.id))
+  const types = useAssetTypeOptions()
   const checklists = useChecklists()
   const technicians = useTechnicianOptions()
-  const failed = plan.error ?? checklists.error ?? technicians.error
+  const failed = plan.error ?? types.error ?? checklists.error ?? technicians.error
   if (failed)
     return (
       <ErrorBlock
         what="the trigger form"
         message={failed.message}
         onRetry={() =>
-          void Promise.all([plan.refetch(), checklists.refetch(), technicians.refetch()])
+          void Promise.all([
+            plan.refetch(),
+            types.refetch(),
+            checklists.refetch(),
+            technicians.refetch(),
+          ])
         }
       />
     )
-  if (!plan.data || !checklists.data || !technicians.data) return <LoadingBlock rows={6} />
+  if (!plan.data || !types.data || !checklists.data || !technicians.data)
+    return <LoadingBlock rows={6} />
   const trigger =
     params.triggerId === undefined
       ? null
@@ -66,6 +80,7 @@ export function TriggerFormPage() {
     <TriggerForm
       plan={plan.data}
       trigger={trigger}
+      types={types.data}
       checklists={checklists.data}
       technicians={technicians.data}
     />
@@ -75,16 +90,17 @@ export function TriggerFormPage() {
 function TriggerForm({
   plan: p,
   trigger: t,
+  types,
   checklists,
   technicians,
 }: {
   plan: PlanDetail
   trigger: PlanTrigger | null
+  types: AssetTypeOption[]
   checklists: Checklist[]
   technicians: TechnicianOption[]
 }) {
   const navigate = useNavigate()
-  const assets = usePlanAssets()
   const index = t ? p.triggers.indexOf(t) + 1 : p.triggers.length + 1
   const save = useMaintenanceMutation((body: ReturnType<typeof toTriggerRequest>) =>
     t
@@ -95,6 +111,7 @@ function TriggerForm({
     resolver: zodResolver(triggerSchema),
     defaultValues: t
       ? {
+          assetTypeId: String(t.assetTypeId),
           checklistId: String(t.checklistId),
           priority: t.priority,
           estimatedHours: t.estimatedHours ? String(t.estimatedHours) : '',
@@ -112,6 +129,7 @@ function TriggerForm({
       : NEW_TRIGGER,
   })
   const { handleSubmit, setError, getValues, setValue } = form
+  const assets = usePlanAssets(useWatch({ control: form.control, name: 'assetTypeId' }))
 
   // The saved rows know their asset, not its room key: fill the location once the assets are loaded.
   useEffect(() => {
@@ -158,9 +176,9 @@ function TriggerForm({
       />
       <FormSection
         title={`Trigger ${index}`}
-        description="The maintenance of one kind of asset: its checklist, how often and which assets. One work order per asset at each due day."
+        description="The maintenance of one asset type: its checklist, how often and which assets. One work order per asset at each due day."
       >
-        <TriggerFields form={form} checklists={checklists} />
+        <TriggerFields form={form} types={types} checklists={checklists} />
       </FormSection>
       <FormSection
         wide

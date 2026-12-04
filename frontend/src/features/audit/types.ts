@@ -3,7 +3,7 @@ import type { Role } from '@/shared/types/role'
 /** Mirrors backend Modules/Audit/Dtos. ERD: AuditLog (+ lookup tables AuditLogTargetType / AuditLogTargetOperation). */
 
 // Same values as backend Entities/Core/AuditLog.cs (AuditTarget / AuditOperation, snake_case on the wire).
-// 16/11: F1 added building … specialty and delete / retire / import on the backend; the page crashed on them.
+// 16/11: F1 added building … specialty and delete / retire on the backend; the page crashed on them.
 export const AUDIT_TARGETS = [
   'account',
   'priority_level',
@@ -28,14 +28,12 @@ export const AUDIT_OPERATIONS = [
   'sign_in',
   'create',
   'update',
-  'change_role',
   'deactivate',
   'reactivate',
   'reset_password',
   'unlock',
   'delete',
   'retire',
-  'import',
   'action',
 ] as const
 export type AuditOperation = (typeof AUDIT_OPERATIONS)[number]
@@ -62,14 +60,12 @@ export const OPERATION_LABELS: Record<AuditOperation, string> = {
   sign_in: 'Sign-in',
   create: 'Create',
   update: 'Update',
-  change_role: 'Change role',
   deactivate: 'Deactivate',
   reactivate: 'Reactivate',
   reset_password: 'Reset password',
   unlock: 'Unlock',
   delete: 'Delete',
   retire: 'Retire',
-  import: 'Import',
   action: 'Step on',
 }
 
@@ -81,6 +77,8 @@ export interface AuditRow {
   actorName: string
   actorRole: Role
   targetType: AuditTarget
+  /** The id of the changed record (02/12); null on old rows that do not name it. */
+  targetId: number | null
   operation: AuditOperation
   /** JSON of the record before / after the change. */
   oldValue: string | null

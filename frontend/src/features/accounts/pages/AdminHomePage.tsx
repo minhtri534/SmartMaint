@@ -17,7 +17,6 @@ const OPERATION_WORDS: Record<string, string> = {
   sign_in: 'signed in',
   create: 'created',
   update: 'updated',
-  change_role: 'changed the role of',
   deactivate: 'deactivated',
   reactivate: 'reactivated',
   reset_password: 'reset the password of',

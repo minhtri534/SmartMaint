@@ -526,7 +526,6 @@ function AssetTypeFields({
       code: item?.code ?? '',
       name: item?.name ?? '',
       description: item?.description ?? '',
-      expectedLifeYears: item?.expectedLifeYears ? String(item.expectedLifeYears) : '',
     },
   )
   const { register, handleSubmit, formState } = form
@@ -540,7 +539,6 @@ function AssetTypeFields({
               ...v,
               categoryId: Number(v.categoryId),
               description: v.description || null,
-              expectedLifeYears: v.expectedLifeYears ? Number(v.expectedLifeYears) : null,
             },
           },
           { onSuccess: onDone },
@@ -564,7 +562,7 @@ function AssetTypeFields({
       </Select>
       <TextField
         label="Code"
-        hint="Used in the import file, e.g. AC-SPLIT"
+        hint="e.g. AC-SPLIT"
         error={formState.errors.code?.message}
         {...register('code')}
       />

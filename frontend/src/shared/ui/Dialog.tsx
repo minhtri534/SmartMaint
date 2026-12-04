@@ -8,7 +8,7 @@ interface DialogProps {
   onClose: () => void
   title: string
   description?: string
-  /** Wider dialogs hold a form with photos (e.g. the repair record). */
+  /** Wider dialogs hold a form with photos (e.g. a task). */
   wide?: boolean
   children: ReactNode
 }

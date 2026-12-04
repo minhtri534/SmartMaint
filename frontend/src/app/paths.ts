@@ -58,6 +58,11 @@ export const caseEditPath = (id: number) => `/cases/${id}/edit`
 export const assetDetailPath = (id: number) => `/assets/${id}`
 export const assetChangeDetailPath = (id: number) => `/asset-changes/${id}`
 export const assetChangeEditPath = (id: number) => `/asset-changes/${id}/edit`
+/** The Buildings page opened at a building, or at one floor's rooms. */
+export const facilityPath = (buildingId: number, floorId?: number) =>
+  floorId
+    ? `/facilities?building=${buildingId}&floor=${floorId}`
+    : `/facilities?building=${buildingId}`
 /** A new change list, for a building, or starting with a change of one asset. */
 /** The staff's tree editor (their draft), opened at a building, floor or room of the tree. */
 export const assetChangeDraftPath = (

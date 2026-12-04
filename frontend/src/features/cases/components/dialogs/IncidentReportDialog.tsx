@@ -60,11 +60,6 @@ function ReportForm({ caseDetail, onDone }: { caseDetail: CaseDetail; onDone: ()
       />
       <TextArea
         label="Cause and lessons *"
-        hint={
-          caseDetail.repairReport
-            ? `Technician's cause: ${caseDetail.repairReport.rootCause}`
-            : undefined
-        }
         placeholder="e.g. The pipe joints in the restrooms are 15 years old"
         rows={3}
         error={errors.lessons?.message}
