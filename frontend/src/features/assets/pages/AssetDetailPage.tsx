@@ -1,16 +1,16 @@
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import {
   assetChangeDraftPath,
-  assetDetailPath,
   caseDetailPath,
+  facilityPath,
   paths,
   qrLandingPath,
 } from '@/app/paths'
+import { useAuth } from '@/features/auth'
 import { StatusBadge } from '@/features/cases'
 import {
   Badge,
-  Button,
   Card,
   CardHeader,
   EmptyBlock,
@@ -26,7 +26,6 @@ import { qrUrl } from '../qr-url'
 import { useAsset } from '../hooks'
 import type { AssetDetail } from '../types'
 import { AssetStatus } from '../components/AssetStatus'
-import { SurveyDialog } from '../components/SurveyDialog'
 
 /**
  * AST-03 Asset detail: what it is, where, its warranty and its repair history (G5). Nobody edits it here (meeting note
@@ -48,8 +47,10 @@ export function AssetDetailPage() {
 }
 
 function AssetView({ a }: { a: AssetDetail }) {
-  const [survey, setSurvey] = useState(false)
+  const { user } = useAuth()
   const can = (x: AssetDetail['allowedActions'][number]) => a.allowedActions.includes(x)
+  // The staff have no asset list (meeting 07/11): their way back is the room's floor on the Buildings page.
+  const isStaff = user?.role === 'staff'
 
   const repairs = a.caseCount
   const finding = [
@@ -68,9 +69,19 @@ function AssetView({ a }: { a: AssetDetail }) {
     <div className="flex max-w-[960px] flex-col gap-5">
       <PageHeader
         above={
-          <LinkButton variant="ghost" to={paths.assets} className="-ml-3">
-            Assets
-          </LinkButton>
+          isStaff ? (
+            <LinkButton
+              variant="ghost"
+              to={facilityPath(a.location.buildingId, a.location.floorId)}
+              className="-ml-3"
+            >
+              {a.location.buildingName}
+            </LinkButton>
+          ) : (
+            <LinkButton variant="ghost" to={paths.assets} className="-ml-3">
+              Assets
+            </LinkButton>
+          )
         }
         title={a.name}
         description={
@@ -80,24 +91,17 @@ function AssetView({ a }: { a: AssetDetail }) {
           </>
         }
         actions={
-          <>
-            {can('open_survey') && (
-              <Button variant="secondary" onClick={() => setSurvey(true)}>
-                Open survey
-              </Button>
-            )}
-            {can('propose_change') && (
-              <LinkButton
-                variant="primary"
-                to={assetChangeDraftPath({
-                  buildingId: a.location.buildingId,
-                  roomId: a.location.roomId,
-                })}
-              >
-                Propose a change
-              </LinkButton>
-            )}
-          </>
+          can('propose_change') && (
+            <LinkButton
+              variant="primary"
+              to={assetChangeDraftPath({
+                buildingId: a.location.buildingId,
+                roomId: a.location.roomId,
+              })}
+            >
+              Propose a change
+            </LinkButton>
+          )
         }
       />
 
@@ -120,26 +124,6 @@ function AssetView({ a }: { a: AssetDetail }) {
               {a.location.floorName} · {a.location.roomName}
             </Row>
             <Row label="Added">{formatDateTime(a.createdAt)}</Row>
-            <Row label="Normal life">
-              {a.expectedLifeYears ? `${a.expectedLifeYears} years` : <Dash />}
-            </Row>
-            {a.replaces && (
-              <Row label="Replaces">
-                <Link to={assetDetailPath(a.replaces.id)} className="underline underline-offset-2">
-                  {a.replaces.name}
-                </Link>
-              </Row>
-            )}
-            {a.replacedBy && (
-              <Row label="Replaced by">
-                <Link
-                  to={assetDetailPath(a.replacedBy.id)}
-                  className="underline underline-offset-2"
-                >
-                  {a.replacedBy.name}
-                </Link>
-              </Row>
-            )}
           </dl>
         </Card>
         <Card>
@@ -192,7 +176,6 @@ function AssetView({ a }: { a: AssetDetail }) {
                   <div className="text-muted text-[13px]">
                     <span className="font-mono text-xs">{c.code}</span> ·{' '}
                     {formatDate(c.submittedAt)}
-                    {c.rootCause && <> · {c.rootCause}</>}
                   </div>
                 </div>
                 <StatusBadge status={c.status as ComponentProps<typeof StatusBadge>['status']} />
@@ -201,8 +184,6 @@ function AssetView({ a }: { a: AssetDetail }) {
           </ul>
         )}
       </Card>
-
-      {survey && <SurveyDialog asset={a} onClose={() => setSurvey(false)} />}
     </div>
   )
 }

@@ -42,6 +42,15 @@ public sealed class AccountValidatorTests
 
     [Theory]
     [Trait(TestType.Key, TestType.Boundary)]
+    [InlineData(null, false)]
+    [InlineData("  ", false)]
+    [InlineData("a@b.c", true)]
+    public void Update_EmailIsRequired(string? email, bool valid) =>
+        Assert.Equal(valid, new UpdateAccountRequestValidator()
+            .Validate(new UpdateAccountRequest("Pham Minh Duc", email, null, null, null, null)).IsValid);
+
+    [Theory]
+    [Trait(TestType.Key, TestType.Boundary)]
     [InlineData(0, false)]
     [InlineData(1, true)]
     [InlineData(720, true)]

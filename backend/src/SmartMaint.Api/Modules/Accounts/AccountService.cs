@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using SmartMaint.Api.Common.Models;
 using SmartMaint.Api.Common.Security;
 using SmartMaint.Api.Data;
@@ -71,7 +72,7 @@ internal sealed class AccountService(
         {
             var term = query.Search.Trim().ToLower();
             rows = rows.Where(a =>
-                a.Username.Contains(term) || a.FullName.ToLower().Contains(term) || (a.Email != null && a.Email.Contains(term))
+                a.Username.Contains(term) || a.FullName.ToLower().Contains(term) || a.Email.Contains(term)
                 || (a.PhoneNumber != null && a.PhoneNumber.Contains(term)));
         }
 
@@ -104,11 +105,12 @@ internal sealed class AccountService(
 
     public async Task<AccountWithPasswordResponse> CreateAsync(CreateAccountRequest request, CancellationToken cancellationToken)
     {
-        var email = NormalizeEmail(request.Email)!;
+        var email = NormalizeEmail(request.Email);
         await EnsureEmailFreeAsync(email, exceptId: null, cancellationToken);
         var phone = NormalizePhone(request.PhoneNumber);
         await EnsurePhoneFreeAsync(phone, exceptId: null, cancellationToken);
 
+        await using var transaction = await BeginTransactionAsync(cancellationToken);
         var temporaryPassword = TemporaryPassword.Generate();
         var account = Account.New(
             request.Role, await NewUsernameAsync(email, cancellationToken), request.FullName,
@@ -119,8 +121,9 @@ internal sealed class AccountService(
         await ApplyRoleDetailsAsync(account, request, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
-        audit.Record(AuditTarget.Account, AuditOperation.Create, null, await SnapshotAsync(account.Id, cancellationToken));
+        audit.Record(AuditTarget.Account, account.Id, AuditOperation.Create, null, await SnapshotAsync(account.Id, cancellationToken));
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         // The e-mail is the check that the address is right: signing in with this password proves it (Leader 24/11).
         var sent = await SendPasswordAsync(account, temporaryPassword, isNew: true, cancellationToken);
@@ -138,14 +141,16 @@ internal sealed class AccountService(
         await EnsurePhoneFreeAsync(phone, exceptId: id, cancellationToken);
 
         var before = await SnapshotAsync(id, cancellationToken);
+        await using var transaction = await BeginTransactionAsync(cancellationToken);
         account.FullName = request.FullName.Trim();
         account.Email = email;
         account.PhoneNumber = phone;
         await ApplyRoleDetailsAsync(account, request, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
-        audit.Record(AuditTarget.Account, AuditOperation.Update, before, await SnapshotAsync(id, cancellationToken));
+        audit.Record(AuditTarget.Account, id, AuditOperation.Update, before, await SnapshotAsync(id, cancellationToken));
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
 
@@ -202,7 +207,7 @@ internal sealed class AccountService(
         db.ManagerBuildingAssignments.RemoveRange(db.ManagerBuildingAssignments.Where(a => a.ManagerId == id));
         db.Notifications.RemoveRange(db.Notifications.Where(n => n.UserId == id));
         db.Accounts.Remove(account);
-        audit.Record(AuditTarget.Account, AuditOperation.Delete, before, null);
+        audit.Record(AuditTarget.Account, id, AuditOperation.Delete, before, null);
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -212,9 +217,7 @@ internal sealed class AccountService(
     /// </summary>
     private async Task<bool> SendPasswordAsync(Account account, string password, bool isNew, CancellationToken cancellationToken)
     {
-        if (account.Email is null) return false;
         var signIn = emailOptions.Value.WebUrl is { Length: > 0 } url ? $"{url.TrimEnd('/')}/login" : "the SmartMaint sign-in page";
-        var ways = account.PhoneNumber is null ? account.Email : $"{account.Email} or {account.PhoneNumber}";
         var intro = isNew
             ? "An account was made for you in SmartMaint."
             : "Your SmartMaint password was reset by an administrator.";
@@ -223,7 +226,7 @@ internal sealed class AccountService(
             "",
             intro,
             "",
-            $"Sign in at {signIn} with {ways} and this temporary password:",
+            $"Sign in at {signIn} with {account.Email} and this temporary password:",
             "",
             $"    {password}",
             "",
@@ -244,7 +247,7 @@ internal sealed class AccountService(
 
         var before = await SnapshotAsync(id, cancellationToken);
         await apply(account);
-        audit.Record(AuditTarget.Account, operation, before, Snapshot(account, before));
+        audit.Record(AuditTarget.Account, id, operation, before, Snapshot(account, before));
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
@@ -288,11 +291,15 @@ internal sealed class AccountService(
         || await db.Cases.AnyAsync(
             c => c.RequestingCustomerId == id || c.StaffId == id || c.AssignedTechnicianId == id, cancellationToken)
         || await db.TechnicianRejections.AnyAsync(r => r.TechnicianId == id, cancellationToken)
-        || await db.AuditLogs.AnyAsync(a => a.AdminId == id || a.AccountId == id, cancellationToken)
+        || await db.AuditLogs.AnyAsync(a => a.AccountId == id, cancellationToken)
         // meeting note 18/11: "data" also means a cost line, a followed case, a plan, a change list or an assistant chat
         || await db.Costs.AnyAsync(c => c.AddedById == id, cancellationToken)
         || await db.CaseFollowers.AnyAsync(f => f.CustomerId == id, cancellationToken)
+        || await db.CaseOutsideRequests.AnyAsync(r => r.RequestedById == id || r.HandedOverById == id, cancellationToken)
+        || await db.CaseNotFixedReports.AnyAsync(r => r.AnsweredById == id, cancellationToken)
+        || await db.IncidentReports.AnyAsync(r => r.ReportedById == id, cancellationToken)
         || await db.MaintenanceTriggers.AnyAsync(p => p.StaffId == id || p.ApprovingManagerId == id, cancellationToken)
+        || await db.MaintenanceWorkOrderAssets.AnyAsync(a => a.TechnicianId == id, cancellationToken)
         || await db.AssetChangeLists.AnyAsync(l => l.StaffId == id || l.ReviewerId == id, cancellationToken)
         || await db.AiConversations.AnyAsync(c => c.UserId == id, cancellationToken);
 
@@ -339,16 +346,21 @@ internal sealed class AccountService(
     {
         var current = await db.StaffBuildingAssignments.Where(a => a.StaffId == staff.Id).ToListAsync(cancellationToken);
         db.StaffBuildingAssignments.RemoveRange(current.Where(a => wanted.All(w => w.BuildingId != a.BuildingId)));
+
+        // One primary staff member per building (E8): the new primary replaces the old one, which is saved first (unique
+        // index; the caller's transaction keeps the two saves together).
+        var primaryOf = wanted.Where(w => w.IsPrimary).Select(w => w.BuildingId).ToList();
+        var replaced = await db.StaffBuildingAssignments
+            .Where(a => primaryOf.Contains(a.BuildingId) && a.IsPrimary && a.StaffId != staff.Id)
+            .ToListAsync(cancellationToken);
+        if (replaced.Count > 0)
+        {
+            replaced.ForEach(a => a.IsPrimary = false);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
         foreach (var w in wanted)
         {
-            if (w.IsPrimary)
-            {
-                // One primary staff member per building (E8): the new primary replaces the old one.
-                await db.StaffBuildingAssignments
-                    .Where(a => a.BuildingId == w.BuildingId && a.IsPrimary && a.StaffId != staff.Id)
-                    .ForEachAsync(a => a.IsPrimary = false, cancellationToken);
-            }
-
             var existing = current.SingleOrDefault(a => a.BuildingId == w.BuildingId);
             if (existing is null)
             {
@@ -385,9 +397,13 @@ internal sealed class AccountService(
         return list;
     }
 
-    private async Task EnsureEmailFreeAsync(string? email, long? exceptId, CancellationToken cancellationToken)
+    /// <summary>Null on the in-memory test database, which has no transactions.</summary>
+    private async Task<IDbContextTransaction?> BeginTransactionAsync(CancellationToken cancellationToken) =>
+        db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+
+    private async Task EnsureEmailFreeAsync(string email, long? exceptId, CancellationToken cancellationToken)
     {
-        if (email is not null && await db.Accounts.AnyAsync(a => a.Email == email && a.Id != exceptId, cancellationToken))
+        if (await db.Accounts.AnyAsync(a => a.Email == email && a.Id != exceptId, cancellationToken))
         {
             throw AccountErrors.EmailTaken();
         }
@@ -396,13 +412,14 @@ internal sealed class AccountService(
     private async Task<Account> FindAsync(long id, CancellationToken cancellationToken) =>
         await db.Accounts.SingleOrDefaultAsync(a => a.Id == id, cancellationToken) ?? throw AccountErrors.NotFound();
 
-    private static string? NormalizeEmail(string? email) => string.IsNullOrWhiteSpace(email) ? null : email.Trim().ToLowerInvariant();
+    /// <summary>The validators made sure there is one.</summary>
+    private static string NormalizeEmail(string? email) => email!.Trim().ToLowerInvariant();
 
-    /// <summary>Stored as digits (a leading + kept), so a sign-in with spaces or dashes still matches.</summary>
+    /// <summary>Stored as digits (a leading + kept), so the same number with spaces or dashes is seen as a duplicate.</summary>
     private static string? NormalizePhone(string? phone) =>
         string.IsNullOrWhiteSpace(phone) ? null : PhoneNumbers.Normalize(phone);
 
-    /// <summary>A phone number signs in (meeting note 18/11), so two accounts cannot share one.</summary>
+    /// <summary>Two accounts cannot share one phone number (meeting note 18/11; it is contact information only now).</summary>
     private async Task EnsurePhoneFreeAsync(string? phone, long? exceptId, CancellationToken cancellationToken)
     {
         if (phone is null) return;
@@ -451,12 +468,11 @@ internal sealed class AccountService(
                 .Select(s => new AssignedBuildingResponse(s.BuildingId, s.Building.Name, s.IsPrimary))
                 .ToListAsync(cancellationToken);
 
-        var hasHistory = await HasHistoryAsync(id, cancellationToken);
         var now = clock.GetUtcNow();
         return new AccountDetailResponse(
             a.Id, a.Username, a.FullName, a.Email, a.PhoneNumber, a.Role, a.Status, a.IsLockedOut(now), a.LastLoginAt,
             a.CreatedAt, a.MustChangePassword, a.IsLockedOut(now) ? a.LockedUntil : null,
-            (a as Technician)?.HourlyRate, specialties, buildings.OrderBy(b => b.BuildingName).ToList(), hasHistory,
+            (a as Technician)?.HourlyRate, specialties, buildings.OrderBy(b => b.BuildingName).ToList(),
             await AllowedActionsAsync(a, cancellationToken));
     }
 
@@ -465,7 +481,7 @@ internal sealed class AccountService(
         long Id,
         string Username,
         string FullName,
-        string? Email,
+        string Email,
         string? PhoneNumber,
         UserRole Role,
         UserStatus Status,

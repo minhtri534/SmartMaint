@@ -2,6 +2,7 @@ using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Core;
+using SmartMaint.Api.Entities.Maintenance;
 using SmartMaint.Api.Modules.AssetChanges;
 using SmartMaint.Api.Modules.AssetChanges.Dtos;
 using SmartMaint.Api.Modules.AssetChanges.Validators;
@@ -74,7 +75,7 @@ public sealed class AssetChangeTests : F1TestBase
         Assert.Empty(approved.AllowedActions);
         // 01/12: every role is audited: the manager's approval and each change it made, with the manager as the actor.
         Assert.Contains(Db.AuditLogs, a => a.TargetType == AuditTarget.AssetChangeList && a.Operation == AuditOperation.Action && a.AccountId == _manager.Id);
-        Assert.All(Db.AuditLogs, a => Assert.Null(a.AdminId));
+        Assert.DoesNotContain(Db.AuditLogs, a => a.AccountId == Admin.Id);
     }
 
     [Fact]
@@ -156,9 +157,10 @@ public sealed class AssetChangeTests : F1TestBase
         As(Staff);
         var tree = await new FacilityService(Db, Scope, Audit, Clock).GetTreeAsync(default);
         Assert.DoesNotContain(tree.SelectMany(b => b.Floors).SelectMany(f => f.Rooms), r => r.Id == Corridor.Id);
-        // a deleted room keeps its name: a new room cannot take it
-        var again = await Sut.CreateAsync(List(Line(AssetChangeKind.AddRoom, "n1") with { FloorId = Floor5.Id, Name = "Corridor 5" }), default);
-        Assert.Contains("already has a room", Assert.Single(again.Items).Problem);
+        // its name is free again (02/12)
+        var again = await SentAsync(List(Line(AssetChangeKind.AddRoom, "n1") with { FloorId = Floor5.Id, Name = "Corridor 5" }));
+        await Sut.ApproveAsync(again, default);
+        Assert.Single(Db.Rooms.Where(r => r.RoomNumber == "Corridor 5" && r.DeletedAt == null));
     }
 
     [Fact]
@@ -200,5 +202,26 @@ public sealed class AssetChangeTests : F1TestBase
         Assert.Contains(result.Errors, e => e.ErrorMessage == "Choose the room of the asset.");
         Assert.Contains(result.Errors, e => e.ErrorMessage == "Choose the asset type.");
         Assert.Contains(result.Errors, e => e.ErrorMessage == "A line key looks like n1.");
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Submit_NewTypeForAnAssetInAPlan_NamesTheLine()
+    {
+        var fan = new AssetType { CategoryId = Hvac.Id, Code = "FAN", Name = "Fan" };
+        Db.AssetTypes.Add(fan);
+        Db.MaintenanceTriggers.Add(new MaintenanceTrigger
+        {
+            Name = "Split AC service", StaffId = Staff.Id, Status = TriggerStatus.Active,
+            Details = [new MaintenanceWorkOrderDetail { AssetTypeId = SplitAc.Id, Assets = [new MaintenanceWorkOrderAsset { AssetId = Ac501.Id }] }],
+        });
+        await Db.SaveChangesAsync();
+        As(Staff);
+
+        var list = await Sut.CreateAsync(List(
+            Line(AssetChangeKind.EditAsset, "n1") with { AssetId = Ac501.Id, RoomId = Room501.Id, Name = "AC 501", TypeId = fan.Id }), default);
+
+        Assert.Contains("maintenance plan", Assert.Single(list.Items).Problem);
+        Assert.Equal("asset_change.has_problems", await ErrorCodeAsync(() => Sut.SubmitAsync(list.Id, default)));
     }
 }

@@ -23,7 +23,7 @@ internal sealed class PriorityLevelService(AppDbContext db, IAuditService audit)
         var before = ToResponse(level);
         level.SlaHours = request.SlaHours;
         var after = ToResponse(level);
-        audit.Record(AuditTarget.PriorityLevel, AuditOperation.Update, before, after);
+        audit.Record(AuditTarget.PriorityLevel, id, AuditOperation.Update, before, after);
         await db.SaveChangesAsync(cancellationToken);
         return after;
     }

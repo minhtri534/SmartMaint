@@ -61,8 +61,7 @@ export function AuthLayout() {
               Keep every building running.
             </p>
             <p className="text-muted mt-5 max-w-[42ch] text-base leading-7">
-              Repair requests, preventive maintenance and emergencies for office towers and
-              apartments.
+              Repair requests, preventive maintenance and emergencies for leased office buildings.
             </p>
           </div>
         </div>

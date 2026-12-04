@@ -12,14 +12,14 @@ internal sealed class NotificationService(AppDbContext db, ICurrentUser currentU
     /// <summary>Notifications are kept on screen for 90 days (SRS 3.4.2).</summary>
     private static readonly TimeSpan KeepFor = TimeSpan.FromDays(90);
 
-    public void Send(IEnumerable<long> userIds, string details)
+    public void Send(IEnumerable<long> userIds, string details, long? caseId = null)
     {
         var now = clock.GetUtcNow();
         // A background job (SLA reminders) has no signed-in user: then nobody is skipped.
         long? me = currentUser.IsAuthenticated ? currentUser.Id : null;
         foreach (var userId in userIds.Distinct().Where(id => id != me))
         {
-            db.Notifications.Add(new Notification { UserId = userId, Details = details, SentAt = now });
+            db.Notifications.Add(new Notification { UserId = userId, Details = details, CaseId = caseId, SentAt = now });
         }
     }
 
@@ -33,7 +33,7 @@ internal sealed class NotificationService(AppDbContext db, ICurrentUser currentU
         var items = await rows
             .OrderByDescending(n => n.SentAt).ThenByDescending(n => n.Id)
             .Skip(page.Skip).Take(page.PageSize)
-            .Select(n => new NotificationResponse(n.Id, n.Details, n.SentAt))
+            .Select(n => new NotificationResponse(n.Id, n.Details, n.SentAt, n.CaseId))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<NotificationResponse>(items, page.Page, page.PageSize, total);

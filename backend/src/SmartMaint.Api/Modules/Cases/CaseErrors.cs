@@ -40,10 +40,6 @@ internal static class CaseErrors
     public static AppException InvalidTechnician() =>
         new(ErrorKind.BadRequest, "case.invalid_technician", "Choose an active technician.");
 
-    public static AppException SurveyNotAllowed() =>
-        new(ErrorKind.BadRequest, "case.survey_not_allowed",
-            "Open a survey for an asset in use in one of your buildings that has no open survey yet.");
-
     public static AppException InvalidDuplicateTarget() =>
         new(ErrorKind.BadRequest, "case.invalid_duplicate_target",
             "Choose another open case of the same building as the one this request repeats.");
@@ -69,6 +65,10 @@ internal static class CaseErrors
 
     public static AppException InvalidFollower() =>
         new(ErrorKind.BadRequest, "case.invalid_follower", "Followers must be active customers of the case's building.");
+
+    public static AppException RepairCaseNotPreventive() =>
+        new(ErrorKind.BadRequest, "case.repair_case_preventive_only",
+            "A repair case can only be made from a checklist item of a preventive work order.");
 
     public static AppException StatusChangeNotAllowed() =>
         new(ErrorKind.Conflict, "case.status_change_not_allowed",

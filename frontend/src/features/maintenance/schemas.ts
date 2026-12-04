@@ -38,11 +38,12 @@ export const rowComplete = (
 ) => r.location !== '' && r.assetId !== '' && r.startDate !== '' && r.endDate !== ''
 
 /**
- * One trigger (meeting note 01/12, decision 21): the maintenance of one kind of asset: its checklist, urgency, hours,
- * how often, and its asset rows (each with its own dates and technician, Leader 01/12).
+ * One trigger (meeting note 01/12, decision 21): the maintenance of one asset type (chosen first, Review 2): its
+ * checklist, urgency, hours, how often, and its asset rows (each with its own dates and technician, Leader 01/12).
  */
 export const triggerSchema = z
   .object({
+    assetTypeId: z.string().min(1, 'Choose the asset type.'),
     checklistId: z.string().min(1, 'Choose a checklist.'),
     priority: z.enum(['emergency', 'high', 'normal', 'low']),
     estimatedHours: z.string().regex(/^(\d{1,2}(\.\d{1,2})?)?$/, 'Hours, e.g. 1.5.'),
@@ -96,6 +97,7 @@ export const planSchema = planFields.refine(
 export type PlanFormValues = z.infer<typeof planSchema>
 
 export const NEW_TRIGGER: TriggerFormValues = {
+  assetTypeId: '',
   checklistId: '',
   priority: 'normal',
   estimatedHours: '',
@@ -117,6 +119,7 @@ export function newRow(
 /** The form values to the API body. */
 export function toTriggerRequest(t: TriggerFormValues) {
   return {
+    assetTypeId: Number(t.assetTypeId),
     checklistId: Number(t.checklistId),
     priority: t.priority,
     estimatedHours: t.estimatedHours === '' ? null : Number(t.estimatedHours),

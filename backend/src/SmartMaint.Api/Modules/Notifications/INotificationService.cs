@@ -9,8 +9,11 @@ namespace SmartMaint.Api.Modules.Notifications;
 /// </summary>
 public interface INotificationService
 {
-    /// <summary>One row per distinct user; the signed-in user never notifies themself.</summary>
-    void Send(IEnumerable<long> userIds, string details);
+    /// <summary>
+    /// One row per distinct user; the signed-in user never notifies themself. <paramref name="caseId"/>: the case the
+    /// message is about (saved already), opened when the person clicks it.
+    /// </summary>
+    void Send(IEnumerable<long> userIds, string details, long? caseId = null);
 
     /// <summary>COM-05: the caller's notifications of the last 90 days, newest first.</summary>
     Task<PagedResult<NotificationResponse>> ListMineAsync(PageRequest page, CancellationToken cancellationToken);

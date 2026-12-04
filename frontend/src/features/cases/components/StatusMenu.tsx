@@ -90,7 +90,7 @@ function CompleteDialog({
   const complete = useCaseMutation(casesApi.complete)
   const hours = workedHoursNow(c, now)
   const open_ = c.tasks.filter((t) => t.status === 'pending').length
-  const costs = c.costs?.filter((x) => x.name !== 'Labour') ?? []
+  const costs = c.costs?.filter((x) => x.kind !== 'labour') ?? []
 
   return (
     <Dialog

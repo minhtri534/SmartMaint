@@ -1,5 +1,6 @@
 using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Core;
+using SmartMaint.Api.Entities.Maintenance;
 using SmartMaint.Api.Modules.Assets;
 using SmartMaint.Api.Modules.Assets.Dtos;
 using SmartMaint.UnitTests.Common;
@@ -172,5 +173,69 @@ public sealed class AssetServiceTests : F1TestBase
 
         Assert.True(target.IsRetired);
         Assert.False(target.CanReport);
+    }
+
+    // ----- maintenance plans and names -----
+
+    /// <summary>Puts Ac501 in a trigger of a plan with this status.</summary>
+    private async Task PlanAc501Async(TriggerStatus status)
+    {
+        Db.MaintenanceTriggers.Add(new MaintenanceTrigger
+        {
+            Name = "Split AC service", StaffId = Staff.Id, Status = status,
+            Details = [new MaintenanceWorkOrderDetail
+            {
+                AssetTypeId = SplitAc.Id, Assets = [new MaintenanceWorkOrderAsset { AssetId = Ac501.Id, StartTime = new DateOnly(2026, 11, 10) }],
+            }],
+        });
+        await Db.SaveChangesAsync();
+    }
+
+    private async Task<long> OtherTypeAsync()
+    {
+        var type = new SmartMaint.Api.Entities.Buildings.AssetType { CategoryId = Hvac.Id, Code = "FAN", Name = "Fan" };
+        Db.AssetTypes.Add(type);
+        await Db.SaveChangesAsync();
+        return type.Id;
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Delete_AssetOnlyInAPlan_Throws()
+    {
+        await PlanAc501Async(TriggerStatus.Archived);
+
+        Assert.Equal("asset.in_plan", await ErrorCodeAsync(() => Sut.DeleteAsync(Ac501.Id, default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Update_TypeOfAnAssetInAPlan_Throws()
+    {
+        await PlanAc501Async(TriggerStatus.Active);
+        var fan = await OtherTypeAsync();
+
+        Assert.Equal("asset.type_in_plan", await ErrorCodeAsync(() => Sut.UpdateAsync(Ac501.Id, NewAc("AC 501") with { TypeId = fan }, default)));
+        Assert.Equal("AC 501 new", (await Sut.UpdateAsync(Ac501.Id, NewAc("AC 501 new"), default)).Name); // the rest may change
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Update_TypeOfAnAssetInAnArchivedPlan_IsAllowed()
+    {
+        await PlanAc501Async(TriggerStatus.Archived);
+        var fan = await OtherTypeAsync();
+
+        Assert.Equal(fan, (await Sut.UpdateAsync(Ac501.Id, NewAc("AC 501") with { TypeId = fan }, default)).TypeId);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Create_NameOfARetiredAsset_CanBeUsedAgain()
+    {
+        Assert.Equal("asset.name_taken", await ErrorCodeAsync(() => Sut.CreateAsync(NewAc("AC 501"), default)));
+        await Sut.RetireAsync(Ac501.Id, default);
+
+        Assert.NotEqual(Ac501.Id, (await Sut.CreateAsync(NewAc("AC 501"), default)).Id);
     }
 }

@@ -14,7 +14,6 @@ internal sealed class CaseChecklistConfiguration : IEntityTypeConfiguration<Case
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
         builder.Property(x => x.Name).HasMaxLength(120);
         builder.Property(x => x.Description).HasMaxLength(500);
-        builder.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => x.Name).IsUnique();
     }
 }
@@ -27,7 +26,6 @@ internal sealed class ChecklistTaskConfiguration : IEntityTypeConfiguration<Chec
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
         builder.Property(x => x.Name).HasMaxLength(200);
-        builder.Property(x => x.Description).HasMaxLength(500);
         builder.HasOne(x => x.Checklist).WithMany(x => x.Tasks).HasForeignKey(x => x.ChecklistId).OnDelete(DeleteBehavior.Cascade);
     }
 }
@@ -37,14 +35,9 @@ internal sealed class MaintenanceTriggerConfiguration : IEntityTypeConfiguration
     public void Configure(EntityTypeBuilder<MaintenanceTrigger> builder)
     {
         builder.ToTable("maintenance_triggers", t =>
-        {
-            t.HasCheckConstraint("ck_maintenance_triggers_frequency", "frequency > 0");
-            t.HasCheckConstraint("ck_maintenance_triggers_lead_days", "lead_days >= 0");
-            t.HasCheckConstraint("ck_maintenance_triggers_dates", "end_date IS NULL OR start_date IS NULL OR end_date >= start_date");
-        });
+            t.HasCheckConstraint("ck_maintenance_triggers_dates", "end_date IS NULL OR end_date >= start_date"));
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
-        builder.HasLookup(x => x.FrequencyType, "frequency_type_id");
         builder.HasLookup(x => x.Status, "status_id");
         builder.Property(x => x.RejectReason).HasMaxLength(500);
         builder.Property(x => x.Name).HasMaxLength(120);
@@ -63,7 +56,6 @@ internal sealed class MaintenanceWorkOrderDetailConfiguration : IEntityTypeConfi
             t.HasCheckConstraint("ck_maintenance_work_order_details_estimated_hours", "estimated_hours IS NULL OR estimated_hours > 0");
             t.HasCheckConstraint("ck_maintenance_work_order_details_frequency", "frequency > 0");
             t.HasCheckConstraint("ck_maintenance_work_order_details_lead_days", "lead_days >= 0");
-            t.HasCheckConstraint("ck_maintenance_work_order_details_end_date", "end_date IS NULL OR end_date >= start_date");
         });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
@@ -74,8 +66,8 @@ internal sealed class MaintenanceWorkOrderDetailConfiguration : IEntityTypeConfi
         builder.Property(x => x.FrequencyType).HasDefaultValue(FrequencyUnit.Month);
         // 0 days ahead is a real value: only -1 (never set by the code) falls back to the default
         builder.Property(x => x.LeadDays).HasDefaultValue(3).HasSentinel(-1);
-        builder.Property(x => x.StartDate).HasDefaultValueSql("CURRENT_DATE");
         builder.HasOne(x => x.Trigger).WithMany(x => x.Details).HasForeignKey(x => x.TriggerId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne(x => x.AssetType).WithMany().HasForeignKey(x => x.AssetTypeId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.Checklist).WithMany().HasForeignKey(x => x.ChecklistId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.PriorityLevel).WithMany().HasForeignKey(x => x.PriorityLevelId).OnDelete(DeleteBehavior.Restrict);
     }
@@ -98,7 +90,12 @@ internal sealed class CaseTaskConfiguration : IEntityTypeConfiguration<CaseTask>
 {
     public void Configure(EntityTypeBuilder<CaseTask> builder)
     {
-        builder.ToTable("case_tasks", t => t.HasEnumCheck<TaskDoneBy>("done_by"));
+        builder.ToTable("case_tasks", t =>
+        {
+            t.HasEnumCheck<TaskDoneBy>("done_by");
+            t.HasCheckConstraint("ck_case_tasks_done", "(done_by IS NULL) = (done_at IS NULL)");
+            t.HasCheckConstraint("ck_case_tasks_repair_case", "repair_case_id <> case_id");
+        });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
         builder.Property(x => x.Name).HasMaxLength(200);
@@ -108,6 +105,8 @@ internal sealed class CaseTaskConfiguration : IEntityTypeConfiguration<CaseTask>
         builder.HasOne(x => x.Case).WithMany(x => x.Tasks).HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne(x => x.RepairCase).WithMany().HasForeignKey(x => x.RepairCaseId).OnDelete(DeleteBehavior.SetNull);
         builder.HasIndex(x => x.CaseId);
+        // A repair case is made from one failed item.
+        builder.HasIndex(x => x.RepairCaseId).IsUnique();
     }
 }
 

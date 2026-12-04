@@ -9,107 +9,66 @@ namespace SmartMaint.Api.Modules.Cases;
 /// <summary>
 /// F5 repair or replace (docs/flows/F5_Sua_Hay_Thay, Leader 02/11). The technician asks for the staff's decision with an
 /// assessment; the staff decides. Meeting 07/11: the outside party is agreed outside the system: the staff only presses
-/// "Hand to an outside party" (CaseService.WorkOrder.cs) and marks the tasks it does. The old outside-party rows
-/// (case_third_parties) are only shown; no quote, refusal or check is recorded any more.
+/// "Hand to an outside party" (CaseService.WorkOrder.cs) and marks the tasks it does; nothing about the party is recorded.
 /// </summary>
 internal sealed partial class CaseService
 {
-    /// <summary>The case is cancelled: every unfinished outside party of the old flow is cancelled.</summary>
-    private static int StopThirdParties(Case c, DateTimeOffset now)
-    {
-        var active = c.ThirdParties.Where(t => t.IsActive).ToList();
-        foreach (var t in active)
-        {
-            t.Status = OutsideWorkStatus.Cancelled;
-            t.FinishedAt = now;
-        }
-
-        return active.Count;
-    }
-
     // ----- technician -------------------------------------------------------------------------------------------
 
     /// <summary>
     /// Meeting 07/11 (replaces the assessment): the technician asks the staff to hand the job to an outside party —
-    /// description, reason and photos (kept in the assessment columns and the "assessment" photos). On Hold, clock stopped.
+    /// description, reason and photos (case_outside_requests and the "assessment" photos). On Hold, clock stopped.
     /// </summary>
     public Task<CaseDetailResponse> RequestDecisionAsync(long id, RequestDecisionRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.RequestDecision, async (c, now) =>
         {
             StopClock(c, now);
-            c.AssessmentCondition = request.Description.Trim();
-            c.AssessmentCause = request.Reason.Trim();
-            c.AssessmentRecommendation = null;
-            c.AssessedAt = now;
+            var asked = new CaseOutsideRequest
+            {
+                RequestedById = currentUser.Id,
+                Description = request.Description.Trim(),
+                Reason = request.Reason.Trim(),
+                RequestedAt = now,
+            };
+            c.OutsideRequests.Add(asked);
             c.HoldReason = HoldReason.WaitingStaffDecision;
-            c.HoldUntil = null;
             await AddPhotosAsync(c, CaseImageKind.Assessment, request.Photos, cancellationToken);
 
             notifications.Send(
                 c.StaffId is { } s ? [s] : await StaffOfBuildingAsync(c.Room.Floor.BuildingId, cancellationToken),
-                $"{c.Technician?.FullName} asks to hand {Case.CodeOf(c.Id)} \"{c.Title}\" to an outside party: {c.AssessmentCause}");
-            return $"{CaseHistoryTags.NeedsDecision}: {c.AssessmentCause}";
-        }, cancellationToken);
+                $"{c.Technician?.FullName} asks to hand {Case.CodeOf(c.Id)} \"{c.Title}\" to an outside party: {asked.Reason}",
+                c.Id);
+            return $"{CaseHistoryTags.NeedsDecision}: {asked.Reason}";
+        }, cancellationToken, CaseEventType.OutsideRequested);
 
-    /// <summary>F5 way 2: a survey case for an asset of the caller's buildings (no customer, Approved, not in the KPI).</summary>
-    public async Task<CaseDetailResponse> OpenSurveyAsync(OpenSurveyRequest request, CancellationToken cancellationToken)
+    /// <summary>
+    /// The staff hands the job to an outside party: the answer to the technician's request when the case waits for it,
+    /// otherwise a row of its own. Reads HoldReason, so call it before changing that.
+    /// </summary>
+    private void HandOver(Case c, DateTimeOffset now)
     {
-        var scope = await LoadScopeAsync(cancellationToken);
-        var asset = await db.Assets.Include(a => a.Room).ThenInclude(r => r.Floor)
-            .SingleOrDefaultAsync(a => a.Id == request.AssetId, cancellationToken);
-        var open = await db.Cases.AnyAsync(c => c.AssetId == request.AssetId && c.IsSurvey
-            && c.Status != CaseStatus.Closed && c.Status != CaseStatus.Cancelled, cancellationToken);
-        if (asset is null || asset.IsRetired || open || !scope.BuildingIds.Contains(asset.Room.Floor.BuildingId))
+        var asked = c.HoldReason == HoldReason.WaitingStaffDecision ? c.LatestOutsideRequest : null;
+        if (asked is null)
         {
-            throw CaseErrors.SurveyNotAllowed();
+            asked = new CaseOutsideRequest();
+            c.OutsideRequests.Add(asked);
         }
 
-        var category = await db.CaseCategories
-            .SingleOrDefaultAsync(x => x.Id == request.ServiceTypeId && x.ArchivedAt == null, cancellationToken)
-            ?? throw CaseErrors.UnknownServiceType();
-        var normal = await db.PriorityLevels.SingleAsync(p => p.Code == CasePriority.Normal, cancellationToken);
-
-        var now = clock.GetUtcNow();
-        var repairs = await AssetRepairStats.RepairsSinceAsync(db, asset.Id, now - AssetRepairStats.Window, cancellationToken);
-        var c = new Case
-        {
-            RoomId = asset.RoomId,
-            AssetId = asset.Id,
-            CategoryId = category.Id,
-            Title = $"Survey: {asset.Name}",
-            Description = string.IsNullOrWhiteSpace(request.Note)
-                ? $"Survey of an asset that failed {repairs} times in 12 months: repair or replace?"
-                : request.Note.Trim(),
-            Status = CaseStatus.Approved,
-            PriorityLevelId = normal.Id,
-            StaffId = currentUser.Id,
-            IsSurvey = true,
-            SubmittedAt = now,
-        };
-        c.Tasks.Add(new Entities.Maintenance.CaseTask { Name = c.Title, Status = Entities.Maintenance.CaseTaskStatus.Pending });
-        c.History.Add(new CaseStatusHistory
-        {
-            NewStatus = CaseStatus.Approved,
-            ChangedById = currentUser.Id,
-            ChangedAt = now,
-            Reason = $"Asset survey opened: {repairs} repairs in 12 months.",
-        });
-        db.Cases.Add(c);
-        await db.SaveChangesAsync(cancellationToken);
-        return await GetAsync(c.Id, cancellationToken);
+        asked.HandedOverById = currentUser.Id;
+        asked.HandedOverAt = now;
     }
 
-    // ----- decision board, replacement --------------------------------------------------------------------------
+    // ----- decision board ---------------------------------------------------------------------------------------
 
-    /// <summary>Step ③ facts for the staff (G4, G5). Only for a case on an asset that went to F5 (assessed, survey, outside party).</summary>
+    /// <summary>Step ③ facts for the staff (G4, G5). Only for a case on an asset whose technician asked for an outside party.</summary>
     private async Task<DecisionInfoResponse?> DecisionInfoAsync(Case c, CancellationToken cancellationToken)
     {
-        if (c.AssetId is not { } assetId || (c.AssessedAt is null && !c.IsSurvey && c.ThirdParties.Count == 0))
+        if (c.AssetId is not { } assetId || c.LatestOutsideRequest is null)
         {
             return null;
         }
 
-        var asset = await db.Assets.AsNoTracking().Include(a => a.Type).Include(a => a.Manufacturer)
+        var asset = await db.Assets.AsNoTracking().Include(a => a.Manufacturer)
             .SingleAsync(a => a.Id == assetId, cancellationToken);
         var now = clock.GetUtcNow();
         var since = now - AssetRepairStats.Window;
@@ -120,7 +79,6 @@ internal sealed partial class CaseService
         var age = Math.Round((decimal)(now - asset.CreatedAt).TotalDays / 365.25m, 1);
         var today = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime);
         var underWarranty = asset.WarrantyEndDate >= today;
-        var life = asset.Type.ExpectedLifeYears;
 
         var reasons = new List<string>();
         if (underWarranty)
@@ -138,20 +96,8 @@ internal sealed partial class CaseService
             reasons.Add($"{repairs} repairs in the last 12 months.");
         }
 
-        if (c.AssessmentRecommendation == TechnicianRecommendation.Replace)
-        {
-            reasons.Add("The technician recommends replacing it.");
-        }
-
-        if (life is { } years && age >= years)
-        {
-            reasons.Add($"Past its normal life ({age} of {years} years).");
-        }
-
-        var suggest = !underWarranty && (repairs >= AssetRepairStats.FrequentFailureThreshold
-            || c.AssessmentRecommendation == TechnicianRecommendation.Replace || (life is { } l && age >= l));
         return new DecisionInfoResponse(
-            repairs, reopens, age, life, asset.WarrantyEndDate, underWarranty, asset.HasCopyright,
-            asset.Manufacturer?.Name, asset.Manufacturer?.PhoneNumber, c.AssessmentRecommendation, suggest, reasons);
+            repairs, reopens, age, asset.WarrantyEndDate, underWarranty, asset.Manufacturer?.Name, asset.Manufacturer?.PhoneNumber,
+            SuggestReplace: !underWarranty && repairs >= AssetRepairStats.FrequentFailureThreshold, reasons);
     }
 }

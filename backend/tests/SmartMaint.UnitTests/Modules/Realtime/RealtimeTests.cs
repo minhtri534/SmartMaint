@@ -56,6 +56,19 @@ public sealed class RealtimeTests : CaseTestBase
     }
 
     [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Save_OnlyARatingOfTheCase_QueuesTheCase()
+    {
+        var id = await CaseAtAsync(CaseStatus.Closed);
+        Drain();
+
+        As(Customer);
+        await Sut.RateAsync(id, new RateCaseRequest(5, null), default); // the case row itself does not change
+
+        Assert.Contains(id, Drain().CaseIds);
+    }
+
+    [Fact]
     [Trait(TestType.Key, TestType.Abnormal)]
     public async Task Save_NothingRealtimeChanged_QueuesNothing()
     {
@@ -242,14 +255,36 @@ public sealed class RealtimeTests : CaseTestBase
 
     [Fact]
     [Trait(TestType.Key, TestType.Normal)]
-    public async Task ChangeListAudience_SentList_WriterAndTheBuildingsManagers()
+    public async Task ChangeListAudience_SentList_WriterAndTheManagersOfTheBuildingItTouches()
     {
+        await ManagerOfBuildingBAsync();
         var list = await ChangeListAsync(AssetChangeListStatus.Pending);
 
         var audience = Assert.Single(await Audience.ForChangeListsAsync([list.Id], default));
 
+        // the line names a floor of Tower A: the manager of Office B is not told
         Assert.Equal(new HashSet<long> { Staff.Id, Manager.Id }, audience.UserIds.ToHashSet());
     }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task ChangeListAudience_ListThatOnlyAddsABuilding_EveryActiveManager()
+    {
+        var other = await ManagerOfBuildingBAsync();
+        var list = await ChangeListAsync(AssetChangeListStatus.Pending, new AssetChangeItem
+        {
+            Position = 1, Kind = AssetChangeKind.AddBuilding, Key = "n1", Name = "Tower C",
+        });
+
+        var audience = Assert.Single(await Audience.ForChangeListsAsync([list.Id], default));
+
+        Assert.Equal(new HashSet<long> { Staff.Id, Manager.Id, other.Id }, audience.UserIds.ToHashSet());
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task ChangeListAudience_UnknownList_IsNobody() =>
+        Assert.Empty(await Audience.ForChangeListsAsync([9999], default));
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
@@ -263,14 +298,31 @@ public sealed class RealtimeTests : CaseTestBase
         Assert.Contains(list.Id, Drain().AssetChangeListIds);
     }
 
-    private async Task<AssetChangeList> ChangeListAsync(AssetChangeListStatus status)
+    private async Task<Manager> ManagerOfBuildingBAsync()
+    {
+        var manager = new Manager("managerb", "managerb", "hash", false);
+        Db.Managers.Add(manager);
+        await Db.SaveChangesAsync();
+        Db.ManagerBuildingAssignments.Add(new ManagerBuildingAssignment
+        {
+            ManagerId = manager.Id, BuildingId = Db.Floors.Single(f => f.Id == RoomB.FloorId).BuildingId,
+        });
+        await Db.SaveChangesAsync();
+        return manager;
+    }
+
+    /// <summary>By default one line: a new room on the floor of room A.</summary>
+    private async Task<AssetChangeList> ChangeListAsync(AssetChangeListStatus status, AssetChangeItem? line = null)
     {
         var list = new AssetChangeList
         {
             Title = "New rooms on floor 5",
             Status = status,
             StaffId = Staff.Id,
-            BuildingId = Db.Floors.Single(f => f.Id == RoomA.FloorId).BuildingId,
+            Items =
+            [
+                line ?? new AssetChangeItem { Position = 1, Kind = AssetChangeKind.AddRoom, Key = "n1", FloorId = RoomA.FloorId, Name = "503" },
+            ],
         };
         Db.AssetChangeLists.Add(list);
         await Db.SaveChangesAsync();

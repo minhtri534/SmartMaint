@@ -3,9 +3,9 @@ using SmartMaint.Api.Entities.Maintenance;
 namespace SmartMaint.Api.Modules.Maintenance;
 
 /// <summary>
-/// The fixed schedule of F2 (Leader 02/11), per trigger since 19/11: due days are StartDate, StartDate + 1 period,
-/// + 2 periods... until the trigger's end day. Late work never moves them (fit for inspections and fire safety). A work
-/// order is made LeadDays before its due day.
+/// The fixed schedule of F2 (Leader 02/11), per asset row since 01/12: due days are its StartTime, StartTime + 1 period
+/// of its trigger, + 2 periods... until its EndTime. Late work never moves them (fit for inspections and fire safety). A
+/// work order is made LeadDays before its due day.
 /// </summary>
 public static class MaintenanceSchedule
 {
@@ -25,7 +25,7 @@ public static class MaintenanceSchedule
     public static DateOnly? NextDue(MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger)
     {
         var next = asset.LastDueDate is { } last ? After(last, trigger) : asset.StartTime;
-        return InRange(next, asset, trigger);
+        return InRange(next, asset);
     }
 
     /// <summary>
@@ -35,7 +35,7 @@ public static class MaintenanceSchedule
     public static DateOnly? DueToGenerate(MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger, DateOnly today)
     {
         DateOnly? found = null;
-        for (var due = NextDue(asset, trigger); due is { } d && d.AddDays(-trigger.LeadDays) <= today; due = InRange(After(d, trigger), asset, trigger))
+        for (var due = NextDue(asset, trigger); due is { } d && d.AddDays(-trigger.LeadDays) <= today; due = InRange(After(d, trigger), asset))
         {
             found = d;
         }
@@ -47,12 +47,8 @@ public static class MaintenanceSchedule
     public static bool Expired(MaintenanceWorkOrderDetail trigger)
     {
         var used = trigger.Assets.Where(a => !a.Asset.IsRetired).ToList();
-        return used.All(a => EndOf(a, trigger) is not null && NextDue(a, trigger) is null);
+        return used.All(a => a.EndTime is not null && NextDue(a, trigger) is null);
     }
-
-    /// <summary>The asset row's last day (Leader 01/12: each row has one); old rows without one follow the trigger's.</summary>
-    public static DateOnly? EndOf(MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger) =>
-        asset.EndTime ?? trigger.EndDate;
 
     /// <summary>Length of one period in days (months = 30), used for "recently repaired" (G3: 10% of the period, P04).</summary>
     public static int PeriodDays(MaintenanceWorkOrderDetail trigger) => trigger.FrequencyType switch
@@ -66,6 +62,6 @@ public static class MaintenanceSchedule
     private static DateOnly After(DateOnly day, MaintenanceWorkOrderDetail trigger) =>
         AddPeriods(day, 1, trigger.Frequency, trigger.FrequencyType);
 
-    private static DateOnly? InRange(DateOnly day, MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger) =>
-        EndOf(asset, trigger) is { } end && day > end ? null : day;
+    private static DateOnly? InRange(DateOnly day, MaintenanceWorkOrderAsset asset) =>
+        asset.EndTime is { } end && day > end ? null : day;
 }

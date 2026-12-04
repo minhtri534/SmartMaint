@@ -46,7 +46,6 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
             ? existing.GroupName
             : assetType?.Name ?? GeneralGroup;
         var name = request.Name.Trim();
-        var normal = await db.PriorityLevels.AsNoTracking().SingleAsync(p => p.Code == CasePriority.Normal, cancellationToken);
         var category = await SaveAsync(
             db.CaseCategories, id, AuditTarget.CaseCategory,
             c => c.GroupName.ToLower() == group.ToLower() && c.Name.ToLower() == name.ToLower(),
@@ -56,11 +55,6 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
                 c.Name = name;
                 c.Description = Blank(request.Description);
                 c.AssetTypeId = request.AssetTypeId;
-                // The column is still required, but the customer chooses the urgency now (meeting note 18/11).
-                if (c.DefaultPriorityId == 0)
-                {
-                    c.DefaultPriorityId = normal.Id;
-                }
             },
             c => new { c.Id, c.GroupName, c.Name, c.AssetTypeId, c.ArchivedAt },
             cancellationToken);
@@ -118,8 +112,9 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
         await db.AssetTypes.AsNoTracking()
             .OrderBy(t => t.Category.CategoryName).ThenBy(t => t.Name)
             .Select(t => new AssetTypeResponse(
-                t.Id, t.CategoryId, t.Category.CategoryName, t.Code, t.Name, t.Description, t.ExpectedLifeYears,
-                db.Assets.Count(a => a.TypeId == t.Id) + db.CaseCategories.Count(c => c.AssetTypeId == t.Id),
+                t.Id, t.CategoryId, t.Category.CategoryName, t.Code, t.Name, t.Description,
+                db.Assets.Count(a => a.TypeId == t.Id) + db.CaseCategories.Count(c => c.AssetTypeId == t.Id)
+                + db.MaintenanceWorkOrderDetails.Count(d => d.AssetTypeId == t.Id) + db.AssetChangeItems.Count(i => i.TypeId == t.Id),
                 db.Assets.Count(a => a.TypeId == t.Id)))
             .ToListAsync(cancellationToken);
 
@@ -140,9 +135,8 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
                 t.Code = code;
                 t.Name = request.Name.Trim();
                 t.Description = Blank(request.Description);
-                t.ExpectedLifeYears = request.ExpectedLifeYears;
             },
-            t => new { t.Id, t.CategoryId, t.Code, t.Name, t.Description, t.ExpectedLifeYears },
+            t => new { t.Id, t.CategoryId, t.Code, t.Name, t.Description },
             cancellationToken);
         return (await ListAssetTypesAsync(cancellationToken)).Single(t => t.Id == type.Id);
     }
@@ -150,7 +144,9 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
     public Task DeleteAssetTypeAsync(long id, CancellationToken cancellationToken) =>
         DeleteAsync(db.AssetTypes, id, AuditTarget.AssetType,
             async () => await db.Assets.CountAsync(a => a.TypeId == id, cancellationToken)
-                        + await db.CaseCategories.CountAsync(c => c.AssetTypeId == id, cancellationToken),
+                        + await db.CaseCategories.CountAsync(c => c.AssetTypeId == id, cancellationToken)
+                        + await db.MaintenanceWorkOrderDetails.CountAsync(d => d.AssetTypeId == id, cancellationToken)
+                        + await db.AssetChangeItems.CountAsync(i => i.TypeId == id, cancellationToken),
             t => new { t.Id, t.Code, t.Name }, cancellationToken);
 
     // ----- manufacturers ----------------------------------------------------------------------------------------
@@ -181,7 +177,8 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
 
     public Task DeleteManufacturerAsync(long id, CancellationToken cancellationToken) =>
         DeleteAsync(db.Manufacturers, id, AuditTarget.Manufacturer,
-            () => db.Assets.CountAsync(a => a.ManufacturerId == id, cancellationToken),
+            async () => await db.Assets.CountAsync(a => a.ManufacturerId == id, cancellationToken)
+                        + await db.AssetChangeItems.CountAsync(i => i.ManufacturerId == id, cancellationToken),
             m => new { m.Id, m.Name }, cancellationToken);
 
     // ----- specialties ------------------------------------------------------------------------------------------
@@ -250,7 +247,7 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        audit.Record(target, id is null ? AuditOperation.Create : AuditOperation.Update, before, snapshot(item));
+        audit.Record(target, item.Id, id is null ? AuditOperation.Create : AuditOperation.Update, before, snapshot(item));
         await db.SaveChangesAsync(cancellationToken);
         return item;
     }
@@ -268,7 +265,7 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
         }
 
         set.Remove(item);
-        audit.Record(target, AuditOperation.Delete, snapshot(item), null);
+        audit.Record(target, id, AuditOperation.Delete, snapshot(item), null);
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -285,7 +282,7 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
 
         var before = snapshot(item);
         item.ArchivedAt = archived ? clock.GetUtcNow() : null;
-        audit.Record(target, AuditOperation.Update, before, snapshot(item));
+        audit.Record(target, id, AuditOperation.Update, before, snapshot(item));
         await db.SaveChangesAsync(cancellationToken);
     }
 

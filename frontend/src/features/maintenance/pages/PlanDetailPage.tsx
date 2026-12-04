@@ -308,7 +308,7 @@ function TriggerRow({
             Trigger {index} · {everyText(t.frequency, t.frequencyType)}
           </span>
           <span className="text-muted block text-[13px]">
-            {t.checklistName} · {URGENCY_LABELS[t.priority]} · {t.assets.length}{' '}
+            {t.assetTypeName} · {t.checklistName} · {URGENCY_LABELS[t.priority]} · {t.assets.length}{' '}
             {t.assets.length === 1 ? 'asset' : 'assets'}
           </span>
         </span>

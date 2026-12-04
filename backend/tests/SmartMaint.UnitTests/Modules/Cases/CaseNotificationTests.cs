@@ -87,4 +87,40 @@ public sealed class CaseNotificationTests : CaseTestBase
 
         Assert.Equal(0, (await Notifications.ListMineAsync(new PageRequest(), default)).TotalCount);
     }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Create_TheNotificationPointsAtTheCase()
+    {
+        var created = await NewCaseAsync();
+        As(Staff);
+
+        var page = await Notifications.ListMineAsync(new PageRequest(), default);
+
+        Assert.Equal(created.Id, page.Items[0].CaseId);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Reassign_EachPersonsNotificationPointsAtTheCaseItsTextNames()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        As(Staff);
+
+        var after = await Sut.ReassignAsync(id, new ReassignRequest(Technician2.Id), default);
+
+        var next = Db.Cases.Single(c => c.PreviousCaseId == after.Id);
+        Assert.Equal(next.Id, Db.Notifications.Single(n => n.UserId == Technician2.Id).CaseId);
+        Assert.Equal(id, Db.Notifications.OrderBy(n => n.Id).Last(n => n.UserId == Technician.Id).CaseId);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Send_AboutNoCase_HasNoCaseId()
+    {
+        Notifications.Send([Manager.Id], "Maintenance plan \"AC\" waits for your approval.");
+        await Db.SaveChangesAsync();
+
+        Assert.Null(Db.Notifications.Single(n => n.UserId == Manager.Id).CaseId);
+    }
 }

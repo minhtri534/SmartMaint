@@ -53,5 +53,4 @@ public sealed record AiActivitySummaryResponse(
     int Answered,
     int Unanswered,
     int People,
-    IReadOnlyDictionary<UserRole, int> ByRole,
     IReadOnlyDictionary<AiFeature, int> ByFeature);

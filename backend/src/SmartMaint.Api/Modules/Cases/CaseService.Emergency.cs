@@ -20,6 +20,14 @@ internal sealed partial class CaseService
         [EmergencyLogKind.Other] = "Note",
     };
 
+    private static readonly Dictionary<EmergencyLogKind, CaseEventType> LogEvents = new()
+    {
+        [EmergencyLogKind.ThirdParty] = CaseEventType.LogThirdParty,
+        [EmergencyLogKind.Workaround] = CaseEventType.LogWorkaround,
+        [EmergencyLogKind.CustomerUpdate] = CaseEventType.LogCustomerUpdate,
+        [EmergencyLogKind.Other] = CaseEventType.LogOther,
+    };
+
     /// <summary>
     /// The case is an emergency from <paramref name="now"/>: 24/7 deadline = now + the emergency SLA hours (Admin setting).
     /// <paramref name="acknowledged"/>: a staff member made it an emergency themselves, so nobody needs to be chased.
@@ -30,8 +38,7 @@ internal sealed partial class CaseService
         c.Priority = emergency;
         c.EmergencyAt = now;
         c.DueAt = now.AddHours(emergency.SlaHours);
-        c.SlaWarnedAt = null;
-        c.SlaOverdueNotifiedAt = null;
+        c.ForgetAlerts(CaseAlertKind.SlaWarning, CaseAlertKind.SlaOverdue);
         if (acknowledged)
         {
             c.AcknowledgedAt ??= now;
@@ -62,20 +69,22 @@ internal sealed partial class CaseService
                 EmergencyLogKind.Workaround or EmergencyLogKind.CustomerUpdate => c.RequestingCustomerId is { } r ? [r] : [],
                 _ => [],
             };
-            notifications.Send(to, $"{Case.CodeOf(c.Id)} \"{c.Title}\": {line}");
+            notifications.Send(to, $"{Case.CodeOf(c.Id)} \"{c.Title}\": {line}", c.Id);
             return Task.FromResult<string?>(line);
-        }, cancellationToken);
+        }, cancellationToken, LogEvents[request.Kind]);
 
     /// <summary>F4 step ⑫ (K08): optional post-incident report after closing; may be rewritten.</summary>
     public Task<CaseDetailResponse> WriteIncidentReportAsync(
         long id, IncidentReportRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.WriteIncidentReport, (c, now) =>
         {
-            var first = c.IncidentReportedAt is null;
-            c.IncidentDamage = request.Damage.Trim();
-            c.IncidentLessons = request.Lessons.Trim();
-            c.IncidentFollowUp = request.FollowUp;
-            c.IncidentReportedAt = now;
+            var first = c.IncidentReport is null;
+            var report = c.IncidentReport ??= new IncidentReport();
+            report.Damage = request.Damage.Trim();
+            report.Lessons = request.Lessons.Trim();
+            report.FollowUp = request.FollowUp;
+            report.ReportedById = currentUser.Id;
+            report.ReportedAt = now;
             return Task.FromResult<string?>(first ? "Post-incident report written." : "Post-incident report updated.");
         }, cancellationToken);
 
@@ -100,7 +109,7 @@ internal sealed partial class CaseService
         switch (action)
         {
             case CaseAction.Acknowledge:
-                notifications.Send(customer, $"{code}: {c.Staff?.FullName ?? "The building staff"} is handling your emergency.");
+                notifications.Send(customer, $"{code}: {c.Staff?.FullName ?? "The building staff"} is handling your emergency.", c.Id);
                 break;
         }
     }
@@ -118,13 +127,13 @@ internal sealed partial class CaseService
             .ToListAsync(cancellationToken);
         foreach (var m in merged)
         {
-            notifications.Send([m.CustomerId], $"{Case.CodeOf(m.Id)}: the problem you reported was fixed under {code}.");
+            notifications.Send([m.CustomerId], $"{Case.CodeOf(m.Id)}: the problem you reported was fixed under {code}.", m.Id);
         }
 
         if (CaseMapper.IsEmergencyFlow(c) && c.DueAt is { } due && c.CompletedAt > due)
         {
             notifications.Send(c.StaffId is { } s ? [s] : staffOfBuilding,
-                $"{code} \"{c.Title}\" was fixed after its deadline. Please write a post-incident report.");
+                $"{code} \"{c.Title}\" was fixed after its deadline. Please write a post-incident report.", c.Id);
         }
     }
 }

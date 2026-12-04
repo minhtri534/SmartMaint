@@ -11,6 +11,8 @@ namespace SmartMaint.Api.Modules.Cases;
 /// F4 background clocks (pages 1–2, Leader 02/11), once each per case, 24/7 (no duty roster):
 /// nobody acknowledged after 10 minutes → the backup staff of the building; after 30 minutes → its managers;
 /// a technician has not accepted 10 minutes after being assigned → remind them and the staff in charge.
+/// 03/12: a customer's Emergency request still Pending (not reviewed) 10 minutes after it was sent → every active staff
+/// member of the building; after 30 minutes → its managers. Approve, reject, cancel or another urgency end it.
 /// The deadline itself (near / overdue) is <see cref="SlaReminder"/>. Run by <see cref="EmergencyWatchJob"/>.
 /// </summary>
 public interface IEmergencyWatch
@@ -24,6 +26,8 @@ internal sealed class EmergencyWatch(AppDbContext db, INotificationService notif
     public static readonly TimeSpan BackupAfter = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan ManagerAfter = TimeSpan.FromMinutes(30);
     public static readonly TimeSpan AcceptReminderAfter = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan PendingStaffAfter = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan PendingManagerAfter = TimeSpan.FromMinutes(30);
 
     private static readonly CaseStatus[] Open =
     [
@@ -37,9 +41,12 @@ internal sealed class EmergencyWatch(AppDbContext db, INotificationService notif
         var cases = await db.Cases
             .Include(c => c.Room).ThenInclude(r => r.Floor)
             .Include(c => c.Technician)
+            .Include(c => c.Alerts)
             .Where(c => c.EmergencyAt != null && c.Priority.Code == CasePriority.Emergency && Open.Contains(c.Status)
-                        && ((c.AcknowledgedAt == null && (c.BackupAlertedAt == null || c.ManagerAlertedAt == null))
-                            || (((c.Status == CaseStatus.Approved && c.AssignedTechnicianId != null) || c.Status == CaseStatus.Reopened) && c.AcceptRemindedAt == null)))
+                        && ((c.AcknowledgedAt == null
+                             && (!c.Alerts.Any(a => a.Kind == CaseAlertKind.BackupAlert) || !c.Alerts.Any(a => a.Kind == CaseAlertKind.ManagerAlert)))
+                            || (((c.Status == CaseStatus.Approved && c.AssignedTechnicianId != null) || c.Status == CaseStatus.Reopened)
+                                && !c.Alerts.Any(a => a.Kind == CaseAlertKind.AcceptReminder))))
             .ToListAsync(cancellationToken);
 
         var sent = 0;
@@ -50,29 +57,31 @@ internal sealed class EmergencyWatch(AppDbContext db, INotificationService notif
             var waited = now - c.EmergencyAt!.Value;
             var buildingId = c.Room.Floor.BuildingId;
 
-            if (c.AcknowledgedAt is null && c.BackupAlertedAt is null && waited >= BackupAfter)
+            if (c.AcknowledgedAt is null && !c.WasAlerted(CaseAlertKind.BackupAlert) && waited >= BackupAfter)
             {
                 var primary = await CaseService.PrimaryStaffAsync(db, buildingId, primary: true, cancellationToken);
                 var backup = await CaseService.PrimaryStaffAsync(db, buildingId, primary: false, cancellationToken);
                 notifications.Send([.. primary, .. backup],
-                    $"EMERGENCY {code} \"{c.Title}\" in {where} has not been acknowledged for {(int)waited.TotalMinutes} min.");
-                c.BackupAlertedAt = now;
+                    $"EMERGENCY {code} \"{c.Title}\" in {where} has not been acknowledged for {(int)waited.TotalMinutes} min.",
+                    c.Id);
+                c.MarkAlerted(CaseAlertKind.BackupAlert, now);
                 sent++;
             }
 
-            if (c.AcknowledgedAt is null && c.ManagerAlertedAt is null && waited >= ManagerAfter)
+            if (c.AcknowledgedAt is null && !c.WasAlerted(CaseAlertKind.ManagerAlert) && waited >= ManagerAfter)
             {
                 var managers = await db.ManagerBuildingAssignments
                     .Where(a => a.BuildingId == buildingId && a.Manager.Status == UserStatus.Active)
                     .Select(a => a.ManagerId).ToListAsync(cancellationToken);
                 notifications.Send(managers,
-                    $"EMERGENCY {code} \"{c.Title}\" in {where}: nobody has acknowledged it for {(int)waited.TotalMinutes} min.");
-                c.ManagerAlertedAt = now;
-                c.BackupAlertedAt ??= now;
+                    $"EMERGENCY {code} \"{c.Title}\" in {where}: nobody has acknowledged it for {(int)waited.TotalMinutes} min.",
+                    c.Id);
+                c.MarkAlerted(CaseAlertKind.ManagerAlert, now);
+                c.MarkAlerted(CaseAlertKind.BackupAlert, now);
                 sent++;
             }
 
-            if (c.Status is CaseStatus.Approved or CaseStatus.Reopened && c.AcceptRemindedAt is null && c.AssignedTechnicianId is { } technicianId)
+            if (c.Status is CaseStatus.Approved or CaseStatus.Reopened && !c.WasAlerted(CaseAlertKind.AcceptReminder) && c.AssignedTechnicianId is { } technicianId)
             {
                 var assignedAt = await db.CaseStatusHistory
                     .Where(h => h.CaseId == c.Id && h.NewStatus == c.Status)
@@ -81,15 +90,63 @@ internal sealed class EmergencyWatch(AppDbContext db, INotificationService notif
                 if (assignedAt is { } since && now - since >= AcceptReminderAfter)
                 {
                     long[] staff = c.StaffId is { } s ? [s] : [];
-                    notifications.Send([technicianId], $"EMERGENCY {code} \"{c.Title}\" in {where} still waits for you to accept it.");
-                    notifications.Send(staff, $"{c.Technician?.FullName} has not accepted EMERGENCY {code} yet. Call them or reassign.");
-                    c.AcceptRemindedAt = now;
+                    notifications.Send([technicianId], $"EMERGENCY {code} \"{c.Title}\" in {where} still waits for you to accept it.", c.Id);
+                    notifications.Send(staff, $"{c.Technician?.FullName} has not accepted EMERGENCY {code} yet. Call them or reassign.", c.Id);
+                    c.MarkAlerted(CaseAlertKind.AcceptReminder, now);
                     sent++;
                 }
             }
         }
 
+        sent += await AlertPendingAsync(now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+        return sent;
+    }
+
+    /// <summary>A customer's Emergency request nobody has reviewed yet, counted from when it was sent (once each).</summary>
+    private async Task<int> AlertPendingAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var cases = await db.Cases
+            .Include(c => c.Room).ThenInclude(r => r.Floor)
+            .Include(c => c.Alerts)
+            .Where(c => c.Status == CaseStatus.Pending && c.Priority.Code == CasePriority.Emergency
+                        && (!c.Alerts.Any(a => a.Kind == CaseAlertKind.PendingStaffAlert)
+                            || !c.Alerts.Any(a => a.Kind == CaseAlertKind.PendingManagerAlert)))
+            .ToListAsync(cancellationToken);
+
+        var sent = 0;
+        foreach (var c in cases)
+        {
+            var code = Case.CodeOf(c.Id);
+            var where = $"{c.Room.Floor.DisplayName}, {c.Room.RoomNumber}";
+            var waited = now - c.SubmittedAt;
+            var buildingId = c.Room.Floor.BuildingId;
+
+            if (!c.WasAlerted(CaseAlertKind.PendingStaffAlert) && waited >= PendingStaffAfter)
+            {
+                var staff = await db.StaffBuildingAssignments
+                    .Where(a => a.BuildingId == buildingId && a.Staff.Status == UserStatus.Active)
+                    .Select(a => a.StaffId).ToListAsync(cancellationToken);
+                notifications.Send(staff,
+                    $"EMERGENCY request {code} \"{c.Title}\" in {where} is still waiting for review after {(int)waited.TotalMinutes} min.",
+                    c.Id);
+                c.MarkAlerted(CaseAlertKind.PendingStaffAlert, now);
+                sent++;
+            }
+
+            if (!c.WasAlerted(CaseAlertKind.PendingManagerAlert) && waited >= PendingManagerAfter)
+            {
+                var managers = await db.ManagerBuildingAssignments
+                    .Where(a => a.BuildingId == buildingId && a.Manager.Status == UserStatus.Active)
+                    .Select(a => a.ManagerId).ToListAsync(cancellationToken);
+                notifications.Send(managers,
+                    $"EMERGENCY request {code} \"{c.Title}\" in {where}: nobody has reviewed it for {(int)waited.TotalMinutes} min.",
+                    c.Id);
+                c.MarkAlerted(CaseAlertKind.PendingManagerAlert, now);
+                sent++;
+            }
+        }
+
         return sent;
     }
 }

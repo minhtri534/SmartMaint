@@ -11,6 +11,7 @@ import '../../core/format.dart';
 import '../../core/token_storage.dart';
 import '../../shared/blocks.dart';
 import '../../shared/page.dart';
+import '../auth/auth_controller.dart';
 import '../cases/cases_api.dart';
 
 /// ERD: Notifications(UserID, Details, TimeSent). No read flag and no link to the case: the text carries the case code.
@@ -34,6 +35,8 @@ class AppNotification {
 /// GET /api/notifications — the caller's own, last 90 days, newest first. New ones arrive over the realtime socket
 /// (01/12, app/realtime_bridge.dart refreshes this); a slow re-read stays as a safety net if the socket cannot connect.
 final notificationsProvider = FutureProvider<List<AppNotification>>((ref) async {
+  // Read again when another account signs in (same fix as casesProvider, 01/12).
+  ref.watch(authProvider.select((s) => s.user?.id));
   final timer = Timer(const Duration(minutes: 5), ref.invalidateSelf);
   ref.onDispose(timer.cancel);
   return ref.watch(apiClientProvider).get(
@@ -43,12 +46,15 @@ final notificationsProvider = FutureProvider<List<AppNotification>>((ref) async 
       );
 });
 
-/// "New since you last read them": the time of the newest notification read on this phone (like the web, per device).
+/// "New since you last read them": the time of the newest notification read on this phone (like the web, per device),
+/// kept per account so two people sharing a phone do not mark each other's alerts as read.
 class SeenAt extends Notifier<String> {
-  static const _key = 'smartmaint.notificationsSeenAt';
+  late String _key;
 
   @override
   String build() {
+    final user = ref.watch(authProvider.select((s) => s.user?.id));
+    _key = 'smartmaint.notificationsSeenAt.${user ?? 0}';
     ref.read(tokenStorageProvider).readPref(_key).then((v) {
       if (v != null && v.compareTo(state) > 0) state = v;
     });
@@ -84,6 +90,9 @@ class NotificationsPage extends ConsumerWidget {
 
     return LargeTitlePage(
       title: 'Notifications',
+      summary: list.value == null
+          ? null
+          : (unread == 0 ? 'Nothing new. The last 90 days are kept.' : '$unread new since you last read them.'),
       onRefresh: () async {
         ref.invalidate(casesProvider);
         ref.invalidate(notificationsProvider);
@@ -93,14 +102,13 @@ class NotificationsPage extends ConsumerWidget {
         if (unread > 0)
           TextButton(
             onPressed: () => ref.read(seenAtProvider.notifier).markSeen(items.first.sentAt),
+            style: TextButton.styleFrom(foregroundColor: colors.heroInk),
             child: const Text('Mark all read'),
           ),
       ],
       slivers: [
         SliverList.list(
           children: [
-            if (list.value != null)
-              PageSummary(unread == 0 ? 'Nothing new. The last 90 days are kept.' : '$unread new since you last read them.'),
             if (list.isLoading && list.value == null)
               const LoadingBlock(rows: 4)
             else if (list.hasError && list.value == null)

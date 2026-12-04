@@ -5,9 +5,6 @@ namespace SmartMaint.Api.Modules.Assets.Dtos;
 
 // F1 assets. Names match frontend/src/features/assets/types.ts.
 
-/// <summary>A link to another asset ("replaces" / "replaced by", kept for assets replaced earlier).</summary>
-public sealed record AssetRefResponse(long Id, string Name);
-
 /// <summary>AST-02 filters.</summary>
 public sealed record AssetListQuery : PageRequest
 {
@@ -35,7 +32,10 @@ public enum AssetListStatus
     Retired,
 }
 
-public sealed record AssetLocationResponse(long BuildingId, string BuildingName, string FloorName, long RoomId, string RoomName);
+/// <summary>Where an asset is. <see cref="FloorId"/> came last (03/12) so the web can link the staff to the room's floor on
+/// the Buildings page.</summary>
+public sealed record AssetLocationResponse(
+    long BuildingId, string BuildingName, string FloorName, long RoomId, string RoomName, long FloorId);
 
 /// <summary>One row of AST-02.</summary>
 public record AssetSummaryResponse(
@@ -56,9 +56,6 @@ public enum AssetAction
 {
     /// <summary>Staff of the building: put this asset in a change list (edit, retire or delete it there).</summary>
     ProposeChange,
-
-    /// <summary>Staff, F5 way 2: open a survey case (the asset fails often).</summary>
-    OpenSurvey,
 }
 
 /// <summary>A case of this asset (G5 maintenance history). Never sent to the Administrator (BR-11).</summary>
@@ -68,8 +65,7 @@ public sealed record AssetCaseResponse(
     string Title,
     CaseStatus Status,
     DateTimeOffset SubmittedAt,
-    DateTimeOffset? ClosedAt,
-    string? RootCause);
+    DateTimeOffset? ClosedAt);
 
 /// <summary>
 /// AST-03. <see cref="History"/> is null for the Administrator (no case content, BR-11); <see cref="CaseCount"/> is
@@ -94,9 +90,6 @@ public sealed record AssetDetailResponse(
     IReadOnlyList<AssetCaseResponse>? History,
     int RepairsLast12Months,
     bool FrequentFailure,
-    int? ExpectedLifeYears,
-    AssetRefResponse? Replaces,
-    AssetRefResponse? ReplacedBy,
     IReadOnlyList<AssetAction> AllowedActions)
     : AssetSummaryResponse(
         Id, Name, TypeId, TypeName, CategoryName, ManufacturerName, Location, WarrantyEndDate, UnderWarranty,

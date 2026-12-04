@@ -155,12 +155,17 @@ export function FacilityTreePage() {
               <tr key={r.id} className="border-rule border-b last:border-0">
                 <td className="py-3 pr-4 font-medium">{r.roomNumber}</td>
                 <td className="py-3 pr-4 text-right tabular-nums">
-                  <Link
-                    to={`${paths.assets}?roomId=${r.id}`}
-                    className="text-muted underline-offset-2 hover:underline"
-                  >
-                    {count(r.assetCount, 'asset')}
-                  </Link>
+                  {isStaff ? (
+                    // The staff have no asset list (meeting 07/11), so the count is plain text for them.
+                    <span className="text-muted">{count(r.assetCount, 'asset')}</span>
+                  ) : (
+                    <Link
+                      to={`${paths.assets}?roomId=${r.id}`}
+                      className="text-muted underline-offset-2 hover:underline"
+                    >
+                      {count(r.assetCount, 'asset')}
+                    </Link>
+                  )}
                 </td>
               </tr>
             ))}

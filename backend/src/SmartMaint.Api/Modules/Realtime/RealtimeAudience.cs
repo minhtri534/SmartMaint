@@ -3,6 +3,7 @@ using SmartMaint.Api.Data;
 using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Cases;
+using SmartMaint.Api.Modules.AssetChanges;
 
 namespace SmartMaint.Api.Modules.Realtime;
 
@@ -61,41 +62,34 @@ public sealed class RealtimeAudience(AppDbContext db)
     }
 
     /// <summary>
-    /// A change list is seen by the staff member who wrote it; once sent (not a draft) also by the managers who review
-    /// it: the managers of its building, or every manager for a list that spans several buildings.
+    /// A change list is seen by the staff member who wrote it; once sent (not a draft) also by the managers of the
+    /// buildings it touches, or every manager for a list that touches no existing building (it only adds new ones).
     /// </summary>
     public async Task<IReadOnlyList<ChangeListAudience>> ForChangeListsAsync(
         IReadOnlyCollection<long> listIds, CancellationToken cancellationToken)
     {
         if (listIds.Count == 0) return [];
-        var rows = await db.AssetChangeLists.AsNoTracking()
+        var lists = await db.AssetChangeLists.AsNoTracking()
+            .Include(l => l.Items)
             .Where(l => listIds.Contains(l.Id))
-            .Select(l => new { l.Id, l.Status, l.StaffId, l.BuildingId })
-            .ToListAsync(cancellationToken);
-        if (rows.All(r => r.Status == AssetChangeListStatus.Draft))
-        {
-            return rows.Select(r => new ChangeListAudience(r.Id, r.Status, new HashSet<long> { r.StaffId })).ToList();
-        }
-
-        var byBuilding = await db.ManagerBuildingAssignments.AsNoTracking()
-            .Select(a => new { a.BuildingId, a.ManagerId })
-            .ToListAsync(cancellationToken);
-        var everyManager = await db.Managers.AsNoTracking()
-            .Where(m => m.Status == UserStatus.Active)
-            .Select(m => m.Id)
             .ToListAsync(cancellationToken);
 
-        return rows.Select(r =>
+        var result = new List<ChangeListAudience>();
+        foreach (var list in lists)
         {
-            var users = new HashSet<long> { r.StaffId };
-            if (r.Status != AssetChangeListStatus.Draft)
+            var users = new HashSet<long> { list.StaffId };
+            if (list.Status != AssetChangeListStatus.Draft)
             {
-                users.UnionWith(r.BuildingId is { } building
-                    ? byBuilding.Where(a => a.BuildingId == building).Select(a => a.ManagerId)
-                    : everyManager);
+                var touched = await AssetChangeBuildings.TouchedAsync(db, list, cancellationToken);
+                users.UnionWith(touched.Count == 0
+                    ? await db.Managers.AsNoTracking().Where(m => m.Status == UserStatus.Active).Select(m => m.Id).ToListAsync(cancellationToken)
+                    : await db.ManagerBuildingAssignments.AsNoTracking().Where(a => touched.Contains(a.BuildingId))
+                        .Select(a => a.ManagerId).ToListAsync(cancellationToken));
             }
 
-            return new ChangeListAudience(r.Id, r.Status, users);
-        }).ToList();
+            result.Add(new ChangeListAudience(list.Id, list.Status, users));
+        }
+
+        return result;
     }
 }

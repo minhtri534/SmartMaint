@@ -116,6 +116,7 @@ function TriggerView({ p, t }: { p: PlanDetail; t: PlanTrigger }) {
             aside={t.expired ? <Badge tone="warning">Past the end date</Badge> : undefined}
           />
           <dl className="flex flex-col gap-3 text-sm">
+            <Row label="Asset type">{t.assetTypeName}</Row>
             <Row label="Checklist">
               {t.checklistName} ({t.checklistItems} {t.checklistItems === 1 ? 'item' : 'items'})
             </Row>

@@ -200,7 +200,7 @@ function AccountForm({
             <TextField
               label="Phone"
               type="tel"
-              hint="Optional; also signs in"
+              hint="Optional; contact only"
               error={errors.phoneNumber?.message}
               {...register('phoneNumber')}
             />

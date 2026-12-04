@@ -39,8 +39,8 @@ public abstract class Account : AuditableEntity
     /// <summary>Shown on every screen instead of the username.</summary>
     public string FullName { get; set; } = string.Empty;
 
-    /// <summary>Contact only (sign-in uses the username). Unique when present.</summary>
-    public string? Email { get; set; }
+    /// <summary>The sign-in name (Outscope 24) and where the temporary password goes. Required, unique, lower case.</summary>
+    public string Email { get; set; } = string.Empty;
 
     public UserStatus Status { get; set; }
 

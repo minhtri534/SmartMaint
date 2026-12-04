@@ -14,8 +14,8 @@ namespace SmartMaint.Api.Modules.Analytics;
 /// <summary>
 /// F6 numbers (ANA-01..04, MGR-01, OFF-01), one definition for every screen. Computed on request from the cases of
 /// the caller's buildings: the data of a building team is small. Move to SQL views if it grows.
-/// Not counted in the KPIs (N5): duplicates (merged into another case), surveys (F5 way 2); rejected and cancelled cases
-/// are only counted. Preventive work orders (F2) have their own block.
+/// Not counted in the KPIs (N5): duplicates (merged into another case); rejected and cancelled cases are only counted.
+/// Preventive work orders (F2) have their own block.
 /// </summary>
 internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser currentUser, IBuildingScope scope, TimeProvider clock)
     : IAnalyticsService
@@ -41,12 +41,12 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
         var incidents = cases.Where(IsIncident).ToList();
 
         var emergencies = cases.Where(c => c.EmergencyAt >= from && c.EmergencyAt < to && c.TriggerWorkOrderId == null).ToList();
-        var counted = emergencies.Where(c => c.MergedIntoCaseId == null && !c.IsSurvey).ToList();
+        var counted = emergencies.Where(c => c.MergedIntoCaseId == null).ToList();
         var emergency = new EmergencyStats(
             counted.Count,
             Average(counted.Where(c => c.AcknowledgedAt != null).Select(c => (c.AcknowledgedAt!.Value - c.EmergencyAt!.Value).TotalMinutes)),
             Average(counted.Where(c => c.CompletedAt != null).Select(c => (c.CompletedAt!.Value - c.EmergencyAt!.Value).TotalHours)),
-            cases.Sum(c => c.History.Count(h => In(h.ChangedAt, from, to) && Starts(h.Reason, CaseHistoryTags.NotAnEmergency))),
+            cases.Sum(c => c.History.Count(h => In(h.ChangedAt, from, to) && h.EventType == CaseEventType.NotAnEmergency)),
             emergencies.Count(c => c.MergedIntoCaseId != null));
 
         var due = cases.Where(c => c.TriggerWorkOrderId != null && c.DueAt >= from && c.DueAt < to && c.DueAt < now
@@ -58,10 +58,6 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             Rate(due.Count(c => c.CompletedAt <= c.DueAt), due.Count),
             inspected.Count,
             Rate(inspected.Count(c => c.Tasks.All(t => t.Status != CaseTaskStatus.Fail)), inspected.Count));
-
-        var outside = cases.SelectMany(c => c.ThirdParties)
-            .Where(t => t.FinishedAt != null && In(t.FinishedAt.Value, from, to) && t.Status == OutsideWorkStatus.Done)
-            .Select(t => (t.FinishedAt!.Value - t.CreatedAt).TotalHours);
 
         var buildings = cases
             .GroupBy(c => (c.Room.Floor.BuildingId, c.Room.Floor.Building.Name))
@@ -88,7 +84,7 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             emergency,
             preventive,
             HoldTime(cases, from, to, now),
-            Average(outside),
+            AvgOutsideHours: null,
             Weekly(incidents, period),
             buildings);
     }
@@ -97,9 +93,7 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
     {
         var reported = incidents.Where(c => In(c.SubmittedAt, from, to)).ToList();
         var done = incidents.Where(c => In(c.CompletedAt, from, to)).ToList();
-        var moves = incidents.SelectMany(c => c.History.Where(h => In(h.ChangedAt, from, to) && Starts(h.Reason, CaseHistoryTags.DeadlineMoved))
-            .Select(_ => c.Id)).ToList();
-        var rated = incidents.Where(c => c.RatedAt != null && In(c.RatedAt.Value, from, to)).ToList();
+        var rated = incidents.Where(c => In(c.Rating?.RatedAt, from, to)).ToList();
 
         return new KpiSet(
             reported.Count,
@@ -109,11 +103,8 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             Average(reported.Select(FirstResponseMinutes).Where(m => m != null).Select(m => m!.Value)),
             Average(done.Where(c => WorkStart(c) != null).Select(c => (c.CompletedAt!.Value - WorkStart(c)!.Value).TotalHours)),
             OnTime(incidents, from, to, now, c => c.DueAt),
-            OnTime(incidents, from, to, now, OriginalDue),
-            moves.Distinct().Count(),
-            moves.Count,
             Rate(done.Count(c => c.History.Any(h => h.NewStatus == CaseStatus.Reopened)), done.Count),
-            currentUser.Role == UserRole.Manager ? Average(rated.Select(c => (double)c.RatingStars!.Value)) : null,
+            currentUser.Role == UserRole.Manager ? Average(rated.Select(c => (double)c.Rating!.Stars)) : null,
             currentUser.Role == UserRole.Manager ? rated.Count : 0,
             incidents.Sum(c => c.Rejections.Count(r => In(r.RejectedAt, from, to))));
     }
@@ -169,10 +160,6 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
         return Rate(met, counted);
     }
 
-    /// <summary>The first SLA deadline, before any move: start of the clock + the SLA hours of the urgency.</summary>
-    private static DateTimeOffset? OriginalDue(Case c) =>
-        (c.EmergencyAt ?? c.StartedAt) is { } start ? start.AddHours(c.Priority.SlaHours) : null;
-
     private static List<HoldTimeRow> HoldTime(List<Case> cases, DateTimeOffset from, DateTimeOffset to, DateTimeOffset now)
     {
         var holds = new List<(string Reason, double Hours)>();
@@ -189,7 +176,7 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
                 }
 
                 var end = history.Skip(i + 1).FirstOrDefault(x => x.NewStatus != CaseStatus.OnHold)?.ChangedAt ?? now;
-                holds.Add((HoldGroup(h.Reason), (end - h.ChangedAt).TotalHours));
+                holds.Add((HoldGroup(h.EventType), (end - h.ChangedAt).TotalHours));
             }
         }
 
@@ -199,11 +186,14 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             .ToList();
     }
 
-    private static string HoldGroup(string? reason) =>
-        Starts(reason, CaseHistoryTags.WaitingParts) ? "Waiting for parts"
-        : Starts(reason, CaseHistoryTags.WaitingCustomer) ? "Waiting for the customer"
-        : Starts(reason, CaseHistoryTags.NeedsDecision) ? "Staff decision / outside party"
-        : "Other";
+    /// <summary>
+    /// A hold waits for the staff's decision and / or an outside party (one group: handing over a case that already waits
+    /// adds no history row), or the technician simply paused the work (meeting 07/11: no reason asked).
+    /// </summary>
+    private static string HoldGroup(CaseEventType type) =>
+        type is CaseEventType.OutsideRequested or CaseEventType.HandedOver
+            ? "Staff decision / outside party"
+            : "Paused by the technician";
 
     private static List<WeekPoint> Weekly(List<Case> incidents, PeriodResponse period)
     {
@@ -230,7 +220,7 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
         var (_, from, to) = Resolve(query);
         var cases = await LoadAsync(query.BuildingId, cancellationToken);
         var now = clock.GetUtcNow();
-        var work = cases.Where(c => !c.IsSurvey && c.MergedIntoCaseId == null).ToList();
+        var work = cases.Where(c => c.MergedIntoCaseId == null).ToList();
         var technicians = await db.Technicians.AsNoTracking()
             .Where(t => t.Status == UserStatus.Active)
             .Select(t => new { t.Id, t.FullName })
@@ -243,14 +233,14 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
                 var declines = work.SelectMany(c => c.Rejections)
                     .Where(r => r.TechnicianId == t.Id && In(r.RejectedAt, from, to))
                     .OrderByDescending(r => r.RejectedAt).ToList();
-                var rated = done.Where(c => c.RatingStars != null).ToList();
+                var rated = done.Where(c => c.Rating != null).ToList();
                 return new TechnicianRow(
                     new PersonRef(t.Id, t.FullName),
                     done.Count,
                     Average(done.Where(c => c.ActualCompletionHours != null).Select(c => (double)c.ActualCompletionHours!.Value)),
                     OnTime(work.Where(c => c.AssignedTechnicianId == t.Id), from, to, now, c => c.DueAt),
                     Rate(done.Count(c => c.History.Any(h => h.NewStatus == CaseStatus.Reopened)), done.Count),
-                    Average(rated.Select(c => (double)c.RatingStars!.Value)),
+                    Average(rated.Select(c => (double)c.Rating!.Stars)),
                     done.Sum(c => c.ActualCompletionHours ?? 0),
                     work.Count(c => c.AssignedTechnicianId == t.Id && Open.Contains(c.Status) && c.Status != CaseStatus.Approved),
                     declines.Count,
@@ -280,8 +270,6 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
                 Average(g.Where(c => c.CompletedAt != null && WorkStart(c) != null)
                     .Select(c => (c.CompletedAt!.Value - WorkStart(c)!.Value).TotalHours))))
             .OrderByDescending(r => r.Cases).ToList();
-        var byGroup = reported.GroupBy(c => c.Category.GroupName)
-            .Select(g => new GroupRow(g.Key, g.Count())).OrderByDescending(r => r.Cases).ToList();
         var byAssetType = reported.GroupBy(c => c.Asset?.Type.Name ?? "No asset")
             .Select(g => new GroupRow(g.Key, g.Count())).OrderByDescending(r => r.Cases).ToList();
 
@@ -296,14 +284,13 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
                     cases.Count(c => IsIncident(c) && c.AssetId == a.Id && c.SubmittedAt >= last30
                                      && c.Status is not (CaseStatus.Rejected or CaseStatus.Cancelled)),
                     Math.Round((decimal)(now - a.CreatedAt).TotalDays / 365.25m, 1),
-                    a.Type.ExpectedLifeYears,
                     a.WarrantyEndDate >= today);
             })
             .OrderByDescending(r => r.Repairs).ThenByDescending(r => r.RepairsLast30Days)
             .Take(10)
             .ToList();
 
-        return new FailuresResponse(period, byType, byGroup, byAssetType, assets);
+        return new FailuresResponse(period, byType, byAssetType, assets);
     }
 
     // ----- "Needs attention" (F6 step ④) -----------------------------------------------------------------------
@@ -314,7 +301,7 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
         var now = clock.GetUtcNow();
         var items = new List<AttentionItem>();
 
-        foreach (var c in cases.Where(c => Open.Contains(c.Status) && !c.IsSurvey && c.MergedIntoCaseId == null))
+        foreach (var c in cases.Where(c => Open.Contains(c.Status) && c.MergedIntoCaseId == null))
         {
             var code = Case.CodeOf(c.Id);
             if (c.TriggerWorkOrderId is not null && c.DueAt < now)
@@ -350,20 +337,29 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
                     $"{code} \"{c.Title}\" has been on hold for {(int)(now - since).TotalDays} days.", c.Id, code, c.AssetId, null, null, since));
             }
 
-            var moves = c.History.Count(h => Starts(h.Reason, CaseHistoryTags.DeadlineMoved));
+            var moves = c.History.Count(h => h.EventType == CaseEventType.DeadlineMoved);
             if (moves >= 2)
             {
                 items.Add(new AttentionItem(AttentionKind.ExtendedTwice,
                     $"The deadline of {code} \"{c.Title}\" moved {moves} times.", c.Id, code, c.AssetId, null, null,
-                    c.History.Where(h => Starts(h.Reason, CaseHistoryTags.DeadlineMoved)).Max(h => h.ChangedAt)));
+                    c.History.Where(h => h.EventType == CaseEventType.DeadlineMoved).Max(h => h.ChangedAt)));
             }
         }
 
-        foreach (var c in cases.Where(c => c.Status == CaseStatus.Closed && c.NotFixedAt != null))
+        // 03/12: a customer's Emergency request still not reviewed (Pending) after the staff were reminded (10 min).
+        foreach (var c in cases.Where(c => c.Status == CaseStatus.Pending && c.Priority.Code == CasePriority.Emergency
+                                           && now - c.SubmittedAt >= EmergencyWatch.PendingStaffAfter))
+        {
+            var code = Case.CodeOf(c.Id);
+            items.Add(new AttentionItem(AttentionKind.EmergencyNotAcknowledged,
+                $"Emergency request {code} \"{c.Title}\" is not reviewed yet.", c.Id, code, c.AssetId, null, null, c.SubmittedAt));
+        }
+
+        foreach (var c in cases.Where(c => c.Status == CaseStatus.Closed && c.OpenNotFixedReport != null))
         {
             var code = Case.CodeOf(c.Id);
             items.Add(new AttentionItem(AttentionKind.NotFixedReport,
-                $"The customer says {code} \"{c.Title}\" is still not fixed.", c.Id, code, c.AssetId, null, null, c.NotFixedAt));
+                $"The customer says {code} \"{c.Title}\" is still not fixed.", c.Id, code, c.AssetId, null, null, c.OpenNotFixedReport!.ReportedAt));
         }
 
         var month = now.AddDays(-30);
@@ -428,20 +424,19 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             .Include(c => c.Technician)
             .Include(c => c.Asset).ThenInclude(a => a!.Type)
             .Include(c => c.TriggerWorkOrder)
+            .Include(c => c.Rating)
+            .Include(c => c.NotFixedReports)
             .Include(c => c.History).ThenInclude(h => h.ChangedBy)
             .Include(c => c.Costs)
             .Include(c => c.Rejections).ThenInclude(r => r.Technician)
-            .Include(c => c.ThirdParties)
             .Include(c => c.Tasks)
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
     }
 
-    private static bool IsIncident(Case c) => c.TriggerWorkOrderId == null && !c.IsSurvey && c.MergedIntoCaseId == null;
+    private static bool IsIncident(Case c) => c.TriggerWorkOrderId == null && c.MergedIntoCaseId == null;
 
     private static bool In(DateTimeOffset? at, DateTimeOffset from, DateTimeOffset to) => at >= from && at < to;
-
-    private static bool Starts(string? reason, string tag) => reason?.StartsWith(tag, StringComparison.Ordinal) == true;
 
     private static double? Average(IEnumerable<double> values)
     {

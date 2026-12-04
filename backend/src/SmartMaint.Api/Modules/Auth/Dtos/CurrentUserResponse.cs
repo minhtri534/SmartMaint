@@ -5,7 +5,7 @@ namespace SmartMaint.Api.Modules.Auth.Dtos;
 public sealed record CurrentUserResponse(
     long Id,
     string Username,
-    string? Email,
+    string Email,
     string FullName,
     UserRole Role,
     bool MustChangePassword,

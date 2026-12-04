@@ -2683,3 +2683,1693 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161147_RelaxLeftoverColumns') THEN
+    ALTER TABLE rooms ALTER COLUMN is_common_area SET DEFAULT false;
+    ALTER TABLE case_categories
+        ALTER COLUMN is_emergency SET DEFAULT false,
+        ALTER COLUMN photo_required SET DEFAULT false;
+    ALTER TABLE maintenance_triggers
+        ALTER COLUMN frequency SET DEFAULT 1,
+        ALTER COLUMN frequency_type_id SET DEFAULT 3,
+        ALTER COLUMN lead_days SET DEFAULT 3;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161147_RelaxLeftoverColumns') THEN
+    DO $relax$
+    DECLARE
+        normal_id   bigint := (SELECT id FROM priority_levels WHERE code = 'normal');
+        category_id bigint;
+    BEGIN
+        IF normal_id IS NULL THEN
+            RETURN;
+        END IF;
+
+        EXECUTE format('ALTER TABLE case_categories ALTER COLUMN default_priority_id SET DEFAULT %s', normal_id);
+
+        INSERT INTO case_categories (group_name, name, default_priority_id, archived_at)
+        VALUES ('General', 'Preventive maintenance', normal_id, now())
+        ON CONFLICT (group_name, name) DO NOTHING;
+        SELECT c.id INTO category_id FROM case_categories c
+        WHERE c.group_name = 'General' AND c.name = 'Preventive maintenance';
+        EXECUTE format('ALTER TABLE case_checklists ALTER COLUMN category_id SET DEFAULT %s', category_id);
+    END
+    $relax$;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161147_RelaxLeftoverColumns') THEN
+    -- the actor of an audit row
+    UPDATE audit_logs SET account_id = admin_id WHERE account_id IS NULL AND admin_id IS NOT NULL;
+
+    -- an asset row without its own last day followed its trigger's
+    UPDATE maintenance_work_order_assets AS a
+    SET end_time = d.end_date
+    FROM maintenance_work_order_details AS d
+    WHERE d.id = a.work_order_detail_id AND a.end_time IS NULL AND d.end_date IS NOT NULL;
+
+    -- photo kinds and hold reasons nothing writes any more
+    UPDATE case_images SET kind = 'report' WHERE kind IN ('before', 'after');
+    UPDATE cases SET hold_reason = NULL WHERE hold_reason IN ('waiting_parts', 'waiting_customer');
+
+    -- a case is continued by one case at most (unique in DropLeftovers). The app cannot make two; if a race ever
+    -- did, the first one keeps the link
+    UPDATE cases AS c
+    SET previous_case_id = NULL
+    WHERE EXISTS (SELECT 1 FROM cases x WHERE x.previous_case_id = c.previous_case_id AND x.id < c.id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161147_RelaxLeftoverColumns') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261202161147_RelaxLeftoverColumns', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    -- the actor of an audit row
+    UPDATE audit_logs SET account_id = admin_id WHERE account_id IS NULL AND admin_id IS NOT NULL;
+
+    -- an asset row without its own last day followed its trigger's
+    UPDATE maintenance_work_order_assets AS a
+    SET end_time = d.end_date
+    FROM maintenance_work_order_details AS d
+    WHERE d.id = a.work_order_detail_id AND a.end_time IS NULL AND d.end_date IS NOT NULL;
+
+    -- photo kinds and hold reasons nothing writes any more
+    UPDATE case_images SET kind = 'report' WHERE kind IN ('before', 'after');
+    UPDATE cases SET hold_reason = NULL WHERE hold_reason IN ('waiting_parts', 'waiting_customer');
+
+    -- a case is continued by one case at most (unique in DropLeftovers). The app cannot make two; if a race ever
+    -- did, the first one keeps the link
+    UPDATE cases AS c
+    SET previous_case_id = NULL
+    WHERE EXISTS (SELECT 1 FROM cases x WHERE x.previous_case_id = c.previous_case_id AND x.id < c.id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE asset_change_lists DROP CONSTRAINT fk_asset_change_lists_buildings_building_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE assets DROP CONSTRAINT fk_assets_assets_replaces_asset_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE audit_logs DROP CONSTRAINT fk_audit_logs_admins_admin_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE case_categories DROP CONSTRAINT fk_case_categories_priority_levels_default_priority_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE case_checklists DROP CONSTRAINT fk_case_checklists_case_categories_category_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE customers DROP CONSTRAINT fk_customers_rooms_room_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE maintenance_triggers DROP CONSTRAINT fk_maintenance_triggers_frequency_types_frequency_type_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    DROP TABLE asset_replacement_requests;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    DROP TABLE case_third_parties;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE maintenance_work_order_details DROP CONSTRAINT ck_maintenance_work_order_details_end_date;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    DROP INDEX ix_maintenance_triggers_frequency_type_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE maintenance_triggers DROP CONSTRAINT ck_maintenance_triggers_frequency;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE maintenance_triggers DROP CONSTRAINT ck_maintenance_triggers_lead_days;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    DROP INDEX ix_customers_room_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    DROP INDEX ix_cases_previous_case_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP CONSTRAINT ck_cases_assessment_recommendation;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP CONSTRAINT ck_cases_estimated_completion_hours;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP CONSTRAINT ck_cases_hold_reason;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE case_images DROP CONSTRAINT ck_case_images_kind;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    DROP INDEX ix_case_checklists_category_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    DROP INDEX ix_case_categories_default_priority_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    DROP INDEX ix_audit_logs_admin_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    DROP INDEX ix_assets_replaces_asset_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE asset_types DROP CONSTRAINT ck_asset_types_expected_life_years;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    DROP INDEX ix_asset_change_lists_building_id_status;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    DELETE FROM audit_log_target_operations AS o
+    WHERE o.id IN (4, 11) AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.operation_id = o.id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE rooms DROP COLUMN is_common_area;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE maintenance_work_order_details DROP COLUMN end_date;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE maintenance_work_order_details DROP COLUMN start_date;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE maintenance_triggers DROP COLUMN frequency;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE maintenance_triggers DROP COLUMN frequency_type_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE maintenance_triggers DROP COLUMN lead_days;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE customers DROP COLUMN room_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE checklist_tasks DROP COLUMN description;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP COLUMN assessment_recommendation;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP COLUMN estimated_completion_hours;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP COLUMN hold_until;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP COLUMN is_survey;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP COLUMN made_safe_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP COLUMN parts_used;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP COLUMN reassigned_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP COLUMN replacement_model;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP COLUMN replacement_serial;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases DROP COLUMN root_cause;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE case_images DROP COLUMN notes;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE case_checklists DROP COLUMN category_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE case_categories DROP COLUMN default_priority_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE case_categories DROP COLUMN is_emergency;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE case_categories DROP COLUMN photo_required;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE audit_logs DROP COLUMN admin_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE assets DROP COLUMN replaces_asset_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE asset_types DROP COLUMN expected_life_years;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE asset_change_lists DROP COLUMN building_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE ai_conversations DROP COLUMN context_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE audit_logs ALTER COLUMN account_id SET NOT NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    CREATE UNIQUE INDEX ix_cases_previous_case_id ON cases (previous_case_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE cases ADD CONSTRAINT ck_cases_hold_reason CHECK (hold_reason IN ('waiting_staff_decision', 'waiting_third_party'));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    ALTER TABLE case_images ADD CONSTRAINT ck_case_images_kind CHECK (kind IN ('report', 'assessment'));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202161746_DropLeftovers') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261202161746_DropLeftovers', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE TABLE case_alerts (
+        case_id bigint NOT NULL,
+        kind character varying(32) NOT NULL,
+        sent_at timestamp with time zone NOT NULL,
+        CONSTRAINT pk_case_alerts PRIMARY KEY (case_id, kind),
+        CONSTRAINT ck_case_alerts_kind CHECK (kind IN ('sla_warning', 'sla_overdue', 'accept_reminder', 'backup_alert', 'manager_alert')),
+        CONSTRAINT fk_case_alerts_cases_case_id FOREIGN KEY (case_id) REFERENCES cases (id) ON DELETE CASCADE
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE TABLE case_not_fixed_reports (
+        id bigint GENERATED ALWAYS AS IDENTITY,
+        case_id bigint NOT NULL,
+        reason character varying(500) NOT NULL,
+        reported_at timestamp with time zone NOT NULL,
+        answer character varying(32),
+        answer_note character varying(500),
+        answered_by_id bigint,
+        answered_at timestamp with time zone,
+        CONSTRAINT pk_case_not_fixed_reports PRIMARY KEY (id),
+        CONSTRAINT ck_case_not_fixed_reports_answer CHECK (answer IN ('reopened', 'declined')),
+        CONSTRAINT ck_case_not_fixed_reports_answered CHECK ((answer IS NULL) = (answered_at IS NULL)),
+        CONSTRAINT fk_case_not_fixed_reports_cases_case_id FOREIGN KEY (case_id) REFERENCES cases (id) ON DELETE CASCADE,
+        CONSTRAINT fk_case_not_fixed_reports_staff_answered_by_id FOREIGN KEY (answered_by_id) REFERENCES staff (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE TABLE case_outside_requests (
+        id bigint GENERATED ALWAYS AS IDENTITY,
+        case_id bigint NOT NULL,
+        requested_by_id bigint,
+        description character varying(1000),
+        reason character varying(1000),
+        requested_at timestamp with time zone,
+        handed_over_by_id bigint,
+        handed_over_at timestamp with time zone,
+        created_at timestamp with time zone NOT NULL DEFAULT (now()),
+        updated_at timestamp with time zone NOT NULL DEFAULT (now()),
+        CONSTRAINT pk_case_outside_requests PRIMARY KEY (id),
+        CONSTRAINT ck_case_outside_requests_moment CHECK (requested_at IS NOT NULL OR handed_over_at IS NOT NULL),
+        CONSTRAINT ck_case_outside_requests_request CHECK (requested_at IS NULL OR (description IS NOT NULL AND reason IS NOT NULL)),
+        CONSTRAINT fk_case_outside_requests_cases_case_id FOREIGN KEY (case_id) REFERENCES cases (id) ON DELETE CASCADE,
+        CONSTRAINT fk_case_outside_requests_staff_handed_over_by_id FOREIGN KEY (handed_over_by_id) REFERENCES staff (id) ON DELETE RESTRICT,
+        CONSTRAINT fk_case_outside_requests_technicians_requested_by_id FOREIGN KEY (requested_by_id) REFERENCES technicians (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE TABLE case_ratings (
+        case_id bigint NOT NULL,
+        stars integer NOT NULL,
+        comment character varying(500),
+        rated_at timestamp with time zone NOT NULL,
+        CONSTRAINT pk_case_ratings PRIMARY KEY (case_id),
+        CONSTRAINT ck_case_ratings_stars CHECK (stars BETWEEN 1 AND 5),
+        CONSTRAINT fk_case_ratings_cases_case_id FOREIGN KEY (case_id) REFERENCES cases (id) ON DELETE CASCADE
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE TABLE incident_reports (
+        case_id bigint NOT NULL,
+        damage character varying(1000) NOT NULL,
+        lessons character varying(1000) NOT NULL,
+        follow_up character varying(32) NOT NULL,
+        reported_by_id bigint,
+        reported_at timestamp with time zone NOT NULL,
+        CONSTRAINT pk_incident_reports PRIMARY KEY (case_id),
+        CONSTRAINT ck_incident_reports_follow_up CHECK (follow_up IN ('none', 'preventive_plan', 'replacement_review')),
+        CONSTRAINT fk_incident_reports_cases_case_id FOREIGN KEY (case_id) REFERENCES cases (id) ON DELETE CASCADE,
+        CONSTRAINT fk_incident_reports_staff_reported_by_id FOREIGN KEY (reported_by_id) REFERENCES staff (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE INDEX ix_case_not_fixed_reports_answered_by_id ON case_not_fixed_reports (answered_by_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE INDEX ix_case_not_fixed_reports_case_id ON case_not_fixed_reports (case_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE UNIQUE INDEX ix_case_not_fixed_reports_open ON case_not_fixed_reports (case_id) WHERE answer IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE INDEX ix_case_outside_requests_case_id ON case_outside_requests (case_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE INDEX ix_case_outside_requests_handed_over_by_id ON case_outside_requests (handed_over_by_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE INDEX ix_case_outside_requests_requested_by_id ON case_outside_requests (requested_by_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE INDEX ix_incident_reports_reported_by_id ON incident_reports (reported_by_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    ALTER TABLE case_alerts ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE case_outside_requests ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE case_not_fixed_reports ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE incident_reports ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE case_ratings ENABLE ROW LEVEL SECURITY;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    CREATE TABLE case_sheets_copied (
+        case_id                 bigint PRIMARY KEY REFERENCES cases (id) ON DELETE CASCADE,
+        sla_warned_at           timestamptz,
+        sla_overdue_notified_at timestamptz,
+        accept_reminded_at      timestamptz,
+        backup_alerted_at       timestamptz,
+        manager_alerted_at      timestamptz,
+        not_fixed_at            timestamptz
+    );
+    ALTER TABLE case_sheets_copied ENABLE ROW LEVEL SECURITY;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    LOCK TABLE cases IN SHARE ROW EXCLUSIVE MODE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    INSERT INTO case_alerts (case_id, kind, sent_at)
+    SELECT x.case_id, x.kind, x.now_at
+    FROM (SELECT c.id AS case_id, v.kind, v.now_at, v.copied_at
+    FROM cases AS c
+    LEFT JOIN case_sheets_copied AS s ON s.case_id = c.id
+    CROSS JOIN LATERAL (VALUES
+        ('sla_warning',     c.sla_warned_at,           s.sla_warned_at),
+        ('sla_overdue',     c.sla_overdue_notified_at, s.sla_overdue_notified_at),
+        ('accept_reminder', c.accept_reminded_at,      s.accept_reminded_at),
+        ('backup_alert',    c.backup_alerted_at,       s.backup_alerted_at),
+        ('manager_alert',   c.manager_alerted_at,      s.manager_alerted_at)
+    ) AS v(kind, now_at, copied_at)
+    WHERE v.now_at IS DISTINCT FROM v.copied_at) AS x
+    WHERE x.now_at IS NOT NULL
+    ON CONFLICT (case_id, kind) DO UPDATE SET sent_at = GREATEST(case_alerts.sent_at, EXCLUDED.sent_at);
+
+    DELETE FROM case_alerts AS a
+    USING (SELECT c.id AS case_id, v.kind, v.now_at, v.copied_at
+    FROM cases AS c
+    LEFT JOIN case_sheets_copied AS s ON s.case_id = c.id
+    CROSS JOIN LATERAL (VALUES
+        ('sla_warning',     c.sla_warned_at,           s.sla_warned_at),
+        ('sla_overdue',     c.sla_overdue_notified_at, s.sla_overdue_notified_at),
+        ('accept_reminder', c.accept_reminded_at,      s.accept_reminded_at),
+        ('backup_alert',    c.backup_alerted_at,       s.backup_alerted_at),
+        ('manager_alert',   c.manager_alerted_at,      s.manager_alerted_at)
+    ) AS v(kind, now_at, copied_at)
+    WHERE v.now_at IS DISTINCT FROM v.copied_at) AS x
+    WHERE a.case_id = x.case_id AND a.kind = x.kind AND x.now_at IS NULL AND a.sent_at = x.copied_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    INSERT INTO case_outside_requests (case_id, requested_by_id, description, reason, requested_at)
+    SELECT c.id,
+           (SELECT h.changed_by_id
+            FROM case_status_history h JOIN technicians t ON t.id = h.changed_by_id
+            WHERE h.case_id = c.id AND h.changed_at = c.assessed_at
+            LIMIT 1),
+           COALESCE(c.assessment_condition, ''), COALESCE(c.assessment_cause, ''), c.assessed_at
+    FROM cases AS c
+    WHERE c.assessed_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM case_outside_requests r WHERE r.case_id = c.id AND r.requested_at = c.assessed_at);
+
+    -- a hand-over answers the request before it
+    UPDATE case_outside_requests AS r
+    SET handed_over_at = c.outsourced_at,
+        handed_over_by_id = (SELECT h.changed_by_id
+                             FROM case_status_history h JOIN staff s ON s.id = h.changed_by_id
+                             WHERE h.case_id = c.id AND h.changed_at = c.outsourced_at
+                             LIMIT 1)
+    FROM cases AS c
+    WHERE c.id = r.case_id AND c.outsourced_at IS NOT NULL AND r.handed_over_at IS NULL
+      AND r.id = (SELECT x.id FROM case_outside_requests x
+                  WHERE x.case_id = c.id AND x.requested_at <= c.outsourced_at
+                  ORDER BY x.requested_at DESC, x.id DESC
+                  LIMIT 1)
+      AND NOT EXISTS (SELECT 1 FROM case_outside_requests x WHERE x.case_id = c.id AND x.handed_over_at = c.outsourced_at);
+
+    -- or stands alone
+    INSERT INTO case_outside_requests (case_id, handed_over_by_id, handed_over_at)
+    SELECT c.id,
+           (SELECT h.changed_by_id
+            FROM case_status_history h JOIN staff s ON s.id = h.changed_by_id
+            WHERE h.case_id = c.id AND h.changed_at = c.outsourced_at
+            LIMIT 1),
+           c.outsourced_at
+    FROM cases AS c
+    WHERE c.outsourced_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM case_outside_requests r WHERE r.case_id = c.id AND r.handed_over_at = c.outsourced_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    UPDATE case_not_fixed_reports AS r
+    SET answer = CASE WHEN h.changed_at IS NULL THEN 'declined' ELSE 'reopened' END,
+        answered_at = COALESCE(h.changed_at, c.updated_at),
+        answered_by_id = (SELECT st.id FROM staff st WHERE st.id = h.changed_by_id)
+    FROM cases AS c
+    JOIN case_sheets_copied AS s ON s.case_id = c.id
+    LEFT JOIN LATERAL (
+        SELECT x.changed_at, x.changed_by_id
+        FROM case_status_history x
+        WHERE x.case_id = c.id AND x.changed_at >= s.not_fixed_at
+          AND x.new_status_id = (SELECT id FROM case_statuses WHERE name = 'reopened')
+        ORDER BY x.changed_at
+        LIMIT 1) AS h ON true
+    WHERE r.case_id = c.id AND r.answer IS NULL AND r.reported_at = s.not_fixed_at
+      AND c.not_fixed_at IS DISTINCT FROM s.not_fixed_at;
+
+    -- DO NOTHING: both APIs took a report of the same case; the open one stays
+    INSERT INTO case_not_fixed_reports (case_id, reason, reported_at)
+    SELECT c.id, COALESCE(c.not_fixed_reason, ''), c.not_fixed_at
+    FROM cases AS c
+    WHERE c.not_fixed_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM case_not_fixed_reports r WHERE r.case_id = c.id AND r.reported_at = c.not_fixed_at)
+    ON CONFLICT DO NOTHING;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    INSERT INTO incident_reports (case_id, damage, lessons, follow_up, reported_at)
+    SELECT c.id, COALESCE(c.incident_damage, ''), COALESCE(c.incident_lessons, ''), COALESCE(c.incident_follow_up, 'none'),
+           c.incident_reported_at
+    FROM cases AS c
+    WHERE c.incident_reported_at IS NOT NULL
+    ON CONFLICT (case_id) DO UPDATE
+    SET damage = EXCLUDED.damage, lessons = EXCLUDED.lessons, follow_up = EXCLUDED.follow_up,
+        reported_by_id = NULL, reported_at = EXCLUDED.reported_at
+    WHERE EXCLUDED.reported_at > incident_reports.reported_at;
+
+    INSERT INTO case_ratings (case_id, stars, comment, rated_at)
+    SELECT c.id, c.rating_stars, c.rating_comment, COALESCE(c.rated_at, c.closed_at, c.updated_at)
+    FROM cases AS c
+    WHERE c.rating_stars IS NOT NULL
+    ON CONFLICT (case_id) DO NOTHING;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    DELETE FROM case_sheets_copied;
+    INSERT INTO case_sheets_copied
+    SELECT id, sla_warned_at, sla_overdue_notified_at, accept_reminded_at, backup_alerted_at, manager_alerted_at, not_fixed_at
+    FROM cases
+    WHERE num_nonnulls(sla_warned_at, sla_overdue_notified_at, accept_reminded_at, backup_alerted_at,
+                       manager_alerted_at, not_fixed_at) > 0;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164011_AddCaseSheets') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261202164011_AddCaseSheets', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    LOCK TABLE cases IN SHARE ROW EXCLUSIVE MODE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    INSERT INTO case_alerts (case_id, kind, sent_at)
+    SELECT x.case_id, x.kind, x.now_at
+    FROM (SELECT c.id AS case_id, v.kind, v.now_at, v.copied_at
+    FROM cases AS c
+    LEFT JOIN case_sheets_copied AS s ON s.case_id = c.id
+    CROSS JOIN LATERAL (VALUES
+        ('sla_warning',     c.sla_warned_at,           s.sla_warned_at),
+        ('sla_overdue',     c.sla_overdue_notified_at, s.sla_overdue_notified_at),
+        ('accept_reminder', c.accept_reminded_at,      s.accept_reminded_at),
+        ('backup_alert',    c.backup_alerted_at,       s.backup_alerted_at),
+        ('manager_alert',   c.manager_alerted_at,      s.manager_alerted_at)
+    ) AS v(kind, now_at, copied_at)
+    WHERE v.now_at IS DISTINCT FROM v.copied_at) AS x
+    WHERE x.now_at IS NOT NULL
+    ON CONFLICT (case_id, kind) DO UPDATE SET sent_at = GREATEST(case_alerts.sent_at, EXCLUDED.sent_at);
+
+    DELETE FROM case_alerts AS a
+    USING (SELECT c.id AS case_id, v.kind, v.now_at, v.copied_at
+    FROM cases AS c
+    LEFT JOIN case_sheets_copied AS s ON s.case_id = c.id
+    CROSS JOIN LATERAL (VALUES
+        ('sla_warning',     c.sla_warned_at,           s.sla_warned_at),
+        ('sla_overdue',     c.sla_overdue_notified_at, s.sla_overdue_notified_at),
+        ('accept_reminder', c.accept_reminded_at,      s.accept_reminded_at),
+        ('backup_alert',    c.backup_alerted_at,       s.backup_alerted_at),
+        ('manager_alert',   c.manager_alerted_at,      s.manager_alerted_at)
+    ) AS v(kind, now_at, copied_at)
+    WHERE v.now_at IS DISTINCT FROM v.copied_at) AS x
+    WHERE a.case_id = x.case_id AND a.kind = x.kind AND x.now_at IS NULL AND a.sent_at = x.copied_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    INSERT INTO case_outside_requests (case_id, requested_by_id, description, reason, requested_at)
+    SELECT c.id,
+           (SELECT h.changed_by_id
+            FROM case_status_history h JOIN technicians t ON t.id = h.changed_by_id
+            WHERE h.case_id = c.id AND h.changed_at = c.assessed_at
+            LIMIT 1),
+           COALESCE(c.assessment_condition, ''), COALESCE(c.assessment_cause, ''), c.assessed_at
+    FROM cases AS c
+    WHERE c.assessed_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM case_outside_requests r WHERE r.case_id = c.id AND r.requested_at = c.assessed_at);
+
+    -- a hand-over answers the request before it
+    UPDATE case_outside_requests AS r
+    SET handed_over_at = c.outsourced_at,
+        handed_over_by_id = (SELECT h.changed_by_id
+                             FROM case_status_history h JOIN staff s ON s.id = h.changed_by_id
+                             WHERE h.case_id = c.id AND h.changed_at = c.outsourced_at
+                             LIMIT 1)
+    FROM cases AS c
+    WHERE c.id = r.case_id AND c.outsourced_at IS NOT NULL AND r.handed_over_at IS NULL
+      AND r.id = (SELECT x.id FROM case_outside_requests x
+                  WHERE x.case_id = c.id AND x.requested_at <= c.outsourced_at
+                  ORDER BY x.requested_at DESC, x.id DESC
+                  LIMIT 1)
+      AND NOT EXISTS (SELECT 1 FROM case_outside_requests x WHERE x.case_id = c.id AND x.handed_over_at = c.outsourced_at);
+
+    -- or stands alone
+    INSERT INTO case_outside_requests (case_id, handed_over_by_id, handed_over_at)
+    SELECT c.id,
+           (SELECT h.changed_by_id
+            FROM case_status_history h JOIN staff s ON s.id = h.changed_by_id
+            WHERE h.case_id = c.id AND h.changed_at = c.outsourced_at
+            LIMIT 1),
+           c.outsourced_at
+    FROM cases AS c
+    WHERE c.outsourced_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM case_outside_requests r WHERE r.case_id = c.id AND r.handed_over_at = c.outsourced_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    UPDATE case_not_fixed_reports AS r
+    SET answer = CASE WHEN h.changed_at IS NULL THEN 'declined' ELSE 'reopened' END,
+        answered_at = COALESCE(h.changed_at, c.updated_at),
+        answered_by_id = (SELECT st.id FROM staff st WHERE st.id = h.changed_by_id)
+    FROM cases AS c
+    JOIN case_sheets_copied AS s ON s.case_id = c.id
+    LEFT JOIN LATERAL (
+        SELECT x.changed_at, x.changed_by_id
+        FROM case_status_history x
+        WHERE x.case_id = c.id AND x.changed_at >= s.not_fixed_at
+          AND x.new_status_id = (SELECT id FROM case_statuses WHERE name = 'reopened')
+        ORDER BY x.changed_at
+        LIMIT 1) AS h ON true
+    WHERE r.case_id = c.id AND r.answer IS NULL AND r.reported_at = s.not_fixed_at
+      AND c.not_fixed_at IS DISTINCT FROM s.not_fixed_at;
+
+    -- DO NOTHING: both APIs took a report of the same case; the open one stays
+    INSERT INTO case_not_fixed_reports (case_id, reason, reported_at)
+    SELECT c.id, COALESCE(c.not_fixed_reason, ''), c.not_fixed_at
+    FROM cases AS c
+    WHERE c.not_fixed_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM case_not_fixed_reports r WHERE r.case_id = c.id AND r.reported_at = c.not_fixed_at)
+    ON CONFLICT DO NOTHING;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    INSERT INTO incident_reports (case_id, damage, lessons, follow_up, reported_at)
+    SELECT c.id, COALESCE(c.incident_damage, ''), COALESCE(c.incident_lessons, ''), COALESCE(c.incident_follow_up, 'none'),
+           c.incident_reported_at
+    FROM cases AS c
+    WHERE c.incident_reported_at IS NOT NULL
+    ON CONFLICT (case_id) DO UPDATE
+    SET damage = EXCLUDED.damage, lessons = EXCLUDED.lessons, follow_up = EXCLUDED.follow_up,
+        reported_by_id = NULL, reported_at = EXCLUDED.reported_at
+    WHERE EXCLUDED.reported_at > incident_reports.reported_at;
+
+    INSERT INTO case_ratings (case_id, stars, comment, rated_at)
+    SELECT c.id, c.rating_stars, c.rating_comment, COALESCE(c.rated_at, c.closed_at, c.updated_at)
+    FROM cases AS c
+    WHERE c.rating_stars IS NOT NULL
+    ON CONFLICT (case_id) DO NOTHING;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    DROP TABLE case_sheets_copied;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP CONSTRAINT ck_cases_incident_follow_up;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP CONSTRAINT ck_cases_rating_stars;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN accept_reminded_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN assessed_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN assessment_cause;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN assessment_condition;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN backup_alerted_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN incident_damage;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN incident_follow_up;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN incident_lessons;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN incident_reported_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN manager_alerted_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN not_fixed_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN not_fixed_reason;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN outsourced_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN rated_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN rating_comment;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN rating_stars;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN sla_overdue_notified_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    ALTER TABLE cases DROP COLUMN sla_warned_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202164018_DropCaseSheetColumns') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261202164018_DropCaseSheetColumns', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    DROP INDEX ix_audit_logs_target_type_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    ALTER TABLE notifications ADD case_id bigint;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    ALTER TABLE maintenance_work_order_details ADD asset_type_id bigint;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    ALTER TABLE costs ADD kind character varying(32) NOT NULL DEFAULT 'other';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    ALTER TABLE case_status_history ADD event_type character varying(32) NOT NULL DEFAULT 'status_change';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    ALTER TABLE audit_logs ADD target_id bigint;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    CREATE INDEX ix_notifications_case_id ON notifications (case_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    CREATE INDEX ix_maintenance_work_order_details_asset_type_id ON maintenance_work_order_details (asset_type_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    ALTER TABLE costs ADD CONSTRAINT ck_costs_kind CHECK (kind IN ('other', 'labour'));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    ALTER TABLE case_status_history ADD CONSTRAINT ck_case_status_history_event_type CHECK (event_type IN ('status_change', 'deadline_moved', 'not_an_emergency', 'outside_requested', 'handed_over', 'log_third_party', 'log_workaround', 'log_customer_update', 'log_other'));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    CREATE INDEX ix_audit_logs_target_type_id_target_id ON audit_logs (target_type_id, target_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    ALTER TABLE maintenance_work_order_details ADD CONSTRAINT fk_maintenance_work_order_details_asset_types_asset_type_id FOREIGN KEY (asset_type_id) REFERENCES asset_types (id) ON DELETE RESTRICT;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    ALTER TABLE notifications ADD CONSTRAINT fk_notifications_cases_case_id FOREIGN KEY (case_id) REFERENCES cases (id) ON DELETE CASCADE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    UPDATE maintenance_work_order_details AS d
+    SET asset_type_id = (SELECT a.type_id
+                         FROM maintenance_work_order_assets x JOIN assets a ON a.id = x.asset_id
+                         WHERE x.work_order_detail_id = d.id
+                         GROUP BY a.type_id
+                         ORDER BY count(*) DESC, a.type_id
+                         LIMIT 1)
+    WHERE NOT EXISTS (SELECT 1
+                      FROM maintenance_work_order_assets x JOIN assets a ON a.id = x.asset_id
+                      WHERE x.work_order_detail_id = d.id AND a.type_id = d.asset_type_id)
+      AND EXISTS (SELECT 1 FROM maintenance_work_order_assets x WHERE x.work_order_detail_id = d.id);
+
+    UPDATE maintenance_work_order_details
+    SET asset_type_id = (SELECT min(id) FROM asset_types)
+    WHERE asset_type_id IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    UPDATE audit_logs
+    SET target_id = COALESCE(
+        substring(COALESCE(new_value, old_value) from '^\{"id":(\d{1,18})[,}]'),
+        substring(COALESCE(new_value, old_value) from '^\{"code":"C[SL]-(\d{1,18})"'))::bigint
+    WHERE target_id IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    UPDATE notifications AS n
+    SET case_id = c.id
+    FROM cases AS c
+    WHERE n.case_id IS NULL AND c.id = substring(n.details from '\mCS-(\d{6,18})\M')::bigint;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    UPDATE case_status_history AS h
+    SET event_type = x.event_type
+    FROM (SELECT id,
+                 CASE
+                     WHEN reason LIKE 'Not an emergency%' THEN 'not_an_emergency'
+                     WHEN on_hold AND reason LIKE 'Needs the staff''s decision%' THEN 'outside_requested'
+                     WHEN on_hold AND reason LIKE 'Handed to an outside party%' THEN 'handed_over'
+                     WHEN kept AND reason LIKE 'Deadline moved%' THEN 'deadline_moved'
+                     WHEN kept AND reason LIKE 'Third party called: %' THEN 'log_third_party'
+                     WHEN kept AND reason LIKE 'Temporary measure: %' THEN 'log_workaround'
+                     WHEN kept AND reason LIKE 'Update for the customer: %' THEN 'log_customer_update'
+                     WHEN kept AND reason LIKE 'Note: %' THEN 'log_other'
+                 END AS event_type
+          FROM (SELECT r.id, r.reason,
+                       s.name = 'on_hold' AS on_hold,
+                       r.new_status_id = LAG(r.new_status_id) OVER (PARTITION BY r.case_id ORDER BY r.changed_at, r.id) AS kept
+                FROM case_status_history r JOIN case_statuses s ON s.id = r.new_status_id) AS rows) AS x
+    WHERE h.id = x.id AND x.event_type IS NOT NULL AND h.event_type = 'status_change';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    UPDATE costs SET kind = 'labour'
+    WHERE kind = 'other' AND name = 'Labour' AND receipt_code IS NULL AND receipt_image IS NULL AND added_by_id IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    UPDATE accounts SET email = username || '@no-email.invalid' WHERE email IS NULL OR btrim(email) = '';
+
+    UPDATE maintenance_triggers AS p
+    SET name = left(COALESCE(
+        (SELECT concat_ws(' · ', c.name, b.name)
+         FROM maintenance_work_order_details d
+         JOIN case_checklists c ON c.id = d.checklist_id
+         LEFT JOIN maintenance_work_order_assets x ON x.work_order_detail_id = d.id
+         LEFT JOIN assets a ON a.id = x.asset_id
+         LEFT JOIN rooms r ON r.id = a.room_id
+         LEFT JOIN floors f ON f.id = r.floor_id
+         LEFT JOIN buildings b ON b.id = f.building_id
+         WHERE d.trigger_id = p.id
+         ORDER BY d.id, b.name
+         LIMIT 1), 'Maintenance plan'), 120)
+    WHERE p.name IS NULL OR btrim(p.name) = '';
+
+    UPDATE maintenance_triggers AS p
+    SET start_date = LEAST(
+        COALESCE((SELECT min(x.start_time)
+                  FROM maintenance_work_order_details d
+                  JOIN maintenance_work_order_assets x ON x.work_order_detail_id = d.id
+                  WHERE d.trigger_id = p.id), p.created_at::date),
+        p.end_date)
+    WHERE p.start_date IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    DO $default$
+    DECLARE
+        first_type bigint := (SELECT min(id) FROM asset_types);
+    BEGIN
+        IF first_type IS NOT NULL THEN
+            EXECUTE format('ALTER TABLE maintenance_work_order_details ALTER COLUMN asset_type_id SET DEFAULT %s', first_type);
+        END IF;
+    END
+    $default$;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202249_AddLinksAndTypes') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261202202249_AddLinksAndTypes', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    UPDATE maintenance_work_order_details AS d
+    SET asset_type_id = (SELECT a.type_id
+                         FROM maintenance_work_order_assets x JOIN assets a ON a.id = x.asset_id
+                         WHERE x.work_order_detail_id = d.id
+                         GROUP BY a.type_id
+                         ORDER BY count(*) DESC, a.type_id
+                         LIMIT 1)
+    WHERE NOT EXISTS (SELECT 1
+                      FROM maintenance_work_order_assets x JOIN assets a ON a.id = x.asset_id
+                      WHERE x.work_order_detail_id = d.id AND a.type_id = d.asset_type_id)
+      AND EXISTS (SELECT 1 FROM maintenance_work_order_assets x WHERE x.work_order_detail_id = d.id);
+
+    UPDATE maintenance_work_order_details
+    SET asset_type_id = (SELECT min(id) FROM asset_types)
+    WHERE asset_type_id IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    UPDATE audit_logs
+    SET target_id = COALESCE(
+        substring(COALESCE(new_value, old_value) from '^\{"id":(\d{1,18})[,}]'),
+        substring(COALESCE(new_value, old_value) from '^\{"code":"C[SL]-(\d{1,18})"'))::bigint
+    WHERE target_id IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    UPDATE notifications AS n
+    SET case_id = c.id
+    FROM cases AS c
+    WHERE n.case_id IS NULL AND c.id = substring(n.details from '\mCS-(\d{6,18})\M')::bigint;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    UPDATE case_status_history AS h
+    SET event_type = x.event_type
+    FROM (SELECT id,
+                 CASE
+                     WHEN reason LIKE 'Not an emergency%' THEN 'not_an_emergency'
+                     WHEN on_hold AND reason LIKE 'Needs the staff''s decision%' THEN 'outside_requested'
+                     WHEN on_hold AND reason LIKE 'Handed to an outside party%' THEN 'handed_over'
+                     WHEN kept AND reason LIKE 'Deadline moved%' THEN 'deadline_moved'
+                     WHEN kept AND reason LIKE 'Third party called: %' THEN 'log_third_party'
+                     WHEN kept AND reason LIKE 'Temporary measure: %' THEN 'log_workaround'
+                     WHEN kept AND reason LIKE 'Update for the customer: %' THEN 'log_customer_update'
+                     WHEN kept AND reason LIKE 'Note: %' THEN 'log_other'
+                 END AS event_type
+          FROM (SELECT r.id, r.reason,
+                       s.name = 'on_hold' AS on_hold,
+                       r.new_status_id = LAG(r.new_status_id) OVER (PARTITION BY r.case_id ORDER BY r.changed_at, r.id) AS kept
+                FROM case_status_history r JOIN case_statuses s ON s.id = r.new_status_id) AS rows) AS x
+    WHERE h.id = x.id AND x.event_type IS NOT NULL AND h.event_type = 'status_change';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    UPDATE costs SET kind = 'labour'
+    WHERE kind = 'other' AND name = 'Labour' AND receipt_code IS NULL AND receipt_image IS NULL AND added_by_id IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    UPDATE accounts SET email = username || '@no-email.invalid' WHERE email IS NULL OR btrim(email) = '';
+
+    UPDATE maintenance_triggers AS p
+    SET name = left(COALESCE(
+        (SELECT concat_ws(' · ', c.name, b.name)
+         FROM maintenance_work_order_details d
+         JOIN case_checklists c ON c.id = d.checklist_id
+         LEFT JOIN maintenance_work_order_assets x ON x.work_order_detail_id = d.id
+         LEFT JOIN assets a ON a.id = x.asset_id
+         LEFT JOIN rooms r ON r.id = a.room_id
+         LEFT JOIN floors f ON f.id = r.floor_id
+         LEFT JOIN buildings b ON b.id = f.building_id
+         WHERE d.trigger_id = p.id
+         ORDER BY d.id, b.name
+         LIMIT 1), 'Maintenance plan'), 120)
+    WHERE p.name IS NULL OR btrim(p.name) = '';
+
+    UPDATE maintenance_triggers AS p
+    SET start_date = LEAST(
+        COALESCE((SELECT min(x.start_time)
+                  FROM maintenance_work_order_details d
+                  JOIN maintenance_work_order_assets x ON x.work_order_detail_id = d.id
+                  WHERE d.trigger_id = p.id), p.created_at::date),
+        p.end_date)
+    WHERE p.start_date IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE maintenance_work_order_details ALTER COLUMN asset_type_id DROP DEFAULT;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    -- one primary staff member per building: an active one first, then the first account
+    UPDATE staff_building_assignments AS s
+    SET is_primary = false
+    FROM (SELECT x.staff_id, x.building_id,
+                 row_number() OVER (PARTITION BY x.building_id ORDER BY (a.status = 'active') DESC, x.staff_id) AS place
+          FROM staff_building_assignments x JOIN accounts a ON a.id = x.staff_id
+          WHERE x.is_primary) AS p
+    WHERE p.staff_id = s.staff_id AND p.building_id = s.building_id AND p.place > 1;
+
+    -- no case links to itself
+    UPDATE cases SET previous_case_id = NULL WHERE previous_case_id = id;
+    UPDATE cases SET merged_into_case_id = NULL WHERE merged_into_case_id = id;
+    UPDATE case_tasks SET repair_case_id = NULL WHERE repair_case_id = case_id;
+
+    -- a repair case comes from one task: the first keeps the link
+    UPDATE case_tasks AS t SET repair_case_id = NULL
+    WHERE EXISTS (SELECT 1 FROM case_tasks x WHERE x.repair_case_id = t.repair_case_id AND x.id < t.id);
+
+    -- who finished a task and when go together
+    UPDATE case_tasks SET done_at = updated_at WHERE done_by IS NOT NULL AND done_at IS NULL;
+    UPDATE case_tasks SET done_by = 'technician' WHERE done_by IS NULL AND done_at IS NOT NULL;
+
+    -- an unknown AI feature was shown as the chat
+    UPDATE ai_conversations SET context_type = 'chat'
+    WHERE context_type NOT IN ('case_request', 'chat', 'technician_suggestion');
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    DROP INDEX ix_rooms_floor_id_room_number;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE maintenance_triggers DROP CONSTRAINT ck_maintenance_triggers_dates;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    DROP INDEX ix_floors_building_id_floor_number;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    DROP INDEX ix_case_tasks_repair_case_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    DROP INDEX ix_buildings_name;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    DROP INDEX ix_assets_room_id_name;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE maintenance_work_order_details ALTER COLUMN asset_type_id SET NOT NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE maintenance_triggers ALTER COLUMN start_date SET NOT NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE maintenance_triggers ALTER COLUMN name SET NOT NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE accounts ALTER COLUMN email SET NOT NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    CREATE UNIQUE INDEX ix_staff_building_assignments_primary ON staff_building_assignments (building_id) WHERE is_primary;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    CREATE UNIQUE INDEX ix_rooms_floor_id_room_number ON rooms (floor_id, room_number) WHERE deleted_at IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE maintenance_triggers ADD CONSTRAINT ck_maintenance_triggers_dates CHECK (end_date IS NULL OR end_date >= start_date);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    CREATE UNIQUE INDEX ix_floors_building_id_floor_number ON floors (building_id, floor_number) WHERE deleted_at IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE cases ADD CONSTRAINT ck_cases_merged_into_case CHECK (merged_into_case_id <> id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE cases ADD CONSTRAINT ck_cases_previous_case CHECK (previous_case_id <> id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    CREATE UNIQUE INDEX ix_case_tasks_repair_case_id ON case_tasks (repair_case_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE case_tasks ADD CONSTRAINT ck_case_tasks_done CHECK ((done_by IS NULL) = (done_at IS NULL));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE case_tasks ADD CONSTRAINT ck_case_tasks_repair_case CHECK (repair_case_id <> case_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    CREATE UNIQUE INDEX ix_buildings_name ON buildings (name) WHERE deleted_at IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    CREATE UNIQUE INDEX ix_assets_room_id_name ON assets (room_id, name) WHERE retired_at IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    ALTER TABLE ai_conversations ADD CONSTRAINT ck_ai_conversations_context_type CHECK (context_type IN ('case_request', 'chat', 'technician_suggestion'));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261202202646_TightenConstraints') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261202202646_TightenConstraints', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261203002158_AddPendingEmergencyAlerts') THEN
+    ALTER TABLE case_alerts DROP CONSTRAINT ck_case_alerts_kind;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261203002158_AddPendingEmergencyAlerts') THEN
+    ALTER TABLE case_alerts ADD CONSTRAINT ck_case_alerts_kind CHECK (kind IN ('sla_warning', 'sla_overdue', 'accept_reminder', 'backup_alert', 'manager_alert', 'pending_staff_alert', 'pending_manager_alert'));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261203002158_AddPendingEmergencyAlerts') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261203002158_AddPendingEmergencyAlerts', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+

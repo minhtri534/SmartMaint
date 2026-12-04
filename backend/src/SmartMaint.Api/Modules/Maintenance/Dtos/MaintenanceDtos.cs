@@ -7,11 +7,11 @@ namespace SmartMaint.Api.Modules.Maintenance.Dtos;
 
 // ----- checklist templates (ERD: CaseChecklists, ChecklistTasks) --------------------------------------------------
 
-public sealed record ChecklistItemRequest(string Name, string? Description);
+public sealed record ChecklistItemRequest(string Name);
 
 public sealed record ChecklistRequest(string Name, string? Description, IReadOnlyList<ChecklistItemRequest> Tasks);
 
-public sealed record ChecklistItemResponse(long Id, string Name, string? Description);
+public sealed record ChecklistItemResponse(long Id, string Name);
 
 public sealed record ChecklistResponse(
     long Id,
@@ -22,7 +22,7 @@ public sealed record ChecklistResponse(
 
 // ----- plans (ERD: MaintenanceTriggers + MaintenanceWorkOrderDetails + MaintenanceWorkOrderAssets) ----------------
 // Like UpKeep. Meeting note 01/12 (decision 21): the plan holds title, description, start and end date; each trigger
-// holds the maintenance of one kind of asset (checklist, urgency, hours, how often, assets). Leader 01/12: each asset
+// holds the maintenance of one asset type (checklist, urgency, hours, how often, assets). Leader 01/12: each asset
 // row has its own start date, end date and technician (the trigger's first due day and technician moved into the rows).
 
 /// <summary>
@@ -34,7 +34,8 @@ public sealed record TriggerAssetRequest(long AssetId, long? TechnicianId, DateO
 
 /// <summary>
 /// One trigger: a work order per asset every <see cref="Frequency"/> <see cref="FrequencyType"/>s from that asset's
-/// start date to its end date, made <see cref="LeadDays"/> days ahead, with this checklist.
+/// start date to its end date, made <see cref="LeadDays"/> days ahead, with this checklist. Every asset is of
+/// <see cref="AssetTypeId"/>; a client that does not send it yet gets the type its assets share.
 /// </summary>
 public sealed record TriggerRequest(
     long ChecklistId,
@@ -43,7 +44,8 @@ public sealed record TriggerRequest(
     int Frequency,
     FrequencyUnit FrequencyType,
     int LeadDays,
-    IReadOnlyList<TriggerAssetRequest> Assets);
+    IReadOnlyList<TriggerAssetRequest> Assets,
+    long? AssetTypeId = null);
 
 /// <summary>PM-02, the plan itself. Its end date (empty = no end) is the end of every trigger; moving it extends.</summary>
 public sealed record PlanRequest(string Name, string? Description, DateOnly StartDate, DateOnly? EndDate);
@@ -83,6 +85,8 @@ public sealed record PlanAssetResponse(
 /// <summary>One trigger of a plan. Expired = the plan has an end date and no due day is left before it.</summary>
 public sealed record PlanTriggerResponse(
     long Id,
+    long AssetTypeId,
+    string AssetTypeName,
     long ChecklistId,
     string ChecklistName,
     int ChecklistItems,

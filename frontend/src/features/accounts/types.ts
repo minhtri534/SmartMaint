@@ -54,8 +54,6 @@ export interface AccountDetail extends AccountSummary {
   specialties: SpecialtyRef[]
   /** Staff (with primary) or manager. ERD: StaffBuildingAssignments / ManagerBuildingAssignments */
   buildings: AssignedBuilding[]
-  /** Has a case, a history row or an audit row in its role: the role can no longer change. */
-  hasHistory: boolean
   allowedActions: AccountAction[]
 }
 

@@ -18,10 +18,8 @@ internal sealed class AssetChangeListConfiguration : IEntityTypeConfiguration<As
         builder.Property(x => x.Note).HasMaxLength(500);
         builder.Property(x => x.Status).HasEnumText();
         builder.Property(x => x.RejectReason).HasMaxLength(500);
-        builder.HasOne(x => x.Building).WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.Staff).WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.Reviewer).WithMany().HasForeignKey(x => x.ReviewerId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(x => new { x.BuildingId, x.Status });
     }
 }
 

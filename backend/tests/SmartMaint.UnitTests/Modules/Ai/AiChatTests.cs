@@ -328,7 +328,7 @@ public sealed class AiChatTests : CaseTestBase
 
     [Theory]
     [Trait(TestType.Key, TestType.Normal)]
-    [InlineData(UserRole.Customer, "tenant or resident")]
+    [InlineData(UserRole.Customer, "tenant of a leased office building")]
     [InlineData(UserRole.Staff, "facility staff")]
     [InlineData(UserRole.Technician, "maintenance technician")]
     [InlineData(UserRole.Manager, "facility manager")]

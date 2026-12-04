@@ -116,7 +116,4 @@ public interface ICaseService
 
     /// <summary>Staff, meeting 07/11: the job goes to an outside party, agreed outside the system. Nothing else is recorded.</summary>
     Task<CaseDetailResponse> OutsourceAsync(long id, CancellationToken cancellationToken);
-
-    /// <summary>Staff, F5 way 2: a survey case for an asset that fails often.</summary>
-    Task<CaseDetailResponse> OpenSurveyAsync(OpenSurveyRequest request, CancellationToken cancellationToken);
 }

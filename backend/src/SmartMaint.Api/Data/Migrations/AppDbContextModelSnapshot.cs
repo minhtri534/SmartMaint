@@ -38,6 +38,7 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasDefaultValueSql("now()");
 
                     b.Property<string>("Email")
+                        .IsRequired()
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)")
                         .HasColumnName("email");
@@ -209,10 +210,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(150)")
                         .HasColumnName("name");
 
-                    b.Property<long?>("ReplacesAssetId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("replaces_asset_id");
-
                     b.Property<DateTimeOffset?>("RetiredAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("retired_at");
@@ -241,15 +238,13 @@ namespace SmartMaint.Api.Data.Migrations
                     b.HasIndex("ManufacturerId")
                         .HasDatabaseName("ix_assets_manufacturer_id");
 
-                    b.HasIndex("ReplacesAssetId")
-                        .HasDatabaseName("ix_assets_replaces_asset_id");
-
                     b.HasIndex("TypeId")
                         .HasDatabaseName("ix_assets_type_id");
 
                     b.HasIndex("RoomId", "Name")
                         .IsUnique()
-                        .HasDatabaseName("ix_assets_room_id_name");
+                        .HasDatabaseName("ix_assets_room_id_name")
+                        .HasFilter("retired_at IS NULL");
 
                     b.ToTable("assets", (string)null);
                 });
@@ -435,10 +430,6 @@ namespace SmartMaint.Api.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
-                    b.Property<long?>("BuildingId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("building_id");
-
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -498,9 +489,6 @@ namespace SmartMaint.Api.Data.Migrations
                     b.HasIndex("StaffId")
                         .HasDatabaseName("ix_asset_change_lists_staff_id");
 
-                    b.HasIndex("BuildingId", "Status")
-                        .HasDatabaseName("ix_asset_change_lists_building_id_status");
-
                     b.ToTable("asset_change_lists", null, t =>
                         {
                             t.HasCheckConstraint("ck_asset_change_lists_status", "status IN ('draft', 'pending', 'approved', 'rejected')");
@@ -537,10 +525,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("description");
 
-                    b.Property<int?>("ExpectedLifeYears")
-                        .HasColumnType("integer")
-                        .HasColumnName("expected_life_years");
-
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -563,10 +547,7 @@ namespace SmartMaint.Api.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_asset_types_code");
 
-                    b.ToTable("asset_types", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_asset_types_expected_life_years", "expected_life_years IS NULL OR expected_life_years BETWEEN 1 AND 100");
-                        });
+                    b.ToTable("asset_types", (string)null);
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Buildings.Building", b =>
@@ -610,7 +591,8 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.HasIndex("Name")
                         .IsUnique()
-                        .HasDatabaseName("ix_buildings_name");
+                        .HasDatabaseName("ix_buildings_name")
+                        .HasFilter("deleted_at IS NULL");
 
                     b.ToTable("buildings", (string)null);
                 });
@@ -655,7 +637,8 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.HasIndex("BuildingId", "FloorNumber")
                         .IsUnique()
-                        .HasDatabaseName("ix_floors_building_id_floor_number");
+                        .HasDatabaseName("ix_floors_building_id_floor_number")
+                        .HasFilter("deleted_at IS NULL");
 
                     b.ToTable("floors", (string)null);
                 });
@@ -749,10 +732,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("floor_id");
 
-                    b.Property<bool>("IsCommonArea")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_common_area");
-
                     b.Property<string>("RoomNumber")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -770,7 +749,8 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.HasIndex("FloorId", "RoomNumber")
                         .IsUnique()
-                        .HasDatabaseName("ix_rooms_floor_id_room_number");
+                        .HasDatabaseName("ix_rooms_floor_id_room_number")
+                        .HasFilter("deleted_at IS NULL");
 
                     b.ToTable("rooms", (string)null);
                 });
@@ -795,92 +775,12 @@ namespace SmartMaint.Api.Data.Migrations
                     b.HasIndex("BuildingId")
                         .HasDatabaseName("ix_staff_building_assignments_building_id");
 
-                    b.ToTable("staff_building_assignments", (string)null);
-                });
-
-            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.AssetReplacementRequest", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasColumnName("id");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
-
-                    b.Property<long>("CaseId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("case_id");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<string>("DismissReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("dismiss_reason");
-
-                    b.Property<DateTimeOffset?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("finished_at");
-
-                    b.Property<long?>("NewAssetId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("new_asset_id");
-
-                    b.Property<string>("NewModel")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("new_model");
-
-                    b.Property<string>("NewSerial")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("new_serial");
-
-                    b.Property<long>("OldAssetId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("old_asset_id");
-
-                    b.Property<long>("RequestedById")
-                        .HasColumnType("bigint")
-                        .HasColumnName("requested_by_id");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("status");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.HasKey("Id")
-                        .HasName("pk_asset_replacement_requests");
-
-                    b.HasIndex("CaseId")
+                    b.HasIndex(new[] { "BuildingId" }, "Primary")
                         .IsUnique()
-                        .HasDatabaseName("ix_asset_replacement_requests_case_id");
+                        .HasDatabaseName("ix_staff_building_assignments_primary")
+                        .HasFilter("is_primary");
 
-                    b.HasIndex("NewAssetId")
-                        .HasDatabaseName("ix_asset_replacement_requests_new_asset_id");
-
-                    b.HasIndex("OldAssetId")
-                        .HasDatabaseName("ix_asset_replacement_requests_old_asset_id");
-
-                    b.HasIndex("RequestedById")
-                        .HasDatabaseName("ix_asset_replacement_requests_requested_by_id");
-
-                    b.ToTable("asset_replacement_requests", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_asset_replacement_requests_status", "status IN ('open', 'done', 'dismissed')");
-                        });
+                    b.ToTable("staff_building_assignments", (string)null);
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Cases.Case", b =>
@@ -892,10 +792,6 @@ namespace SmartMaint.Api.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
-                    b.Property<DateTimeOffset?>("AcceptRemindedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("accept_reminded_at");
-
                     b.Property<DateTimeOffset?>("AcknowledgedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("acknowledged_at");
@@ -905,25 +801,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("numeric(6,2)")
                         .HasColumnName("actual_completion_hours");
 
-                    b.Property<DateTimeOffset?>("AssessedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("assessed_at");
-
-                    b.Property<string>("AssessmentCause")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("assessment_cause");
-
-                    b.Property<string>("AssessmentCondition")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("assessment_condition");
-
-                    b.Property<string>("AssessmentRecommendation")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("assessment_recommendation");
-
                     b.Property<long?>("AssetId")
                         .HasColumnType("bigint")
                         .HasColumnName("asset_id");
@@ -931,10 +808,6 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Property<long?>("AssignedTechnicianId")
                         .HasColumnType("bigint")
                         .HasColumnName("assigned_technician_id");
-
-                    b.Property<DateTimeOffset?>("BackupAlertedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("backup_alerted_at");
 
                     b.Property<long>("CategoryId")
                         .HasColumnType("bigint")
@@ -972,72 +845,14 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("emergency_at");
 
-                    b.Property<decimal?>("EstimatedCompletionHours")
-                        .HasPrecision(6, 2)
-                        .HasColumnType("numeric(6,2)")
-                        .HasColumnName("estimated_completion_hours");
-
                     b.Property<string>("HoldReason")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("hold_reason");
 
-                    b.Property<DateOnly?>("HoldUntil")
-                        .HasColumnType("date")
-                        .HasColumnName("hold_until");
-
-                    b.Property<string>("IncidentDamage")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("incident_damage");
-
-                    b.Property<string>("IncidentFollowUp")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("incident_follow_up");
-
-                    b.Property<string>("IncidentLessons")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("incident_lessons");
-
-                    b.Property<DateTimeOffset?>("IncidentReportedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("incident_reported_at");
-
-                    b.Property<bool>("IsSurvey")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_survey");
-
-                    b.Property<DateTimeOffset?>("MadeSafeAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("made_safe_at");
-
-                    b.Property<DateTimeOffset?>("ManagerAlertedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("manager_alerted_at");
-
                     b.Property<long?>("MergedIntoCaseId")
                         .HasColumnType("bigint")
                         .HasColumnName("merged_into_case_id");
-
-                    b.Property<DateTimeOffset?>("NotFixedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("not_fixed_at");
-
-                    b.Property<string>("NotFixedReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("not_fixed_reason");
-
-                    b.Property<DateTimeOffset?>("OutsourcedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("outsourced_at");
-
-                    b.Property<string>("PartsUsed")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("parts_used");
 
                     b.Property<DateTimeOffset?>("PlannedEndAt")
                         .HasColumnType("timestamp with time zone")
@@ -1055,33 +870,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("priority_level_id");
 
-                    b.Property<DateTimeOffset?>("RatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("rated_at");
-
-                    b.Property<string>("RatingComment")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("rating_comment");
-
-                    b.Property<int?>("RatingStars")
-                        .HasColumnType("integer")
-                        .HasColumnName("rating_stars");
-
-                    b.Property<DateTimeOffset?>("ReassignedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("reassigned_at");
-
-                    b.Property<string>("ReplacementModel")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("replacement_model");
-
-                    b.Property<string>("ReplacementSerial")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("replacement_serial");
-
                     b.Property<long?>("RequestingCustomerId")
                         .HasColumnType("bigint")
                         .HasColumnName("requesting_customer_id");
@@ -1089,19 +877,6 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Property<long>("RoomId")
                         .HasColumnType("bigint")
                         .HasColumnName("room_id");
-
-                    b.Property<string>("RootCause")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("root_cause");
-
-                    b.Property<DateTimeOffset?>("SlaOverdueNotifiedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("sla_overdue_notified_at");
-
-                    b.Property<DateTimeOffset?>("SlaWarnedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("sla_warned_at");
 
                     b.Property<long?>("StaffId")
                         .HasColumnType("bigint")
@@ -1151,6 +926,7 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasDatabaseName("ix_cases_merged_into_case_id");
 
                     b.HasIndex("PreviousCaseId")
+                        .IsUnique()
                         .HasDatabaseName("ix_cases_previous_case_id");
 
                     b.HasIndex("PriorityLevelId")
@@ -1178,17 +954,37 @@ namespace SmartMaint.Api.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_cases_actual_completion_hours", "actual_completion_hours IS NULL OR actual_completion_hours > 0");
 
-                            t.HasCheckConstraint("ck_cases_assessment_recommendation", "assessment_recommendation IN ('repairable', 'replace', 'specialist')");
+                            t.HasCheckConstraint("ck_cases_hold_reason", "hold_reason IN ('waiting_staff_decision', 'waiting_third_party')");
 
-                            t.HasCheckConstraint("ck_cases_estimated_completion_hours", "estimated_completion_hours IS NULL OR estimated_completion_hours > 0");
-
-                            t.HasCheckConstraint("ck_cases_hold_reason", "hold_reason IN ('waiting_parts', 'waiting_customer', 'waiting_staff_decision', 'waiting_third_party')");
-
-                            t.HasCheckConstraint("ck_cases_incident_follow_up", "incident_follow_up IN ('none', 'preventive_plan', 'replacement_review')");
+                            t.HasCheckConstraint("ck_cases_merged_into_case", "merged_into_case_id <> id");
 
                             t.HasCheckConstraint("ck_cases_planned_window", "planned_start_at IS NULL OR planned_end_at IS NULL OR planned_end_at > planned_start_at");
 
-                            t.HasCheckConstraint("ck_cases_rating_stars", "rating_stars IS NULL OR rating_stars BETWEEN 1 AND 5");
+                            t.HasCheckConstraint("ck_cases_previous_case", "previous_case_id <> id");
+                        });
+                });
+
+            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseAlert", b =>
+                {
+                    b.Property<long>("CaseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("case_id");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.HasKey("CaseId", "Kind")
+                        .HasName("pk_case_alerts");
+
+                    b.ToTable("case_alerts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_case_alerts_kind", "kind IN ('sla_warning', 'sla_overdue', 'accept_reminder', 'backup_alert', 'manager_alert', 'pending_staff_alert', 'pending_manager_alert')");
                         });
                 });
 
@@ -1215,10 +1011,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
-                    b.Property<long>("DefaultPriorityId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("default_priority_id");
-
                     b.Property<string>("Description")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
@@ -1230,19 +1022,11 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(60)")
                         .HasColumnName("group_name");
 
-                    b.Property<bool>("IsEmergency")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_emergency");
-
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
-
-                    b.Property<bool>("PhotoRequired")
-                        .HasColumnType("boolean")
-                        .HasColumnName("photo_required");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
@@ -1255,9 +1039,6 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.HasIndex("AssetTypeId")
                         .HasDatabaseName("ix_case_categories_asset_type_id");
-
-                    b.HasIndex("DefaultPriorityId")
-                        .HasDatabaseName("ix_case_categories_default_priority_id");
 
                     b.HasIndex("GroupName", "Name")
                         .IsUnique()
@@ -1320,11 +1101,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("kind");
 
-                    b.Property<string>("Notes")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("notes");
-
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -1339,7 +1115,169 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.ToTable("case_images", null, t =>
                         {
-                            t.HasCheckConstraint("ck_case_images_kind", "kind IN ('report', 'before', 'after', 'assessment')");
+                            t.HasCheckConstraint("ck_case_images_kind", "kind IN ('report', 'assessment')");
+                        });
+                });
+
+            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseNotFixedReport", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Answer")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("answer");
+
+                    b.Property<string>("AnswerNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("answer_note");
+
+                    b.Property<DateTimeOffset?>("AnsweredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("answered_at");
+
+                    b.Property<long?>("AnsweredById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("answered_by_id");
+
+                    b.Property<long>("CaseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("case_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("ReportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reported_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_case_not_fixed_reports");
+
+                    b.HasIndex("AnsweredById")
+                        .HasDatabaseName("ix_case_not_fixed_reports_answered_by_id");
+
+                    b.HasIndex("CaseId")
+                        .HasDatabaseName("ix_case_not_fixed_reports_case_id");
+
+                    b.HasIndex(new[] { "CaseId" }, "OpenReport")
+                        .IsUnique()
+                        .HasDatabaseName("ix_case_not_fixed_reports_open")
+                        .HasFilter("answer IS NULL");
+
+                    b.ToTable("case_not_fixed_reports", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_case_not_fixed_reports_answer", "answer IN ('reopened', 'declined')");
+
+                            t.HasCheckConstraint("ck_case_not_fixed_reports_answered", "(answer IS NULL) = (answered_at IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseOutsideRequest", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("CaseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("case_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("description");
+
+                    b.Property<DateTimeOffset?>("HandedOverAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("handed_over_at");
+
+                    b.Property<long?>("HandedOverById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("handed_over_by_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset?>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<long?>("RequestedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("requested_by_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_case_outside_requests");
+
+                    b.HasIndex("CaseId")
+                        .HasDatabaseName("ix_case_outside_requests_case_id");
+
+                    b.HasIndex("HandedOverById")
+                        .HasDatabaseName("ix_case_outside_requests_handed_over_by_id");
+
+                    b.HasIndex("RequestedById")
+                        .HasDatabaseName("ix_case_outside_requests_requested_by_id");
+
+                    b.ToTable("case_outside_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_case_outside_requests_moment", "requested_at IS NOT NULL OR handed_over_at IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_case_outside_requests_request", "requested_at IS NULL OR (description IS NOT NULL AND reason IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseRating", b =>
+                {
+                    b.Property<long>("CaseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("case_id");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset>("RatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rated_at");
+
+                    b.Property<int>("Stars")
+                        .HasColumnType("integer")
+                        .HasColumnName("stars");
+
+                    b.HasKey("CaseId")
+                        .HasName("pk_case_ratings");
+
+                    b.ToTable("case_ratings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_case_ratings_stars", "stars BETWEEN 1 AND 5");
                         });
                 });
 
@@ -1364,6 +1302,14 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("changed_by_id");
 
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("status_change")
+                        .HasColumnName("event_type");
+
                     b.Property<long>("NewStatus")
                         .HasColumnType("bigint")
                         .HasColumnName("new_status_id");
@@ -1385,134 +1331,9 @@ namespace SmartMaint.Api.Data.Migrations
                     b.HasIndex("NewStatus")
                         .HasDatabaseName("ix_case_status_history_new_status_id");
 
-                    b.ToTable("case_status_history", (string)null);
-                });
-
-            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseThirdParty", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasColumnName("id");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
-
-                    b.Property<DateTimeOffset?>("AppointmentAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("appointment_at");
-
-                    b.Property<long>("CaseId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("case_id");
-
-                    b.Property<string>("CompanyName")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("company_name");
-
-                    b.Property<string>("Contact")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("contact");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<DateTimeOffset?>("DecidedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("decided_at");
-
-                    b.Property<string>("DecidedBy")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("decided_by");
-
-                    b.Property<bool?>("DecisionGo")
-                        .HasColumnType("boolean")
-                        .HasColumnName("decision_go");
-
-                    b.Property<string>("EvidenceImage")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)")
-                        .HasColumnName("evidence_image");
-
-                    b.Property<DateTimeOffset?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("finished_at");
-
-                    b.Property<string>("Job")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("job");
-
-                    b.Property<string>("Kind")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("kind");
-
-                    b.Property<string>("Note")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("note");
-
-                    b.Property<string>("QuoteBearer")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("quote_bearer");
-
-                    b.Property<DateTimeOffset?>("QuoteRemindedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("quote_reminded_at");
-
-                    b.Property<DateTimeOffset?>("QuoteSentAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("quote_sent_at");
-
-                    b.Property<string>("QuoteSentTo")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("quote_sent_to");
-
-                    b.Property<int>("RedoCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("redo_count");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("status");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.HasKey("Id")
-                        .HasName("pk_case_third_parties");
-
-                    b.HasIndex("CaseId")
-                        .HasDatabaseName("ix_case_third_parties_case_id");
-
-                    b.ToTable("case_third_parties", null, t =>
+                    b.ToTable("case_status_history", null, t =>
                         {
-                            t.HasCheckConstraint("ck_case_third_parties_job", "job IN ('repair', 'replace')");
-
-                            t.HasCheckConstraint("ck_case_third_parties_kind", "kind IN ('warranty', 'contract', 'quote')");
-
-                            t.HasCheckConstraint("ck_case_third_parties_quote_bearer", "quote_bearer IN ('building', 'customer')");
-
-                            t.HasCheckConstraint("ck_case_third_parties_redo_count", "redo_count >= 0");
-
-                            t.HasCheckConstraint("ck_case_third_parties_status", "status IN ('quoting', 'awaiting_decision', 'working', 'failed_check', 'declined', 'done', 'cancelled')");
+                            t.HasCheckConstraint("ck_case_status_history_event_type", "event_type IN ('status_change', 'deadline_moved', 'not_an_emergency', 'outside_requested', 'handed_over', 'log_third_party', 'log_workaround', 'log_customer_update', 'log_other')");
                         });
                 });
 
@@ -1549,6 +1370,14 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("description");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("other")
+                        .HasColumnName("kind");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -1583,6 +1412,52 @@ namespace SmartMaint.Api.Data.Migrations
                     b.ToTable("costs", null, t =>
                         {
                             t.HasCheckConstraint("ck_costs_amount", "amount >= 0");
+
+                            t.HasCheckConstraint("ck_costs_kind", "kind IN ('other', 'labour')");
+                        });
+                });
+
+            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.IncidentReport", b =>
+                {
+                    b.Property<long>("CaseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("case_id");
+
+                    b.Property<string>("Damage")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("damage");
+
+                    b.Property<string>("FollowUp")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("follow_up");
+
+                    b.Property<string>("Lessons")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("lessons");
+
+                    b.Property<DateTimeOffset>("ReportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reported_at");
+
+                    b.Property<long?>("ReportedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reported_by_id");
+
+                    b.HasKey("CaseId")
+                        .HasName("pk_incident_reports");
+
+                    b.HasIndex("ReportedById")
+                        .HasDatabaseName("ix_incident_reports_reported_by_id");
+
+                    b.ToTable("incident_reports", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_incident_reports_follow_up", "follow_up IN ('none', 'preventive_plan', 'replacement_review')");
                         });
                 });
 
@@ -1681,10 +1556,6 @@ namespace SmartMaint.Api.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
-                    b.Property<long?>("ContextId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("context_id");
-
                     b.Property<string>("ContextType")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -1701,7 +1572,10 @@ namespace SmartMaint.Api.Data.Migrations
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_ai_conversations_user_id");
 
-                    b.ToTable("ai_conversations", (string)null);
+                    b.ToTable("ai_conversations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_conversations_context_type", "context_type IN ('case_request', 'chat', 'technician_suggestion')");
+                        });
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Core.AiMessage", b =>
@@ -1749,13 +1623,9 @@ namespace SmartMaint.Api.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
-                    b.Property<long?>("AccountId")
+                    b.Property<long>("AccountId")
                         .HasColumnType("bigint")
                         .HasColumnName("account_id");
-
-                    b.Property<long?>("AdminId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("admin_id");
 
                     b.Property<string>("NewValue")
                         .HasColumnType("text")
@@ -1773,6 +1643,10 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("operation_id");
 
+                    b.Property<long?>("TargetId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("target_id");
+
                     b.Property<long>("TargetType")
                         .HasColumnType("bigint")
                         .HasColumnName("target_type_id");
@@ -1783,17 +1657,14 @@ namespace SmartMaint.Api.Data.Migrations
                     b.HasIndex("AccountId")
                         .HasDatabaseName("ix_audit_logs_account_id");
 
-                    b.HasIndex("AdminId")
-                        .HasDatabaseName("ix_audit_logs_admin_id");
-
                     b.HasIndex("OccurredAt")
                         .HasDatabaseName("ix_audit_logs_occurred_at");
 
                     b.HasIndex("Operation")
                         .HasDatabaseName("ix_audit_logs_operation_id");
 
-                    b.HasIndex("TargetType")
-                        .HasDatabaseName("ix_audit_logs_target_type_id");
+                    b.HasIndex("TargetType", "TargetId")
+                        .HasDatabaseName("ix_audit_logs_target_type_id_target_id");
 
                     b.ToTable("audit_logs", (string)null);
                 });
@@ -1806,6 +1677,10 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnName("id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("CaseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("case_id");
 
                     b.Property<string>("Details")
                         .IsRequired()
@@ -1823,6 +1698,9 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_notifications");
+
+                    b.HasIndex("CaseId")
+                        .HasDatabaseName("ix_notifications_case_id");
 
                     b.HasIndex("UserId", "SentAt")
                         .HasDatabaseName("ix_notifications_user_id_sent_at");
@@ -1992,11 +1870,6 @@ namespace SmartMaint.Api.Data.Migrations
                         },
                         new
                         {
-                            Id = 4L,
-                            Name = "change_role"
-                        },
-                        new
-                        {
                             Id = 5L,
                             Name = "deactivate"
                         },
@@ -2024,11 +1897,6 @@ namespace SmartMaint.Api.Data.Migrations
                         {
                             Id = 10L,
                             Name = "retire"
-                        },
-                        new
-                        {
-                            Id = 11L,
-                            Name = "import"
                         },
                         new
                         {
@@ -2287,10 +2155,6 @@ namespace SmartMaint.Api.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
-                    b.Property<long>("CategoryId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("category_id");
-
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -2316,9 +2180,6 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_case_checklists");
-
-                    b.HasIndex("CategoryId")
-                        .HasDatabaseName("ix_case_checklists_category_id");
 
                     b.HasIndex("Name")
                         .IsUnique()
@@ -2387,6 +2248,7 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasDatabaseName("ix_case_tasks_case_id");
 
                     b.HasIndex("RepairCaseId")
+                        .IsUnique()
                         .HasDatabaseName("ix_case_tasks_repair_case_id");
 
                     b.HasIndex("Status")
@@ -2394,7 +2256,11 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.ToTable("case_tasks", null, t =>
                         {
+                            t.HasCheckConstraint("ck_case_tasks_done", "(done_by IS NULL) = (done_at IS NULL)");
+
                             t.HasCheckConstraint("ck_case_tasks_done_by", "done_by IN ('technician', 'third_party')");
+
+                            t.HasCheckConstraint("ck_case_tasks_repair_case", "repair_case_id <> case_id");
                         });
                 });
 
@@ -2416,11 +2282,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
-
-                    b.Property<string>("Description")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("description");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -2475,14 +2336,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("end_date");
 
-                    b.Property<int>("Frequency")
-                        .HasColumnType("integer")
-                        .HasColumnName("frequency");
-
-                    b.Property<long>("FrequencyType")
-                        .HasColumnType("bigint")
-                        .HasColumnName("frequency_type_id");
-
                     b.Property<DateTimeOffset?>("LastPaused")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_paused");
@@ -2491,11 +2344,8 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_triggered");
 
-                    b.Property<int>("LeadDays")
-                        .HasColumnType("integer")
-                        .HasColumnName("lead_days");
-
                     b.Property<string>("Name")
+                        .IsRequired()
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)")
                         .HasColumnName("name");
@@ -2509,7 +2359,7 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("staff_id");
 
-                    b.Property<DateOnly?>("StartDate")
+                    b.Property<DateOnly>("StartDate")
                         .HasColumnType("date")
                         .HasColumnName("start_date");
 
@@ -2529,9 +2379,6 @@ namespace SmartMaint.Api.Data.Migrations
                     b.HasIndex("ApprovingManagerId")
                         .HasDatabaseName("ix_maintenance_triggers_approving_manager_id");
 
-                    b.HasIndex("FrequencyType")
-                        .HasDatabaseName("ix_maintenance_triggers_frequency_type_id");
-
                     b.HasIndex("StaffId")
                         .HasDatabaseName("ix_maintenance_triggers_staff_id");
 
@@ -2540,11 +2387,7 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.ToTable("maintenance_triggers", null, t =>
                         {
-                            t.HasCheckConstraint("ck_maintenance_triggers_dates", "end_date IS NULL OR start_date IS NULL OR end_date >= start_date");
-
-                            t.HasCheckConstraint("ck_maintenance_triggers_frequency", "frequency > 0");
-
-                            t.HasCheckConstraint("ck_maintenance_triggers_lead_days", "lead_days >= 0");
+                            t.HasCheckConstraint("ck_maintenance_triggers_dates", "end_date IS NULL OR end_date >= start_date");
                         });
                 });
 
@@ -2595,6 +2438,10 @@ namespace SmartMaint.Api.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<long>("AssetTypeId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("asset_type_id");
+
                     b.Property<long>("ChecklistId")
                         .HasColumnType("bigint")
                         .HasColumnName("checklist_id");
@@ -2604,10 +2451,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
-
-                    b.Property<DateOnly?>("EndDate")
-                        .HasColumnType("date")
-                        .HasColumnName("end_date");
 
                     b.Property<decimal?>("EstimatedHours")
                         .HasPrecision(6, 2)
@@ -2636,12 +2479,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("priority_level_id");
 
-                    b.Property<DateOnly>("StartDate")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("date")
-                        .HasColumnName("start_date")
-                        .HasDefaultValueSql("CURRENT_DATE");
-
                     b.Property<long>("TriggerId")
                         .HasColumnType("bigint")
                         .HasColumnName("trigger_id");
@@ -2654,6 +2491,9 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_maintenance_work_order_details");
+
+                    b.HasIndex("AssetTypeId")
+                        .HasDatabaseName("ix_maintenance_work_order_details_asset_type_id");
 
                     b.HasIndex("ChecklistId")
                         .HasDatabaseName("ix_maintenance_work_order_details_checklist_id");
@@ -2669,8 +2509,6 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.ToTable("maintenance_work_order_details", null, t =>
                         {
-                            t.HasCheckConstraint("ck_maintenance_work_order_details_end_date", "end_date IS NULL OR end_date >= start_date");
-
                             t.HasCheckConstraint("ck_maintenance_work_order_details_estimated_hours", "estimated_hours IS NULL OR estimated_hours > 0");
 
                             t.HasCheckConstraint("ck_maintenance_work_order_details_frequency", "frequency > 0");
@@ -2780,13 +2618,6 @@ namespace SmartMaint.Api.Data.Migrations
                 {
                     b.HasBaseType("SmartMaint.Api.Entities.Accounts.Account");
 
-                    b.Property<long?>("RoomId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("room_id");
-
-                    b.HasIndex("RoomId")
-                        .HasDatabaseName("ix_customers_room_id");
-
                     b.ToTable("customers", null, t =>
                         {
                             t.HasCheckConstraint("ck_accounts_failed_login_count", "failed_login_count >= 0");
@@ -2877,12 +2708,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_assets_manufacturers_manufacturer_id");
 
-                    b.HasOne("SmartMaint.Api.Entities.Buildings.Asset", "ReplacesAsset")
-                        .WithMany()
-                        .HasForeignKey("ReplacesAssetId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_assets_assets_replaces_asset_id");
-
                     b.HasOne("SmartMaint.Api.Entities.Buildings.Room", "Room")
                         .WithMany()
                         .HasForeignKey("RoomId")
@@ -2898,8 +2723,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasConstraintName("fk_assets_asset_types_type_id");
 
                     b.Navigation("Manufacturer");
-
-                    b.Navigation("ReplacesAsset");
 
                     b.Navigation("Room");
 
@@ -2968,12 +2791,6 @@ namespace SmartMaint.Api.Data.Migrations
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Buildings.AssetChangeList", b =>
                 {
-                    b.HasOne("SmartMaint.Api.Entities.Buildings.Building", "Building")
-                        .WithMany()
-                        .HasForeignKey("BuildingId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_asset_change_lists_buildings_building_id");
-
                     b.HasOne("SmartMaint.Api.Entities.Accounts.Manager", "Reviewer")
                         .WithMany()
                         .HasForeignKey("ReviewerId")
@@ -2986,8 +2803,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_asset_change_lists_staff_staff_id");
-
-                    b.Navigation("Building");
 
                     b.Navigation("Reviewer");
 
@@ -3072,44 +2887,6 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Navigation("Staff");
                 });
 
-            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.AssetReplacementRequest", b =>
-                {
-                    b.HasOne("SmartMaint.Api.Entities.Cases.Case", "Case")
-                        .WithMany()
-                        .HasForeignKey("CaseId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_replacement_requests_cases_case_id");
-
-                    b.HasOne("SmartMaint.Api.Entities.Buildings.Asset", "NewAsset")
-                        .WithMany()
-                        .HasForeignKey("NewAssetId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_asset_replacement_requests_assets_new_asset_id");
-
-                    b.HasOne("SmartMaint.Api.Entities.Buildings.Asset", "OldAsset")
-                        .WithMany()
-                        .HasForeignKey("OldAssetId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_replacement_requests_assets_old_asset_id");
-
-                    b.HasOne("SmartMaint.Api.Entities.Accounts.Staff", "RequestedBy")
-                        .WithMany()
-                        .HasForeignKey("RequestedById")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_replacement_requests_staff_requested_by_id");
-
-                    b.Navigation("Case");
-
-                    b.Navigation("NewAsset");
-
-                    b.Navigation("OldAsset");
-
-                    b.Navigation("RequestedBy");
-                });
-
             modelBuilder.Entity("SmartMaint.Api.Entities.Cases.Case", b =>
                 {
                     b.HasOne("SmartMaint.Api.Entities.Buildings.Asset", "Asset")
@@ -3138,8 +2915,8 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasConstraintName("fk_cases_cases_merged_into_case_id");
 
                     b.HasOne("SmartMaint.Api.Entities.Cases.Case", "PreviousCase")
-                        .WithMany()
-                        .HasForeignKey("PreviousCaseId")
+                        .WithOne("NextCase")
+                        .HasForeignKey("SmartMaint.Api.Entities.Cases.Case", "PreviousCaseId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_cases_cases_previous_case_id");
 
@@ -3203,6 +2980,18 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Navigation("TriggerWorkOrder");
                 });
 
+            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseAlert", b =>
+                {
+                    b.HasOne("SmartMaint.Api.Entities.Cases.Case", "Case")
+                        .WithMany("Alerts")
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_case_alerts_cases_case_id");
+
+                    b.Navigation("Case");
+                });
+
             modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseCategory", b =>
                 {
                     b.HasOne("SmartMaint.Api.Entities.Buildings.AssetType", "AssetType")
@@ -3211,16 +3000,7 @@ namespace SmartMaint.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_case_categories_asset_types_asset_type_id");
 
-                    b.HasOne("SmartMaint.Api.Entities.Cases.PriorityLevel", "DefaultPriority")
-                        .WithMany()
-                        .HasForeignKey("DefaultPriorityId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_case_categories_priority_levels_default_priority_id");
-
                     b.Navigation("AssetType");
-
-                    b.Navigation("DefaultPriority");
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseFollower", b =>
@@ -3256,6 +3036,66 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Navigation("Case");
                 });
 
+            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseNotFixedReport", b =>
+                {
+                    b.HasOne("SmartMaint.Api.Entities.Accounts.Staff", "AnsweredBy")
+                        .WithMany()
+                        .HasForeignKey("AnsweredById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_case_not_fixed_reports_staff_answered_by_id");
+
+                    b.HasOne("SmartMaint.Api.Entities.Cases.Case", "Case")
+                        .WithMany("NotFixedReports")
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_case_not_fixed_reports_cases_case_id");
+
+                    b.Navigation("AnsweredBy");
+
+                    b.Navigation("Case");
+                });
+
+            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseOutsideRequest", b =>
+                {
+                    b.HasOne("SmartMaint.Api.Entities.Cases.Case", "Case")
+                        .WithMany("OutsideRequests")
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_case_outside_requests_cases_case_id");
+
+                    b.HasOne("SmartMaint.Api.Entities.Accounts.Staff", "HandedOverBy")
+                        .WithMany()
+                        .HasForeignKey("HandedOverById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_case_outside_requests_staff_handed_over_by_id");
+
+                    b.HasOne("SmartMaint.Api.Entities.Accounts.Technician", "RequestedBy")
+                        .WithMany()
+                        .HasForeignKey("RequestedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_case_outside_requests_technicians_requested_by_id");
+
+                    b.Navigation("Case");
+
+                    b.Navigation("HandedOverBy");
+
+                    b.Navigation("RequestedBy");
+                });
+
+            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseRating", b =>
+                {
+                    b.HasOne("SmartMaint.Api.Entities.Cases.Case", "Case")
+                        .WithOne("Rating")
+                        .HasForeignKey("SmartMaint.Api.Entities.Cases.CaseRating", "CaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_case_ratings_cases_case_id");
+
+                    b.Navigation("Case");
+                });
+
             modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseStatusHistory", b =>
                 {
                     b.HasOne("SmartMaint.Api.Entities.Cases.Case", "Case")
@@ -3284,18 +3124,6 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Navigation("ChangedBy");
                 });
 
-            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.CaseThirdParty", b =>
-                {
-                    b.HasOne("SmartMaint.Api.Entities.Cases.Case", "Case")
-                        .WithMany("ThirdParties")
-                        .HasForeignKey("CaseId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_case_third_parties_cases_case_id");
-
-                    b.Navigation("Case");
-                });
-
             modelBuilder.Entity("SmartMaint.Api.Entities.Cases.Cost", b =>
                 {
                     b.HasOne("SmartMaint.Api.Entities.Accounts.Account", "AddedBy")
@@ -3314,6 +3142,26 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Navigation("AddedBy");
 
                     b.Navigation("Case");
+                });
+
+            modelBuilder.Entity("SmartMaint.Api.Entities.Cases.IncidentReport", b =>
+                {
+                    b.HasOne("SmartMaint.Api.Entities.Cases.Case", "Case")
+                        .WithOne("IncidentReport")
+                        .HasForeignKey("SmartMaint.Api.Entities.Cases.IncidentReport", "CaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_incident_reports_cases_case_id");
+
+                    b.HasOne("SmartMaint.Api.Entities.Accounts.Staff", "ReportedBy")
+                        .WithMany()
+                        .HasForeignKey("ReportedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_incident_reports_staff_reported_by_id");
+
+                    b.Navigation("Case");
+
+                    b.Navigation("ReportedBy");
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Cases.TechnicianRejection", b =>
@@ -3367,13 +3215,8 @@ namespace SmartMaint.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
                         .HasConstraintName("fk_audit_logs_accounts_account_id");
-
-                    b.HasOne("SmartMaint.Api.Entities.Accounts.Admin", "Admin")
-                        .WithMany()
-                        .HasForeignKey("AdminId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_audit_logs_admins_admin_id");
 
                     b.HasOne("SmartMaint.Api.Entities.Lookup<SmartMaint.Api.Entities.Core.AuditOperation>", null)
                         .WithMany()
@@ -3390,12 +3233,16 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasConstraintName("fk_audit_logs_audit_log_target_types_target_type_id");
 
                     b.Navigation("Account");
-
-                    b.Navigation("Admin");
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Core.Notification", b =>
                 {
+                    b.HasOne("SmartMaint.Api.Entities.Cases.Case", "Case")
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_notifications_cases_case_id");
+
                     b.HasOne("SmartMaint.Api.Entities.Accounts.Account", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -3403,19 +3250,9 @@ namespace SmartMaint.Api.Data.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_notifications_accounts_user_id");
 
+                    b.Navigation("Case");
+
                     b.Navigation("User");
-                });
-
-            modelBuilder.Entity("SmartMaint.Api.Entities.Maintenance.CaseChecklist", b =>
-                {
-                    b.HasOne("SmartMaint.Api.Entities.Cases.CaseCategory", "Category")
-                        .WithMany()
-                        .HasForeignKey("CategoryId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_case_checklists_case_categories_category_id");
-
-                    b.Navigation("Category");
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Maintenance.CaseTask", b =>
@@ -3464,13 +3301,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasForeignKey("ApprovingManagerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_maintenance_triggers_managers_approving_manager_id");
-
-                    b.HasOne("SmartMaint.Api.Entities.Lookup<SmartMaint.Api.Entities.Maintenance.FrequencyUnit>", null)
-                        .WithMany()
-                        .HasForeignKey("FrequencyType")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_maintenance_triggers_frequency_types_frequency_type_id");
 
                     b.HasOne("SmartMaint.Api.Entities.Accounts.Staff", "Staff")
                         .WithMany()
@@ -3522,6 +3352,13 @@ namespace SmartMaint.Api.Data.Migrations
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Maintenance.MaintenanceWorkOrderDetail", b =>
                 {
+                    b.HasOne("SmartMaint.Api.Entities.Buildings.AssetType", "AssetType")
+                        .WithMany()
+                        .HasForeignKey("AssetTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_maintenance_work_order_details_asset_types_asset_type_id");
+
                     b.HasOne("SmartMaint.Api.Entities.Maintenance.CaseChecklist", "Checklist")
                         .WithMany()
                         .HasForeignKey("ChecklistId")
@@ -3549,6 +3386,8 @@ namespace SmartMaint.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_maintenance_work_order_details_maintenance_triggers_trigger");
+
+                    b.Navigation("AssetType");
 
                     b.Navigation("Checklist");
 
@@ -3599,14 +3438,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_customers_accounts_id");
-
-                    b.HasOne("SmartMaint.Api.Entities.Buildings.Room", "Room")
-                        .WithMany()
-                        .HasForeignKey("RoomId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_customers_rooms_room_id");
-
-                    b.Navigation("Room");
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Accounts.Manager", b =>
@@ -3656,6 +3487,8 @@ namespace SmartMaint.Api.Data.Migrations
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Cases.Case", b =>
                 {
+                    b.Navigation("Alerts");
+
                     b.Navigation("Costs");
 
                     b.Navigation("Followers");
@@ -3664,11 +3497,19 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.Navigation("Images");
 
+                    b.Navigation("IncidentReport");
+
+                    b.Navigation("NextCase");
+
+                    b.Navigation("NotFixedReports");
+
+                    b.Navigation("OutsideRequests");
+
+                    b.Navigation("Rating");
+
                     b.Navigation("Rejections");
 
                     b.Navigation("Tasks");
-
-                    b.Navigation("ThirdParties");
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Core.AiConversation", b =>

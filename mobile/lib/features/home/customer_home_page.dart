@@ -7,6 +7,7 @@ import '../../core/format.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/blocks.dart';
 import '../../shared/buttons.dart';
+import '../../shared/hero_band.dart';
 import '../../shared/motion.dart';
 import '../../shared/page.dart';
 import '../auth/auth_controller.dart';
@@ -49,74 +50,84 @@ class CustomerHomePage extends ConsumerWidget {
     ];
     final firstName = user.fullName.trim().split(RegExp(r'\s+')).last;
 
+    final colors = context.colors;
+    // Direction 3 (01/12): greeting, summary and the main action on the navy band; the cards start under it.
     return HeaderPage(
       onRefresh: () => ref.refresh(casesProvider.future),
-      children: [
-        _gutter(
-          Row(
-            children: [
-              Initials(initialsOf(user.fullName), size: 42),
-              const SizedBox(width: Space.m),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Hi, $firstName', style: context.text.titleLarge),
-                    Text(
-                      place == null ? 'Customer' : '${place.buildingName} · ${place.roomName}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.text.bodySmall,
-                    ),
-                  ],
-                ),
+      header: [
+        Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: colors.heroInk.withValues(alpha: 0.12), shape: BoxShape.circle),
+              child: Text(
+                initialsOf(user.fullName),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: colors.heroInk),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(width: Space.m),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Hi, $firstName', style: context.text.titleLarge?.copyWith(color: colors.heroInk)),
+                  Text(
+                    place == null ? 'Customer' : '${place.buildingName} · ${place.roomName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.bodySmall?.copyWith(color: colors.heroMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
         if (cases.value != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(Space.gutter + Space.xs, Space.m, Space.gutter, 0),
+            padding: const EdgeInsets.fromLTRB(Space.xs, Space.m, 0, 0),
             child: Text(
               summary.isEmpty ? 'Nothing open. Report a problem when something breaks.' : '${summary.join(', ')}.',
-              style: context.text.bodyMedium?.copyWith(color: context.colors.muted),
+              style: context.text.bodyMedium?.copyWith(color: colors.heroMuted),
             ),
           ),
-        _gutter(
-          Row(
-            children: [
-              Expanded(
-                child: PrimaryButton(
-                  label: 'Report a problem',
-                  icon: AppIcons.add,
-                  onPressed: () => context.push('/requests/new'),
-                ),
+        const SizedBox(height: Space.l),
+        Row(
+          children: [
+            Expanded(
+              child: PrimaryButton(
+                label: 'Report a problem',
+                icon: AppIcons.add,
+                onPressed: () => context.push('/requests/new'),
               ),
-              const SizedBox(width: Space.m - 2),
-              _SquareButton(
-                glyph: AppIcons.scan,
-                label: 'Scan a QR label',
-                onTap: () => context.push('/scan'),
-              ),
-            ],
-          ),
-          top: Space.l,
+            ),
+            const SizedBox(width: Space.m - 2),
+            BandIconButton(
+              icon: const AppIcon(AppIcons.scan, size: 24),
+              tooltip: 'Scan a QR label',
+              size: 52,
+              onPressed: () => context.push('/scan'),
+            ),
+          ],
         ),
+      ],
+      children: [
         if (cases.isLoading && cases.value == null)
-          const Padding(padding: EdgeInsets.only(top: Space.xl), child: LoadingBlock())
+          const Padding(padding: EdgeInsets.only(top: HeaderPage.overlap + Space.l), child: LoadingBlock())
         else if (cases.hasError && cases.value == null)
           Padding(
-            padding: const EdgeInsets.only(top: Space.xl),
+            padding: const EdgeInsets.only(top: HeaderPage.overlap + Space.l),
             child: ErrorBlock(message: '${cases.error}', onRetry: () => ref.invalidate(casesProvider)),
           )
         else ...[
           if (current == null)
             const Padding(
-              padding: EdgeInsets.only(top: Space.xl),
+              padding: EdgeInsets.only(top: HeaderPage.overlap + Space.l),
               child: EmptyBlock('Nothing open. Your requests show here while they are being handled.'),
             )
           else
-            _gutter(Enter(child: _NowCard(current)), top: Space.xl),
+            _gutter(Enter(child: _NowCard(current))),
           if (others.isNotEmpty)
             _gutter(
               Enter(
@@ -258,31 +269,6 @@ class _NowCard extends StatelessWidget {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// A 52 dp square secondary button with only an icon (next to the main button).
-class _SquareButton extends StatelessWidget {
-  const _SquareButton({required this.glyph, required this.label, required this.onTap});
-  final Glyph glyph;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Tooltip(
-      message: label,
-      child: Material(
-        color: c.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.control), side: BorderSide(color: c.border)),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(Radii.control),
-          onTap: onTap,
-          child: SizedBox.square(dimension: 52, child: Center(child: AppIcon(glyph, size: 24, semanticLabel: label))),
-        ),
       ),
     );
   }

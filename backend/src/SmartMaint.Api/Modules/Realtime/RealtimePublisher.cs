@@ -19,7 +19,7 @@ public sealed class RealtimeSender(ConnectionRegistry registry, RealtimeAudience
         {
             await registry.SendToUsersAsync(
                 [n.UserId],
-                new RealtimeMessage(RealtimeTypes.Notification, new { id = n.Id, details = n.Details, sentAt = n.SentAt }),
+                new RealtimeMessage(RealtimeTypes.Notification, new { id = n.Id, details = n.Details, sentAt = n.SentAt, caseId = n.CaseId }),
                 cancellationToken);
         }
 

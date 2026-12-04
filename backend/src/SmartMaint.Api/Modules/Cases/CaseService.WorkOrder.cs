@@ -36,7 +36,7 @@ internal sealed partial class CaseService
         var matches = await customers
             .Where(x => !c.Followers.Contains(x.Id))
             .Where(x => string.IsNullOrEmpty(words) || x.Username.ToLower().Contains(words)
-                        || (x.Email != null && x.Email.ToLower().Contains(words)) || x.FullName.ToLower().Contains(words))
+                        || x.Email.ToLower().Contains(words) || x.FullName.ToLower().Contains(words))
             .OrderBy(x => x.FullName)
             .Take(FollowerMatches)
             .Select(x => new FollowerOptionResponse(x.Id, x.FullName, x.Username, x.Email))
@@ -83,7 +83,7 @@ internal sealed partial class CaseService
             var technician = await ActiveTechnicianAsync(request.TechnicianId, cancellationToken);
             c.AssignedTechnicianId = technician.Id;
             c.Technician = technician;
-            c.AcceptRemindedAt = null;
+            c.ForgetAlerts(CaseAlertKind.AcceptReminder);
             return string.Join(' ', [$"Assigned to {technician.FullName}.", .. notes]);
         }, cancellationToken);
 
@@ -127,33 +127,33 @@ internal sealed partial class CaseService
                 case EditStatusChange.Continue:
                     c.Status = CaseStatus.InProgress;
                     c.HoldReason = null;
-                    c.HoldUntil = null;
                     StartClock(c, now);
                     reason = "The technician continues.";
                     break;
                 case EditStatusChange.Close:
                     c.Status = CaseStatus.Closed;
                     c.ClosedAt = now;
-                    notifications.Send(CustomersOf(c), $"{Case.CodeOf(c.Id)} \"{c.Title}\" was closed. Please rate the repair.");
+                    notifications.Send(CustomersOf(c), $"{Case.CodeOf(c.Id)} \"{c.Title}\" was closed. Please rate the repair.", c.Id);
                     await NotifyEmergencyClosedAsync(c, await StaffOfBuildingAsync(c.Room.Floor.BuildingId, cancellationToken), cancellationToken);
                     break;
                 case EditStatusChange.Reopen:
                     reason = request.Reason!.Trim();
-                    ClearForReopen(c, now);
+                    ClearForReopen(c, now, reason);
                     c.Status = CaseStatus.Reopened;
                     notifications.Send(
                         [.. CustomersOf(c), .. (c.AssignedTechnicianId is { } t ? new[] { t } : [])],
-                        $"{Case.CodeOf(c.Id)} \"{c.Title}\" was reopened: {reason}");
+                        $"{Case.CodeOf(c.Id)} \"{c.Title}\" was reopened: {reason}",
+                        c.Id);
                     break;
             }
 
             if (request.StatusChange is null && notes.Count > 0 && c.AssignedTechnicianId is { } technicianId)
             {
-                notifications.Send([technicianId], $"{Case.CodeOf(c.Id)} \"{c.Title}\" was updated: {string.Join(' ', notes)}");
+                notifications.Send([technicianId], $"{Case.CodeOf(c.Id)} \"{c.Title}\" was updated: {string.Join(' ', notes)}", c.Id);
             }
 
             // F6 counts the emergencies that were not one (the only edit kept in the history besides status changes).
-            return reason ?? notes.FirstOrDefault(CaseHistoryTags.IsCounted);
+            return reason ?? notes.FirstOrDefault(n => n.StartsWith(CaseHistoryTags.NotAnEmergency, StringComparison.Ordinal));
         }, cancellationToken);
 
     public Task<CaseDetailResponse> SetTaskThirdPartyAsync(
@@ -183,14 +183,13 @@ internal sealed partial class CaseService
         {
             // Meeting 07/11: agreed with the party outside the system; the staff then marks the tasks it does.
             StopClock(c, now);
+            HandOver(c, now);
             c.HoldReason = HoldReason.WaitingThirdParty;
-            c.HoldUntil = null;
-            c.OutsourcedAt ??= now;
             var text = $"{Case.CodeOf(c.Id)} \"{c.Title}\" was handed to an outside party.";
-            notifications.Send(c.AssignedTechnicianId is { } t ? [t] : [], text);
-            notifications.Send(CustomersOf(c), text);
-            return Task.FromResult<string?>("Handed to an outside party.");
-        }, cancellationToken);
+            notifications.Send(c.AssignedTechnicianId is { } t ? [t] : [], text, c.Id);
+            notifications.Send(CustomersOf(c), text, c.Id);
+            return Task.FromResult<string?>($"{CaseHistoryTags.HandedOver}.");
+        }, cancellationToken, CaseEventType.HandedOver);
 
     /// <summary>The status changes the Edit form may offer for this case now (computed here, drawn by the web).</summary>
     internal static List<EditStatusChange> StatusChangesOf(Case c, DateTimeOffset now) => c.Status switch
@@ -253,7 +252,8 @@ internal sealed partial class CaseService
 
     /// <summary>
     /// The urgency, with what it means for the clocks: Emergency enters F4 (24/7 from now); leaving Emergency goes back
-    /// to F3 (counted from the start of work); another level moves the deadline from the start of work (O08).
+    /// to F3 (counted from the start of work); another level moves the deadline from the start of work (O08), except
+    /// on a preventive work order not started yet, which keeps the due day of its plan.
     /// </summary>
     private async Task<List<string>> ApplyUrgencyAsync(Case c, CasePriority urgency, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -281,7 +281,8 @@ internal sealed partial class CaseService
             return notes;
         }
 
-        if (c.EmergencyAt is not null)
+        var leftEmergency = c.EmergencyAt is not null;
+        if (leftEmergency)
         {
             // K04: not an emergency after all.
             c.EmergencyAt = null;
@@ -289,11 +290,12 @@ internal sealed partial class CaseService
             notes.Add($"{CaseHistoryTags.NotAnEmergency}, moved to F3.");
         }
 
-        if (priority.Id != before.Id || notes.Count > 0)
+        // A preventive work order not started yet keeps the due day of its plan: its urgency does not set it.
+        var keepPlanDueDay = c.IsPreventive && c.StartedAt is null && !leftEmergency;
+        if ((priority.Id != before.Id || leftEmergency) && !keepPlanDueDay)
         {
             c.DueAt = c.StartedAt?.AddHours(priority.SlaHours);
-            c.SlaWarnedAt = null;
-            c.SlaOverdueNotifiedAt = null;
+            c.ForgetAlerts(CaseAlertKind.SlaWarning, CaseAlertKind.SlaOverdue);
         }
 
         return notes;
@@ -364,7 +366,7 @@ internal sealed partial class CaseService
         foreach (var customerId in wanted.Where(x => c.Followers.All(f => f.CustomerId != x)))
         {
             c.Followers.Add(new CaseFollower { CustomerId = customerId, AddedAt = now });
-            notifications.Send([customerId], $"You now follow {Case.CodeOf(c.Id)} \"{c.Title}\".");
+            notifications.Send([customerId], $"You now follow {Case.CodeOf(c.Id)} \"{c.Title}\".", c.Id);
         }
     }
 
@@ -376,12 +378,12 @@ internal sealed partial class CaseService
         var technician = await ActiveTechnicianAsync(technicianId, cancellationToken);
         c.AssignedTechnicianId = technician.Id;
         c.Technician = technician;
-        c.AcceptRemindedAt = null;
-        notifications.Send([technician.Id], $"{code} \"{c.Title}\" was assigned to you.");
+        c.ForgetAlerts(CaseAlertKind.AcceptReminder);
+        notifications.Send([technician.Id], $"{code} \"{c.Title}\" was assigned to you.", c.Id);
 
         if (before is { } old)
         {
-            notifications.Send([old], $"{code} \"{c.Title}\" was given to another technician.");
+            notifications.Send([old], $"{code} \"{c.Title}\" was given to another technician.", c.Id);
         }
     }
 
@@ -426,14 +428,11 @@ internal sealed partial class CaseService
             DueAt = c.DueAt,
             EmergencyAt = c.EmergencyAt,
             AcknowledgedAt = c.AcknowledgedAt,
-            MadeSafeAt = c.MadeSafeAt,
-            OutsourcedAt = c.OutsourcedAt,
-            IsSurvey = c.IsSurvey,
             PreviousCaseId = c.Id,
         };
         foreach (var image in c.Images.Where(i => i.Kind == CaseImageKind.Report))
         {
-            next.Images.Add(new CaseImage { Kind = image.Kind, Image = image.Image, Notes = image.Notes });
+            next.Images.Add(new CaseImage { Kind = image.Kind, Image = image.Image });
         }
 
         foreach (var follower in c.Followers)
@@ -475,7 +474,6 @@ internal sealed partial class CaseService
         c.CompletedAt ??= now;
         c.ClosedAt = now;
         c.HoldReason = null;
-        c.HoldUntil = null;
         if (c.StartedAt is not null)
         {
             StopClock(c, now);
@@ -483,12 +481,11 @@ internal sealed partial class CaseService
         }
 
         c.Status = CaseStatus.Closed;
-        c.ReassignedAt = now;
 
         var nextCode = Case.CodeOf(next.Id);
-        notifications.Send([technician.Id], $"{nextCode} \"{next.Title}\" was assigned to you (continues {Case.CodeOf(c.Id)}).");
-        notifications.Send(oldTechnician is { } old ? [old] : [], $"{Case.CodeOf(c.Id)} \"{c.Title}\" was given to {technician.FullName} as {nextCode}.");
-        notifications.Send(CustomersOf(next), $"{Case.CodeOf(c.Id)} \"{c.Title}\" continues as {nextCode} with another technician.");
+        notifications.Send([technician.Id], $"{nextCode} \"{next.Title}\" was assigned to you (continues {Case.CodeOf(c.Id)}).", next.Id);
+        notifications.Send(oldTechnician is { } old ? [old] : [], $"{Case.CodeOf(c.Id)} \"{c.Title}\" was given to {technician.FullName} as {nextCode}.", c.Id);
+        notifications.Send(CustomersOf(next), $"{Case.CodeOf(c.Id)} \"{c.Title}\" continues as {nextCode} with another technician.", c.Id);
         return $"Reassigned to {technician.FullName}: continued in {nextCode}.";
     }
 
@@ -520,7 +517,7 @@ internal sealed partial class CaseService
                 Description = description.Length > TaskDescriptionMax ? description[..TaskDescriptionMax] : description,
                 Status = CaseTaskStatus.Pending,
             });
-            notifications.Send(target.AssignedTechnicianId is { } t ? [t] : [], $"{targetCode} \"{target.Title}\" has a new task: {c.Title}.");
+            notifications.Send(target.AssignedTechnicianId is { } t ? [t] : [], $"{targetCode} \"{target.Title}\" has a new task: {c.Title}.", target.Id);
         }
 
         if (duplicate.CopyPhotos)
@@ -528,7 +525,7 @@ internal sealed partial class CaseService
             await db.Entry(c).Collection(x => x.Images).LoadAsync(cancellationToken);
             foreach (var image in c.Images.Where(i => i.Kind == CaseImageKind.Report))
             {
-                target.Images.Add(new CaseImage { Kind = CaseImageKind.Report, Image = image.Image, Notes = $"From {code}" });
+                target.Images.Add(new CaseImage { Kind = CaseImageKind.Report, Image = image.Image });
             }
         }
 

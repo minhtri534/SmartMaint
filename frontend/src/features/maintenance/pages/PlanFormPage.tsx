@@ -18,6 +18,7 @@ import {
 import { maintenanceApi } from '../api'
 import { TriggerAssetRows, TriggerFields } from '../components/TriggerFields'
 import {
+  useAssetTypeOptions,
   useChecklists,
   useMaintenanceMutation,
   usePlan,
@@ -33,12 +34,18 @@ import {
   type PlanFormValues,
   type TriggerFormValues,
 } from '../schemas'
-import type { Checklist, PlanDetail, PlanRequest, TechnicianOption } from '../types'
+import type {
+  AssetTypeOption,
+  Checklist,
+  PlanDetail,
+  PlanRequest,
+  TechnicianOption,
+} from '../types'
 
 /**
  * PM-02 New / edit maintenance plan (Staff), like UpKeep. Meeting note 01/12 (decision 21): the plan only holds its
- * title, description, start and end date. A new plan also gets its first trigger (the maintenance of one kind of
- * asset); later triggers are added and edited on their own page. Editing the plan never shows the triggers.
+ * title, description, start and end date. A new plan also gets its first trigger (the maintenance of one asset
+ * type); later triggers are added and edited on their own page. Editing the plan never shows the triggers.
  * Saving sends the plan to the building manager (E10); on a running plan, moving only the end date keeps it running.
  */
 export function PlanFormPage() {
@@ -48,30 +55,36 @@ export function PlanFormPage() {
 
 function NewPlan() {
   // The selects get their saved value only if their options exist when the form mounts: load the lists first.
+  const types = useAssetTypeOptions()
   const checklists = useChecklists()
   const technicians = useTechnicianOptions()
-  const failed = checklists.error ?? technicians.error
+  const failed = types.error ?? checklists.error ?? technicians.error
   if (failed)
     return (
       <ErrorBlock
         what="the plan form"
         message={failed.message}
-        onRetry={() => void Promise.all([checklists.refetch(), technicians.refetch()])}
+        onRetry={() =>
+          void Promise.all([types.refetch(), checklists.refetch(), technicians.refetch()])
+        }
       />
     )
-  if (!checklists.data || !technicians.data) return <LoadingBlock rows={6} />
-  return <NewPlanForm checklists={checklists.data} technicians={technicians.data} />
+  if (!types.data || !checklists.data || !technicians.data) return <LoadingBlock rows={6} />
+  return (
+    <NewPlanForm types={types.data} checklists={checklists.data} technicians={technicians.data} />
+  )
 }
 
 function NewPlanForm({
+  types,
   checklists,
   technicians,
 }: {
+  types: AssetTypeOption[]
   checklists: Checklist[]
   technicians: TechnicianOption[]
 }) {
   const navigate = useNavigate()
-  const assets = usePlanAssets()
   const create = useMaintenanceMutation(maintenanceApi.createPlan)
   const plan = useForm<PlanFormValues>({
     resolver: zodResolver(planSchema),
@@ -81,6 +94,8 @@ function NewPlanForm({
     resolver: zodResolver(triggerSchema),
     defaultValues: NEW_TRIGGER,
   })
+
+  const assets = usePlanAssets(useWatch({ control: trigger.control, name: 'assetTypeId' }))
 
   // The plan's dates as they are typed: new asset rows start and end with them.
   const [planStart, planEnd] = useWatch({ control: plan.control, name: ['startDate', 'endDate'] })
@@ -117,9 +132,9 @@ function NewPlanForm({
       <PlanSection register={plan.register} errors={plan.formState.errors} />
       <FormSection
         title="First trigger"
-        description="The maintenance of one kind of asset: its checklist, how often and which assets. One work order per asset at each due day."
+        description="The maintenance of one asset type: its checklist, how often and which assets. One work order per asset at each due day."
       >
-        <TriggerFields form={trigger} checklists={checklists} />
+        <TriggerFields form={trigger} types={types} checklists={checklists} />
       </FormSection>
       <FormSection
         wide

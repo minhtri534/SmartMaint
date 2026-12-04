@@ -12,7 +12,7 @@ const ROLE_SCOPE: Record<Role, { does: string; sees: string }> = {
     sees: 'The cases of the buildings assigned to them (primary or backup). No shared queue.',
   },
   technician: {
-    does: 'Accepts or declines work, starts, pauses and completes it with the repair record.',
+    does: 'Accepts or declines work, starts, pauses and completes it.',
     sees: 'The work assigned to them, and cases they declined (read only).',
   },
   manager: {

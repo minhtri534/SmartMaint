@@ -30,7 +30,7 @@ public sealed class CaseIntakeTests : CaseTestBase
 
     [Fact]
     [Trait(TestType.Key, TestType.Abnormal)]
-    public async Task Create_OldPhotoRuleOnTheFault_NoLongerNeedsAPhoto()
+    public async Task Create_WithoutAPhoto_Succeeds()
     {
         As(Customer);
 
@@ -41,7 +41,7 @@ public sealed class CaseIntakeTests : CaseTestBase
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public async Task Create_ServiceTypeNeedsPhotoAndHasExactlyOne_Succeeds()
+    public async Task Create_WithExactlyOnePhoto_KeepsIt()
     {
         As(Customer);
 

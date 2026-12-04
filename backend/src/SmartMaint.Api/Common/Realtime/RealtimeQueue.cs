@@ -3,7 +3,7 @@ using System.Threading.Channels;
 namespace SmartMaint.Api.Common.Realtime;
 
 /// <summary>A new notification row, as saved.</summary>
-public sealed record SavedNotification(long Id, long UserId, string Details, DateTimeOffset SentAt);
+public sealed record SavedNotification(long Id, long UserId, string Details, DateTimeOffset SentAt, long? CaseId);
 
 /// <summary>Why a user's open sessions end.</summary>
 public enum SignOutReason

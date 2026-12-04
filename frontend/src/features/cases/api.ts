@@ -14,7 +14,6 @@ import type {
   ExtendDueRequest,
   LogHoursRequest,
   IncidentReportRequest,
-  OpenSurveyRequest,
   RateCaseRequest,
   ReasonRequest,
   RejectCaseRequest,
@@ -157,8 +156,6 @@ export const casesApi = {
     post<CaseDetail>(`/cases/${id}/request-decision`, body),
   /** POST /api/cases/{id}/outsource — staff: handed to an outside party (meeting 07/11: nothing else recorded) */
   outsource: ({ id }: Id) => post<CaseDetail>(`/cases/${id}/outsource`),
-  /** POST /api/cases/surveys — staff, F5 way 2 */
-  openSurvey: (body: OpenSurveyRequest) => post<CaseDetail>('/cases/surveys', body),
 }
 
 /** Query keys of this feature, in one place so invalidation never misses one. */

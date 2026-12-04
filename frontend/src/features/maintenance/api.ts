@@ -1,6 +1,7 @@
 import { apiClient } from '@/lib/api-client'
 import type {
   AssetOption,
+  AssetTypeOption,
   Checklist,
   ChecklistRequest,
   NewPlanRequest,
@@ -68,10 +69,14 @@ export const maintenanceApi = {
   archive: ({ id }: Id) =>
     apiClient.post<PlanDetail>(`/maintenance/plans/${id}/archive`).then((r) => r.data),
 
-  /** GET /api/asset-register (the caller's buildings) */
-  assets: () =>
+  /** GET /api/asset-types */
+  assetTypes: () => apiClient.get<AssetTypeOption[]>('/asset-types').then((r) => r.data),
+  /** GET /api/asset-register?typeId= (the caller's buildings) */
+  assets: (typeId: string) =>
     apiClient
-      .get<{ items: AssetOption[] }>('/asset-register', { params: { page: 1, pageSize: 100 } })
+      .get<{ items: AssetOption[] }>('/asset-register', {
+        params: { page: 1, pageSize: 100, typeId },
+      })
       .then((r) => r.data.items),
   /** GET /api/technicians */
   technicians: () => apiClient.get<TechnicianOption[]>('/technicians').then((r) => r.data),
@@ -83,6 +88,7 @@ export const maintenanceKeys = {
   plans: ['maintenance', 'plans'] as const,
   plan: (id: number) => ['maintenance', 'plan', id] as const,
   workOrders: (id: number) => ['maintenance', 'plan', id, 'work-orders'] as const,
-  assets: ['maintenance', 'ref', 'assets'] as const,
+  assetTypes: ['maintenance', 'ref', 'asset-types'] as const,
+  assets: (typeId: string) => ['maintenance', 'ref', 'assets', typeId] as const,
   technicians: ['maintenance', 'ref', 'technicians'] as const,
 }

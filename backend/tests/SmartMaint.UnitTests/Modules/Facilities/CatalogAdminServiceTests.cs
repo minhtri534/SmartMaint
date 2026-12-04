@@ -1,4 +1,6 @@
+using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Cases;
+using SmartMaint.Api.Entities.Maintenance;
 using SmartMaint.Api.Modules.CatalogAdmin;
 using SmartMaint.Api.Modules.CatalogAdmin.Dtos;
 using SmartMaint.UnitTests.Common;
@@ -115,5 +117,38 @@ public sealed class CatalogAdminServiceTests : F1TestBase
         await Sut.SaveSpecialtyAsync(null, new SpecialtyRequest("Elevator"), default);
 
         Assert.Equal("Elevator", Assert.Single(await Sut.ListSpecialtiesAsync(default)).Name);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task DeleteAssetType_UsedOnlyByATrigger_Throws()
+    {
+        var fan = new AssetType { CategoryId = Hvac.Id, Code = "FAN", Name = "Fan" };
+        Db.AssetTypes.Add(fan);
+        Db.MaintenanceTriggers.Add(new MaintenanceTrigger
+        {
+            Name = "Fans", StaffId = Staff.Id, Status = TriggerStatus.Archived, Details = [new MaintenanceWorkOrderDetail { AssetType = fan }],
+        });
+        await Db.SaveChangesAsync();
+
+        Assert.Equal("catalog.in_use", await ErrorCodeAsync(() => Sut.DeleteAssetTypeAsync(fan.Id, default)));
+        Assert.Equal(1, (await Sut.ListAssetTypesAsync(default)).Single(t => t.Id == fan.Id).UsedBy);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task DeleteTypeAndManufacturer_NamedOnlyInAChangeList_Throw()
+    {
+        var fan = new AssetType { CategoryId = Hvac.Id, Code = "FAN", Name = "Fan" };
+        var maker = new Manufacturer { Name = "Asia" };
+        Db.AddRange(fan, maker);
+        Db.AssetChangeLists.Add(new AssetChangeList
+        {
+            Title = "New fan", StaffId = Staff.Id, Items = [new AssetChangeItem { Key = "n1", Name = "Fan 1", Type = fan, Manufacturer = maker }],
+        });
+        await Db.SaveChangesAsync();
+
+        Assert.Equal("catalog.in_use", await ErrorCodeAsync(() => Sut.DeleteAssetTypeAsync(fan.Id, default)));
+        Assert.Equal("catalog.in_use", await ErrorCodeAsync(() => Sut.DeleteManufacturerAsync(maker.Id, default)));
     }
 }

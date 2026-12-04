@@ -19,7 +19,7 @@ internal sealed partial class AnalyticsService
         var now = clock.GetUtcNow();
         var buckets = Buckets(period, query.Step);
         var incidents = cases.Where(IsIncident).ToList();
-        var work = cases.Where(c => !c.IsSurvey && c.MergedIntoCaseId == null).ToList();
+        var work = cases.Where(c => c.MergedIntoCaseId == null).ToList();
 
         static string Building(Case c) => c.Room.Floor.Building.Name;
 

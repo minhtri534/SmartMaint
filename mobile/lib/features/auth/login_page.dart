@@ -7,6 +7,7 @@ import '../../core/api_error.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/blocks.dart';
 import '../../shared/buttons.dart';
+import '../../shared/hero_band.dart';
 import '../../shared/motion.dart';
 import '../../shared/page.dart';
 import '../../shared/product_mark.dart';
@@ -64,40 +65,49 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final notice = ref.watch(authProvider).notice;
     final top = MediaQuery.paddingOf(context).top;
     final bottom = MediaQuery.paddingOf(context).bottom;
-    // A+ 01/12: a dark blueprint block with the brand on top, the form on a white sheet that rises over it.
+    // Direction 3 (Leader 01/12): the whole screen is the navy band — grid and slow cyan glow — with the logo large in
+    // the middle and the form on a white card that floats at the bottom. The brand block takes the height the card
+    // does not need, so there is no empty band anywhere; with the keyboard open it shrinks.
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: c.hero,
-        body: LayoutBuilder(
-          builder: (context, box) => SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: box.maxHeight),
-              child: IntrinsicHeight(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _Hero(topInset: top),
-                    Expanded(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: c.surface,
-                          borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.hero)),
-                        ),
-                        padding: EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.l + bottom),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 420),
-                            child: _form(context, c, notice),
+        body: Stack(
+          children: [
+            const Positioned.fill(child: HeroBackdrop()),
+            LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: box.maxHeight),
+                  child: IntrinsicHeight(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: _Brand(topInset: top)),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.l + bottom),
+                          child: Center(
+                            child: Container(
+                              constraints: const BoxConstraints(maxWidth: 440),
+                              padding: const EdgeInsets.fromLTRB(Space.xl - 4, Space.xl - 4, Space.xl - 4, Space.l),
+                              decoration: BoxDecoration(
+                                color: c.surface,
+                                borderRadius: BorderRadius.circular(Radii.hero - 4),
+                                boxShadow: const [
+                                  BoxShadow(color: Color(0x99000000), blurRadius: 40, offset: Offset(0, 24), spreadRadius: -20),
+                                ],
+                              ),
+                              child: _form(context, c, notice),
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -108,13 +118,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('Sign in', style: context.text.titleLarge?.copyWith(fontSize: 24)),
+                    Text('Sign in', style: context.text.titleLarge?.copyWith(fontSize: 22)),
                     const SizedBox(height: Space.xs),
                     Text(
                       'Use the e-mail your building office gave you.',
                       style: context.text.bodyMedium?.copyWith(color: c.muted),
                     ),
-                    const SizedBox(height: Space.xl),
+                    const SizedBox(height: Space.l + 4),
                     if (notice != null && _error == null) ...[
                       Container(
                         padding: const EdgeInsets.all(Space.m),
@@ -161,10 +171,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: Space.xl),
+                    const SizedBox(height: Space.l + 4),
                     PrimaryButton(label: 'Sign in', loading: _busy, onPressed: _submit),
-                    const SizedBox(height: Space.xl),
-                    const Spacer(),
+                    const SizedBox(height: Space.l),
                     Text(
                       'No account? Ask your building management. Forgot the password? The administrator can reset it.',
                       textAlign: TextAlign.center,
@@ -176,80 +185,56 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 }
 
-/// The dark top of the sign-in screen: blueprint grid, a slow cyan glow, the logo and one line about the app.
-class _Hero extends StatelessWidget {
-  const _Hero({required this.topInset});
+/// The brand block of the sign-in screen (direction 3): the logo large, the name, one line about the app.
+class _Brand extends StatelessWidget {
+  const _Brand({required this.topInset});
   final double topInset;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return SizedBox(
-      height: 300 + topInset,
-      child: Stack(
-        clipBehavior: Clip.hardEdge,
-        children: [
-          Positioned.fill(child: CustomPaint(painter: _BlueprintGrid(c.heroLine))),
-          const Positioned(right: -130, top: -70, child: GlowSpot()),
-          Padding(
-            padding: EdgeInsets.fromLTRB(Space.xl, topInset + Space.xl, Space.xl, Space.xxl),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const ProductMark(size: 30, onDark: true),
-                    const SizedBox(width: Space.m - 2),
-                    Text(
-                      'SmartMaint',
-                      style: context.text.titleMedium?.copyWith(color: c.heroInk, fontWeight: FontWeight.w700, letterSpacing: -0.3),
-                    ),
-                  ],
-                ),
-                const Spacer(),
-                Enter(
-                  child: Text(
-                    'Keep every floor\nrunning.',
-                    style: context.text.displaySmall?.copyWith(color: c.heroInk, fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.9, height: 1.08),
-                  ),
-                ),
-                const SizedBox(height: Space.s),
-                Enter(
-                  index: 2,
-                  child: Text(
-                    'Report a problem, follow the fix, rate the work.',
-                    style: context.text.bodyMedium?.copyWith(color: c.heroMuted),
-                  ),
-                ),
-              ],
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: 230 + topInset),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(Space.xl, topInset + Space.l, Space.xl, Space.xl),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Enter(child: ProductMark(size: 84, onDark: true)),
+            const SizedBox(height: Space.m),
+            Text(
+              'SmartMaint',
+              style: context.text.titleMedium?.copyWith(color: c.heroInk, fontWeight: FontWeight.w700, letterSpacing: -0.3),
             ),
-          ),
-        ],
+            const SizedBox(height: Space.xl),
+            Enter(
+              index: 2,
+              child: Text(
+                'Keep every floor running.',
+                textAlign: TextAlign.center,
+                style: context.text.displaySmall?.copyWith(
+                  color: c.heroInk,
+                  fontSize: 27,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.7,
+                  height: 1.1,
+                ),
+              ),
+            ),
+            const SizedBox(height: Space.s),
+            Enter(
+              index: 3,
+              child: Text(
+                'Report a problem, follow the fix, rate the work.',
+                textAlign: TextAlign.center,
+                style: context.text.bodyMedium?.copyWith(color: c.heroMuted),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
-}
-
-/// Faint 24 px grid lines, like a building drawing (the web's "Bản vẽ" palette).
-class _BlueprintGrid extends CustomPainter {
-  _BlueprintGrid(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1;
-    for (var x = 0.0; x < size.width; x += 24) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    for (var y = 0.0; y < size.height; y += 24) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BlueprintGrid old) => old.color != color;
 }
 
 /// AUTH-04 / COM-03 Change password; forced after the first sign-in (mustChangePassword).

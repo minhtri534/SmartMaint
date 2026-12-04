@@ -45,7 +45,7 @@ lib/
 │          env.dart, token_storage.dart, format.dart
 ├── shared/                   widget dùng chung: Section (danh sách nhóm), AppCard, Pill, InfoBanner, Loading/Error/EmptyBlock,
 │                             PrimaryButton, LargeTitlePage / HeaderPage, showAppSheet, PickerField, PhotoField, ProductMark;
-│                             app_icons (AppIcons, FaultIcon), floating_tab_bar, motion, slide_action (A+ 01/12)
+│                             app_icons (AppIcons, FaultIcon), floating_tab_bar, hero_band, motion, slide_action (A+ 01/12)
 └── features/
     ├── auth/                 đăng nhập (e-mail hoặc SĐT), đổi mật khẩu (bắt buộc lần đầu)
     ├── cases/                case_models.dart (khớp DTO), cases_api.dart (1 hàm / endpoint + provider), sla.dart,
@@ -93,6 +93,7 @@ Giữ **thương hiệu web** (màu "Bản vẽ", dải xanh dương → cyan ch
 | M9 | Chuyển động **nhẹ** (`shared/motion.dart`, token `Motion` trong theme): khối đầu màn hiện dần lần lượt (≤ 400 ms), số đếm lên, chấm bước đang làm nhấp nháy, quầng sáng chậm ở đăng nhập, màn mới phóng ra từ màn dưới, các bước form trượt ngang. Bật "Remove animations" của Android thì tất cả hiện ngay. Không thêm chuyển động trang trí khác. |
 | M10 | Màu theo **nhóm lỗi** (`FaultIcon`): Air conditioning xanh, Water cyan, Electrical vàng, mọi nhóm khác xám (Elevator, Doors and locks, Ceiling and walls, Fire safety vẫn có icon riêng). Bảo trì định kỳ dùng icon lịch. Màu này chỉ ở ô icon và thanh "What you reported", không tô cả dòng. |
 | M11 | AI chỉ gợi ý (CLAUDE.md): ở form gửi yêu cầu, loại lỗi AI gợi ý có dấu ✦ nhưng **khách phải chạm mới chọn**; mức khẩn gợi ý chỉ hiện chữ "suggested". |
+| M12 | **Dải đầu màn** (Leader chọn hướng 3 ngày 01/12, mockup https://claude.ai/artifact/9mRvhfFYZdaEviBjTdHjnm): phần đầu mọi trang là dải xanh đen (`AppColors.hero`, cùng màu tab bar) có lưới bản vẽ 24 dp và quầng cyan thở chậm, bo tròn ở đáy (`shared/hero_band.dart`: `HeroBand`, `HeroBackdrop`). Tiêu đề, lời chào, dòng tóm tắt (M2) và nút chính của home nằm trong dải, chữ trắng; thẻ trắng bắt đầu ngay dưới (ở home đè lên mép dải 22 dp). `LargeTitlePage` nhận `summary` để in dòng tóm tắt trong dải; app bar mặc định xanh đen chữ trắng, thanh trạng thái chữ sáng. Đăng nhập: cả màn là nền xanh đen có lưới, logo lớn ở giữa, form trên thẻ trắng nổi ở đáy (khối logo chiếm phần cao còn thừa, nên không có vùng trống). |
 
 Font: **Be Vietnam Pro** giống web, 4 độ đậm 400 / 500 / 600 / 700, file TTF trong `assets/fonts/` (SIL OFL 1.1, giấy phép ở `assets/fonts/OFL.txt`, tải từ github.com/google/fonts ngày 26/11). Icon app (26/11): `docs/design/brand/smartmaint-app-icon-1024.png` chép sang `assets/icon/app_icon.png`, sinh bằng `flutter_launcher_icons` (dev dependency, Leader duyệt 26/11; cấu hình cuối `pubspec.yaml`): icon thường + adaptive icon Android (nền `#0f1b2d`) và icon web. Đổi icon gốc thì chạy lại `dart run flutter_launcher_icons`.
 

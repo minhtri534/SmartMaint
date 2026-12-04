@@ -47,7 +47,6 @@ export interface AiActivitySummary {
   unanswered: number
   /** How many different people asked. */
   people: number
-  byRole: Partial<Record<Role, number>>
   byFeature: Partial<Record<AiFeature, number>>
 }
 

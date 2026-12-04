@@ -19,7 +19,7 @@ public sealed record PeriodResponse(DateOnly From, DateOnly To);
 
 /// <summary>
 /// ANA-01 KPIs of one period (incidents F3 / F4; preventive work orders are in <see cref="PreventiveStats"/>).
-/// Counted: reported in the period, except duplicates and surveys (N5). Rates use the cases completed in the period;
+/// Counted: reported in the period, except duplicates (N5). Rates use the cases completed in the period;
 /// the on-time rate also counts, as missed, the cases not done yet whose deadline passed in the period.
 /// AvgFirstResponseMinutes: report → the staff's first decision (an emergency: → acknowledged).
 /// AvgResolutionHours: start of work (an emergency: when it became one) → reported done; not from the report, since a
@@ -33,9 +33,6 @@ public sealed record KpiSet(
     double? AvgFirstResponseMinutes,
     double? AvgResolutionHours,
     double? OnTimeRate,
-    double? OnTimeOriginalRate,
-    int ExtendedCases,
-    int DeadlineMoves,
     double? ReopenRate,
     double? AvgRating,
     int Ratings,
@@ -60,7 +57,11 @@ public sealed record WeekPoint(DateOnly WeekStart, int Reported, int Completed);
 public sealed record BuildingRow(
     long BuildingId, string Name, int Reported, int Completed, double? OnTimeRate, int OpenNow, int OverdueNow);
 
-/// <summary>ANA-01 (MGR-01 tiles use the same numbers): totals and averages of the period. AvgRating: managers only.</summary>
+/// <summary>
+/// ANA-01 (MGR-01 tiles use the same numbers): totals and averages of the period. AvgRating: managers only.
+/// AvgOutsideHours is always empty since 02/12 (the outside parties are no longer recorded): the web deployed before
+/// reads it. Remove with the next release, or fill it when hand-overs get their own table.
+/// </summary>
 public sealed record OverviewResponse(
     PeriodResponse Period,
     KpiSet Current,
@@ -97,14 +98,12 @@ public sealed record ProblemAssetRow(
     int Repairs,
     int RepairsLast30Days,
     decimal AgeYears,
-    int? ExpectedLifeYears,
     bool UnderWarranty);
 
 /// <summary>ANA-03 failure trends and problem assets.</summary>
 public sealed record FailuresResponse(
     PeriodResponse Period,
     IReadOnlyList<ServiceTypeRow> ByServiceType,
-    IReadOnlyList<GroupRow> ByGroup,
     IReadOnlyList<GroupRow> ByAssetType,
     IReadOnlyList<ProblemAssetRow> ProblemAssets);
 
@@ -134,7 +133,10 @@ public enum AttentionKind
     /// <summary>The customer says a closed case is still not fixed and the staff have not answered.</summary>
     NotFixedReport,
 
-    /// <summary>An emergency nobody has acknowledged yet.</summary>
+    /// <summary>
+    /// An emergency nobody has acknowledged yet; also (03/12) a customer's Emergency request still Pending 10 minutes
+    /// after it was sent (not reviewed).
+    /// </summary>
     EmergencyNotAcknowledged,
 }
 

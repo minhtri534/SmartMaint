@@ -1,7 +1,7 @@
 import type { CaseStatus } from '@/features/cases'
 
 /** Mirrors backend Modules/Maintenance/Dtos (F2). Like UpKeep. Meeting note 01/12 (decision 21): the plan holds its
- * title, description, start and end date; each trigger holds the maintenance of one kind of asset: checklist, urgency,
+ * title, description, start and end date; each trigger holds the maintenance of one asset type: checklist, urgency,
  * hours, how often and its asset rows (Leader 01/12: each row has its own start, end and technician). */
 
 export type FrequencyUnit = 'day' | 'week' | 'month' | 'year'
@@ -36,14 +36,14 @@ export interface Checklist {
   id: number
   name: string
   description: string | null
-  tasks: { id: number; name: string; description: string | null }[]
+  tasks: { id: number; name: string }[]
   usedByPlans: number
 }
 
 export interface ChecklistRequest {
   name: string
   description: string | null
-  tasks: { name: string; description: string | null }[]
+  tasks: { name: string }[]
 }
 
 export interface PlanEvery {
@@ -69,6 +69,9 @@ export interface PlanAsset {
 /** ERD: MaintenanceWorkOrderDetails — one trigger of a plan. */
 export interface PlanTrigger extends PlanEvery {
   id: number
+  /** Every asset of the trigger is of this type (Review 2). */
+  assetTypeId: number
+  assetTypeName: string
   checklistId: number
   checklistName: string
   checklistItems: number
@@ -128,6 +131,7 @@ export interface PlanWorkOrder {
 }
 
 export interface TriggerRequest {
+  assetTypeId: number
   checklistId: number
   priority: Urgency
   estimatedHours: number | null
@@ -163,6 +167,12 @@ export interface AssetOption {
   id: number
   name: string
   location: { buildingId: number; buildingName: string; floorName: string; roomName: string }
+}
+
+export interface AssetTypeOption {
+  id: number
+  name: string
+  categoryName: string
 }
 
 export interface TechnicianOption {

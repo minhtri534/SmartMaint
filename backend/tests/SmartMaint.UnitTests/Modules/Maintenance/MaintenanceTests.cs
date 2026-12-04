@@ -22,7 +22,6 @@ public sealed class MaintenanceTests : CaseTestBase
         _acChecklist = new CaseChecklist
         {
             Name = "Split AC monthly service",
-            CategoryId = NotCooling.Id,
             Tasks = [new ChecklistTask { Name = "Clean the filters" }, new ChecklistTask { Name = "Check the drain pipe" }],
         };
         Db.CaseChecklists.Add(_acChecklist);
@@ -60,7 +59,8 @@ public sealed class MaintenanceTests : CaseTestBase
     /// <summary>What the trigger form sends for a saved trigger, unchanged.</summary>
     private static TriggerRequest TriggerOf(PlanTriggerResponse t) => new(
         t.ChecklistId, t.Priority, t.EstimatedHours, t.Frequency, t.FrequencyType, t.LeadDays,
-        t.Assets.Select(a => new TriggerAssetRequest(a.AssetId, a.Technician?.Id, a.StartDate, a.EndDate!.Value)).ToList());
+        t.Assets.Select(a => new TriggerAssetRequest(a.AssetId, a.Technician?.Id, a.StartDate, a.EndDate!.Value)).ToList(),
+        t.AssetTypeId);
 
     private Asset AcInRoomA2 => Db.Assets.Single(a => a.Name == "AC 502");
 
@@ -106,11 +106,11 @@ public sealed class MaintenanceTests : CaseTestBase
     [Trait(TestType.Key, TestType.Boundary)]
     public void Schedule_EndDay_TheDueDayOnItIsMadeTheNextIsNot()
     {
-        var trigger = new MaintenanceWorkOrderDetail
+        var trigger = new MaintenanceWorkOrderDetail { Frequency = 1, FrequencyType = FrequencyUnit.Week, LeadDays = 0 };
+        var asset = new MaintenanceWorkOrderAsset
         {
-            Frequency = 1, FrequencyType = FrequencyUnit.Week, LeadDays = 0, EndDate = new DateOnly(2026, 11, 8),
+            StartTime = new DateOnly(2026, 11, 1), EndTime = new DateOnly(2026, 11, 8), LastDueDate = new DateOnly(2026, 11, 1),
         };
-        var asset = new MaintenanceWorkOrderAsset { StartTime = new DateOnly(2026, 11, 1), LastDueDate = new DateOnly(2026, 11, 1) };
 
         Assert.Equal(new DateOnly(2026, 11, 8), MaintenanceSchedule.NextDue(asset, trigger));
         asset.LastDueDate = new DateOnly(2026, 11, 8);
@@ -262,7 +262,7 @@ public sealed class MaintenanceTests : CaseTestBase
     {
         var filters = new CaseChecklist
         {
-            Name = "Split AC quarterly deep clean", CategoryId = NotCooling.Id, Tasks = [new ChecklistTask { Name = "Wash the coil" }],
+            Name = "Split AC quarterly deep clean", Tasks = [new ChecklistTask { Name = "Wash the coil" }],
         };
         Db.CaseChecklists.Add(filters);
         await Db.SaveChangesAsync();
@@ -452,20 +452,22 @@ public sealed class MaintenanceTests : CaseTestBase
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public void Schedule_RowEndDay_StopsTheRowEvenBeforeTheTriggerEnds()
+    public void Schedule_TwoRowsOfOneTrigger_EachStopsOnItsOwnEndDayAndWithoutOneNever()
     {
-        var trigger = new MaintenanceWorkOrderDetail
+        var trigger = new MaintenanceWorkOrderDetail { Frequency = 1, FrequencyType = FrequencyUnit.Week, LeadDays = 0 };
+        var ending = new MaintenanceWorkOrderAsset
         {
-            Frequency = 1, FrequencyType = FrequencyUnit.Week, LeadDays = 0, EndDate = new DateOnly(2026, 12, 31),
+            Asset = AcInRoomA, StartTime = new DateOnly(2026, 11, 1), EndTime = new DateOnly(2026, 11, 8), LastDueDate = new DateOnly(2026, 11, 8),
         };
-        var asset = new MaintenanceWorkOrderAsset
+        var endless = new MaintenanceWorkOrderAsset
         {
-            StartTime = new DateOnly(2026, 11, 1), EndTime = new DateOnly(2026, 11, 8), LastDueDate = new DateOnly(2026, 11, 1),
+            Asset = AcInRoomA2, StartTime = new DateOnly(2026, 11, 1), LastDueDate = new DateOnly(2026, 11, 8),
         };
+        trigger.Assets.AddRange([ending, endless]);
 
-        Assert.Equal(new DateOnly(2026, 11, 8), MaintenanceSchedule.NextDue(asset, trigger));
-        asset.LastDueDate = new DateOnly(2026, 11, 8);
-        Assert.Null(MaintenanceSchedule.NextDue(asset, trigger));
+        Assert.Null(MaintenanceSchedule.NextDue(ending, trigger));
+        Assert.Equal(new DateOnly(2026, 11, 15), MaintenanceSchedule.NextDue(endless, trigger));
+        Assert.False(MaintenanceSchedule.Expired(trigger)); // one of its rows goes on
     }
 
     [Fact]
@@ -579,6 +581,36 @@ public sealed class MaintenanceTests : CaseTestBase
         return id;
     }
 
+    // ----- urgency of a generated work order (03/12: the due day of a not-started one stays) -----
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Edit_UrgencyOfANotStartedWorkOrder_KeepsThePlanDueDay()
+    {
+        await ActivePlanAsync();
+        await Generator.RunOnceAsync(default);
+        var id = Db.Cases.Single(c => c.TriggerWorkOrderId != null).Id;
+        var dueDay = Db.Cases.Single(c => c.Id == id).DueAt;
+        Assert.NotNull(dueDay);
+
+        var edited = await Sut.EditAsync(id, await EditOfAsync(id) with { Urgency = CasePriority.High }, default);
+
+        Assert.Equal(CasePriority.High, edited.Urgency);
+        Assert.Equal(dueDay, Db.Cases.Single(c => c.Id == id).DueAt);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Edit_UrgencyOfAStartedWorkOrder_CountsTheDeadlineFromTheStart()
+    {
+        var id = await WorkOrderInProgressAsync();
+        var started = Db.Cases.Single(c => c.Id == id).StartedAt!.Value;
+
+        await Sut.EditAsync(id, await EditOfAsync(id) with { Urgency = CasePriority.High }, default);
+
+        Assert.Equal(started.AddHours(8), Db.Cases.Single(c => c.Id == id).DueAt); // High = 8 h from the start, as before
+    }
+
     [Fact]
     [Trait(TestType.Key, TestType.Normal)]
     public async Task Checklist_AllItemsPassed_CanBeReportedDone()
@@ -637,32 +669,124 @@ public sealed class MaintenanceTests : CaseTestBase
         await ActivePlanAsync();
 
         Assert.Equal("maintenance.checklist_in_use",
-            await ErrorCodeAsync(() => new ChecklistService(Db, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock), Clock).DeleteAsync(_acChecklist.Id, default)));
+            await ErrorCodeAsync(() => new ChecklistService(Db, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock)).DeleteAsync(_acChecklist.Id, default)));
     }
 
     [Fact]
     [Trait(TestType.Key, TestType.Normal)]
     public async Task SaveChecklist_Edit_ReplacesTheItems()
     {
-        var saved = await new ChecklistService(Db, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock), Clock).SaveAsync(_acChecklist.Id,
-            new ChecklistRequest("Split AC monthly service", null, [new ChecklistItemRequest("Only one item", null)]), default);
+        var saved = await new ChecklistService(Db, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock)).SaveAsync(_acChecklist.Id,
+            new ChecklistRequest("Split AC monthly service", null, [new ChecklistItemRequest("Only one item")]), default);
 
         Assert.Equal("Only one item", Assert.Single(saved.Tasks).Name);
-        Assert.Equal(NotCooling.Id, Db.CaseChecklists.Single(c => c.Id == _acChecklist.Id).CategoryId); // an old checklist keeps its own
     }
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public async Task SaveChecklist_New_UsesTheArchivedPreventiveCategory()
+    public async Task SaveChecklist_ItemNameOfThreeCharacters_IsTheMinimum()
     {
-        var service = new ChecklistService(Db, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock), Clock);
+        var validator = new ChecklistRequestValidator();
 
-        var first = await service.SaveAsync(null, new ChecklistRequest("Heater service", null, [new ChecklistItemRequest("Flush the tank", null)]), default);
-        var second = await service.SaveAsync(null, new ChecklistRequest("Lift service", null, [new ChecklistItemRequest("Oil the rails", null)]), default);
+        Assert.False(validator.Validate(new ChecklistRequest("Heater service", null, [new ChecklistItemRequest("Oi")])).IsValid);
+        Assert.True(validator.Validate(new ChecklistRequest("Heater service", null, [new ChecklistItemRequest("Oil")])).IsValid);
+        var saved = await new ChecklistService(Db, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock))
+            .SaveAsync(null, new ChecklistRequest("Heater service", null, [new ChecklistItemRequest("Oil")]), default);
+        Assert.Equal("Oil", Assert.Single(saved.Tasks).Name);
+    }
 
-        var categories = Db.CaseChecklists.Where(c => c.Id == first.Id || c.Id == second.Id).Select(c => c.CategoryId).Distinct().ToList();
-        var category = Db.CaseCategories.Single(c => c.Id == Assert.Single(categories));
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Generator_EveryWorkOrder_SharesOneArchivedPreventiveCategory()
+    {
+        await ActivePlanAsync(NewPlan(AcInRoomA, AcInRoomA2));
+
+        await Generator.RunOnceAsync(default);
+        Clock.Now = Clock.Now.AddMonths(1);
+        await Generator.RunOnceAsync(default);
+
+        var workOrders = Db.Cases.Where(c => c.TriggerWorkOrderId != null).ToList();
+        Assert.Equal(4, workOrders.Count);
+        var category = Db.CaseCategories.Single(c => c.Id == Assert.Single(workOrders.Select(w => w.CategoryId).Distinct()));
         Assert.Equal("Preventive maintenance", category.Name);
-        Assert.NotNull(category.ArchivedAt);
+        Assert.NotNull(category.ArchivedAt); // nobody can pick it when reporting a problem
+    }
+
+    // ----- one asset type per trigger (Review 2, 02/12) -----
+
+    /// <summary>A fan in room 502, of another type than the air conditioners.</summary>
+    private Asset Fan()
+    {
+        var fan = new Asset
+        {
+            RoomId = RoomA2.Id, Name = "Fan 502",
+            Type = new AssetType { CategoryId = Db.AssetCategories.First().Id, Code = "FAN", Name = "Fan" },
+        };
+        Db.Assets.Add(fan);
+        Db.SaveChanges();
+        return fan;
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task CreatePlan_WithTheAssetType_ShowsItOnTheTrigger()
+    {
+        As(Staff);
+        var request = NewPlan(AcInRoomA, AcInRoomA2);
+
+        var plan = await Plans.CreateAsync(request with { Trigger = request.Trigger with { AssetTypeId = AcInRoomA.TypeId } }, default);
+
+        var trigger = Assert.Single(plan.Triggers);
+        Assert.Equal(AcInRoomA.TypeId, trigger.AssetTypeId);
+        Assert.Equal("Split AC", trigger.AssetTypeName);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task CreatePlan_WithoutTheAssetType_TakesTheOneItsAssetsShare()
+    {
+        As(Staff);
+
+        // the web deployed before does not send it
+        Assert.Equal(AcInRoomA.TypeId, Assert.Single((await Plans.CreateAsync(NewPlan(AcInRoomA, AcInRoomA2), default)).Triggers).AssetTypeId);
+        Assert.Equal("maintenance.wrong_asset_type", await ErrorCodeAsync(() => Plans.CreateAsync(NewPlan(AcInRoomA, Fan()), default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task AddTrigger_AnAssetOfAnotherType_Throws()
+    {
+        As(Staff);
+        var plan = await Plans.CreateAsync(NewPlan(AcInRoomA), default);
+        var request = NewTrigger(1, FrequencyUnit.Month, AcInRoomA2) with { AssetTypeId = Fan().TypeId };
+
+        Assert.Equal("maintenance.wrong_asset_type", await ErrorCodeAsync(() => Plans.AddTriggerAsync(plan.Id, request, default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task UpdateTrigger_AnotherTypeWithItsAssets_ReplacesBothAndGoesBackForApproval()
+    {
+        var id = await ActivePlanAsync();
+        As(Staff);
+        var fan = Fan();
+        var trigger = Assert.Single((await Plans.GetAsync(id, default)).Triggers);
+        var rows = NewTrigger(1, FrequencyUnit.Month, fan).Assets;
+
+        var plan = await Plans.UpdateTriggerAsync(id, trigger.Id, TriggerOf(trigger) with { AssetTypeId = fan.TypeId, Assets = rows }, default);
+
+        Assert.Equal(TriggerStatus.PendingApproval, plan.Status);
+        Assert.Equal("Fan", Assert.Single(plan.Triggers).AssetTypeName);
+        Assert.Equal(fan.Id, Assert.Single(plan.Triggers[0].Assets).AssetId);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public void TriggerValidator_AssetTypeZero_IsInvalid_MissingIsFine()
+    {
+        var request = NewTrigger(1, FrequencyUnit.Month, AcInRoomA);
+
+        Assert.False(new TriggerRequestValidator().Validate(request with { AssetTypeId = 0 }).IsValid);
+        Assert.True(new TriggerRequestValidator().Validate(request).IsValid);
     }
 }

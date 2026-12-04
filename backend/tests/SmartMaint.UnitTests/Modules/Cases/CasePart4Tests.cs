@@ -78,6 +78,24 @@ public sealed class CasePart4Tests : CaseTestBase
     }
 
     [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task ReportNotFixed_CaseClosedByAReassign_IsNotOfferedButTheCaseThatContinuesItIsOpen()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        As(Staff);
+        var old = await Sut.ReassignAsync(id, new ReassignRequest(Technician2.Id), default);
+
+        As(Customer);
+        var seen = await Sut.GetAsync(id, default);
+
+        Assert.DoesNotContain(CaseAction.ReportNotFixed, seen.AllowedActions); // closed a second ago, but it went on elsewhere
+        Assert.Equal("case.invalid_transition",
+            (await Assert.ThrowsAsync<SmartMaint.Api.Common.Errors.AppException>(() =>
+                Sut.ReportNotFixedAsync(id, new ReasonRequest("It is still broken."), default))).Code);
+        Assert.Equal(CaseStatus.Approved, (await Sut.GetAsync(old.NextCase!.Id, default)).Status);
+    }
+
+    [Fact]
     [Trait(TestType.Key, TestType.Abnormal)]
     public async Task Reassign_ToTheSameTechnician_Throws()
     {
@@ -234,9 +252,11 @@ public sealed class CasePart4Tests : CaseTestBase
 
         var result = await Sut.AcceptNotFixedAsync(id, default);
 
-        Assert.NotNull(reported.NotFixed);
+        Assert.Equal(new NotFixedResponse("Still warm air after one day", Clock.Now), reported.NotFixed);
         Assert.Equal(CaseStatus.Reopened, result.Status);
         Assert.Null(result.NotFixed);
+        var report = Assert.Single(Db.CaseNotFixedReports.Where(r => r.CaseId == id).ToList()); // kept, with its answer
+        Assert.Equal((NotFixedAnswer.Reopened, Staff.Id, Clock.Now), (report.Answer, report.AnsweredById, report.AnsweredAt));
         Assert.Contains(Db.Notifications, n => n.UserId == Staff.Id && n.Details.Contains("not fixed"));
     }
 
@@ -254,6 +274,55 @@ public sealed class CasePart4Tests : CaseTestBase
         Assert.Equal(CaseStatus.Closed, result.Status);
         Assert.Null(result.NotFixed);
         Assert.Contains(Db.Notifications, n => n.UserId == Customer.Id && n.Details.Contains("declined"));
+        var report = Assert.Single(Db.CaseNotFixedReports.Where(r => r.CaseId == id).ToList());
+        Assert.Equal((NotFixedAnswer.Declined, "Checked on site, it cools to 24 degrees"), (report.Answer, report.AnswerNote));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task NotFixed_SecondReportWhileOneIsOpen_Throws()
+    {
+        var id = await CaseAtAsync(CaseStatus.Closed);
+        As(Customer);
+        await Sut.ReportNotFixedAsync(id, new ReasonRequest("Still warm air after one day"), default);
+
+        Assert.Equal("case.invalid_transition", await ErrorCodeAsync(() =>
+            Sut.ReportNotFixedAsync(id, new ReasonRequest("And it is noisy as well"), default)));
+        Assert.Single(Db.CaseNotFixedReports.Where(r => r.CaseId == id));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task NotFixed_ReportedAgainAfterADecline_IsANewReportAndTheFirstStays()
+    {
+        var id = await CaseAtAsync(CaseStatus.Closed);
+        As(Customer);
+        await Sut.ReportNotFixedAsync(id, new ReasonRequest("Still warm air after one day"), default);
+        As(Staff);
+        await Sut.DeclineNotFixedAsync(id, new ReasonRequest("Checked on site, it cools to 24 degrees"), default);
+        As(Customer);
+
+        var result = await Sut.ReportNotFixedAsync(id, new ReasonRequest("Warm again this morning"), default);
+
+        Assert.Equal("Warm again this morning", result.NotFixed!.Reason);
+        Assert.Equal([NotFixedAnswer.Declined, null],
+            Db.CaseNotFixedReports.Where(r => r.CaseId == id).OrderBy(r => r.Id).Select(r => r.Answer).ToList());
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Reopen_WithAnOpenNotFixedReport_AnswersIt()
+    {
+        var id = await CaseAtAsync(CaseStatus.Closed);
+        As(Customer);
+        await Sut.ReportNotFixedAsync(id, new ReasonRequest("Still warm air after one day"), default);
+        As(Staff);
+
+        var result = await Sut.ReopenAsync(id, new ReasonRequest("Seen on site: not cooling"), default);
+
+        Assert.Null(result.NotFixed);
+        var report = Assert.Single(Db.CaseNotFixedReports.Where(r => r.CaseId == id).ToList());
+        Assert.Equal((NotFixedAnswer.Reopened, "Seen on site: not cooling"), (report.Answer, report.AnswerNote));
     }
 
     [Fact]
@@ -354,7 +423,60 @@ public sealed class CasePart4Tests : CaseTestBase
         Assert.Equal(0, await job.RunOnceAsync(default));
 
         Assert.Single(Db.Notifications, n => n.UserId == Staff.Id && n.Details.Contains("close to its deadline"));
-        Assert.NotNull(Db.Cases.Single(c => c.Id == id).SlaWarnedAt);
+        var alert = Assert.Single(Db.CaseAlerts.Where(a => a.CaseId == id).ToList());
+        Assert.Equal((CaseAlertKind.SlaWarning, Clock.Now), (alert.Kind, alert.SentAt));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task SlaReminder_DeadlineMovedAfterTheWarning_WarnsAgainOnce()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress); // normal: 24 h
+        var job = new SlaReminder(Db, Notifications, Clock);
+        Clock.Now = Clock.Now.AddHours(20);
+        Assert.Equal(1, await job.RunOnceAsync(default));
+
+        As(Staff);
+        await Sut.ExtendDueAsync(id, new ExtendDueRequest(Clock.Now.AddDays(5), ExtendDueReason.WaitingParts, null), default);
+        Assert.Empty(Db.CaseAlerts.Where(a => a.CaseId == id));
+        As(Technician); // whoever is signed in is never told
+        Assert.Equal(0, await job.RunOnceAsync(default)); // far from the new deadline
+
+        Clock.Now = Clock.Now.AddDays(5).AddMinutes(-5);
+        Assert.Equal(1, await job.RunOnceAsync(default));
+        Assert.Equal(0, await job.RunOnceAsync(default));
+        Assert.Equal(2, Db.Notifications.Count(n => n.UserId == Staff.Id && n.Details.Contains("close to its deadline")));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task SlaReminder_RunsTwiceAfterTheDeadline_RecordsEachAlertOnce()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        Clock.Now = Db.Cases.Single(c => c.Id == id).DueAt!.Value;
+
+        Assert.Equal(1, await new SlaReminder(Db, Notifications, Clock).RunOnceAsync(default));
+        Clock.Now = Clock.Now.AddMinutes(5);
+        Assert.Equal(0, await new SlaReminder(Db, Notifications, Clock).RunOnceAsync(default));
+
+        // the deadline passed before the warning went out: both count as sent
+        Assert.Equal([CaseAlertKind.SlaWarning, CaseAlertKind.SlaOverdue],
+            Db.CaseAlerts.Where(a => a.CaseId == id).Select(a => a.Kind).ToList().Order());
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Reopen_CaseThatWasOverdue_ForgetsItsAlerts()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        Clock.Now = Db.Cases.Single(c => c.Id == id).DueAt!.Value;
+        await new SlaReminder(Db, Notifications, Clock).RunOnceAsync(default);
+        As(Technician);
+        await Sut.CompleteAsync(id, new CompleteWorkRequest(), default);
+
+        await Sut.EditAsync(id, await EditOfAsync(id) with { StatusChange = EditStatusChange.Reopen, Reason = "Still blows warm air" }, default);
+
+        Assert.Empty(Db.CaseAlerts.Where(a => a.CaseId == id));
     }
 
     [Fact]
@@ -389,4 +511,28 @@ public sealed class CasePart4Tests : CaseTestBase
     public void ExtendDueValidator_AtMost30DaysAhead(int days, bool valid) =>
         Assert.Equal(valid, new ExtendDueRequestValidator(Clock)
             .Validate(new ExtendDueRequest(Clock.Now.AddDays(days), ExtendDueReason.WaitingParts, null)).IsValid);
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Complete_AStaffLineNamedLabour_IsKeptBesideTheSystemsLine()
+    {
+        Technician.HourlyRate = 100_000m;
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        As(Staff);
+        await Sut.UpdateCostsAsync(id, new UpdateCostsRequest([new CostLineRequest("Labour", "Two helpers", 500_000m)]), default);
+        As(Technician);
+        await Sut.LogHoursAsync(id, new LogHoursRequest(1), default);
+        await Sut.CompleteAsync(id, new CompleteWorkRequest(), default);
+        As(Staff);
+        await Sut.EditAsync(id, await EditOfAsync(id) with { StatusChange = EditStatusChange.Reopen, Reason = "Still warm" }, default);
+        As(Technician);
+        await Sut.AcceptAsync(id, default);
+        await Sut.StartAsync(id, default);
+        await Sut.LogHoursAsync(id, new LogHoursRequest(2), default);
+
+        var result = await Sut.CompleteAsync(id, new CompleteWorkRequest(), default);
+
+        Assert.Equal(500_000m, result.Costs!.Single(c => c.Kind == CostKind.Other).Amount);
+        Assert.Equal(200_000m, result.Costs!.Single(c => c.Kind == CostKind.Labour).Amount); // replaced, not added
+    }
 }

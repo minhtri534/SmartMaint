@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { assetKeys, assetsApi } from './api'
 import type { AssetFilters } from './types'
 
@@ -43,30 +43,4 @@ export function useManufacturers(enabled: boolean) {
 
 export function usePlaces() {
   return useQuery({ queryKey: assetKeys.places, queryFn: assetsApi.places, staleTime: Infinity })
-}
-
-/** Every asset change refreshes asset queries, the facility tree counts and the audit log. */
-export function useAssetMutation<TVariables, TResult>(
-  fn: (variables: TVariables) => Promise<TResult>,
-) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: assetKeys.all }),
-        queryClient.invalidateQueries({ queryKey: ['facilities'] }),
-        queryClient.invalidateQueries({ queryKey: ['audit'] }),
-        queryClient.invalidateQueries({ queryKey: ['cases'] }),
-      ]),
-  })
-}
-
-export function useServiceTypeOptions(enabled: boolean) {
-  return useQuery({
-    queryKey: assetKeys.serviceTypes,
-    queryFn: assetsApi.serviceTypes,
-    staleTime: Infinity,
-    enabled,
-  })
 }

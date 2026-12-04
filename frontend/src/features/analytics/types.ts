@@ -13,8 +13,8 @@ export interface Period {
 }
 
 /**
- * KPIs of one period (incidents F3 / F4). Reports merged into another case and surveys are not counted (N5).
- * onTimeRate: by the deadline in force; onTimeOriginalRate: by the first SLA deadline (S02).
+ * KPIs of one period (incidents F3 / F4). Duplicates are not counted (N5).
+ * onTimeRate: by the deadline in force.
  */
 export interface KpiSet {
   reported: number
@@ -24,9 +24,6 @@ export interface KpiSet {
   avgFirstResponseMinutes: number | null
   avgResolutionHours: number | null
   onTimeRate: number | null
-  onTimeOriginalRate: number | null
-  extendedCases: number
-  deadlineMoves: number
   reopenRate: number | null
   /** Managers only. */
   avgRating: number | null
@@ -54,7 +51,6 @@ export interface Overview {
     passedRate: number | null
   }
   holdTime: { reason: string; times: number; totalHours: number; avgHours: number }[]
-  avgOutsideHours: number | null
   weekly: { weekStart: string; reported: number; completed: number }[]
   byBuilding: {
     buildingId: number
@@ -85,7 +81,6 @@ export interface TechnicianRow {
 export interface Failures {
   period: Period
   byServiceType: { id: number; name: string; cases: number; avgResolutionHours: number | null }[]
-  byGroup: { group: string; cases: number }[]
   byAssetType: { group: string; cases: number }[]
   problemAssets: {
     id: number
@@ -95,7 +90,6 @@ export interface Failures {
     repairs: number
     repairsLast30Days: number
     ageYears: number
-    expectedLifeYears: number | null
     underWarranty: boolean
   }[]
 }

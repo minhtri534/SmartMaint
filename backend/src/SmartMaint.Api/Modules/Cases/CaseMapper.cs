@@ -26,8 +26,6 @@ internal static class CaseMapper
         c.IsPreventive,
         ToEmergency(c),
         c.Status == CaseStatus.OnHold ? c.HoldReason : null,
-        c.IsSurvey,
-        ToBrief(c),
         c.PlannedStartAt,
         c.PlannedEndAt,
         ExpectedDueAt(c),
@@ -36,9 +34,10 @@ internal static class CaseMapper
         DuplicateOf(c));
 
     /// <summary>
-    /// Needs Images, History(ChangedBy), Rejections(Technician) and Asset loaded too.
+    /// Needs Images, History(ChangedBy), Rejections(Technician), Asset, NextCase and the sheets (WithSheets) loaded too.
     /// <paramref name="photoUrls"/> maps CaseImages.Image (storage path) to a URL the browser can open.
-    /// <paramref name="showWork"/> false (the customer, meeting 07/11): no costs, tasks, repair record, assessment or outside parties.
+    /// <paramref name="showWork"/> false (the customer, meeting 07/11): no costs, tasks or assessment; and (03/12) no
+    /// post-incident report, no outside-party photos or request text, no technician declines (the fields stay, empty).
     /// </summary>
     public static CaseDetailResponse ToDetail(
         Case c,
@@ -67,8 +66,6 @@ internal static class CaseMapper
             c.IsPreventive,
             ToEmergency(c),
             c.Status == CaseStatus.OnHold ? c.HoldReason : null,
-            c.IsSurvey,
-            ToBrief(c),
             c.PlannedStartAt,
             c.PlannedEndAt,
             ExpectedDueAt(c),
@@ -80,35 +77,32 @@ internal static class CaseMapper
             c.Followers.OrderBy(f => f.AddedAt).Select(f => ToPerson(f.Customer)).ToList(),
             c.Images
                 .OrderBy(i => i.Id)
-                .Where(i => photoUrls.ContainsKey(i.Image))
+                .Where(i => photoUrls.ContainsKey(i.Image) && (showWork || i.Kind == CaseImageKind.Report))
                 .Select(i => new PhotoResponse(i.Id, photoUrls[i.Image], i.Kind))
                 .ToList(),
             // The ERD keeps only the new status; the previous one is the row before.
             history
                 .Select((h, i) => new StatusChangeResponse(
-                    h.ChangedAt, i == 0 ? null : history[i - 1].NewStatus, h.NewStatus, ToPerson(h.ChangedBy), h.Reason))
+                    h.ChangedAt, i == 0 ? null : history[i - 1].NewStatus, h.NewStatus, ToPerson(h.ChangedBy),
+                    showWork ? h.Reason : CustomerReason(h, i == 0 ? null : history[i - 1].NewStatus)))
                 .ToList(),
             c.Rejections
+                .Where(_ => showWork)
                 .OrderBy(r => r.RejectedAt)
                 .Select(r => new RejectionResponse(ToPerson(r.Technician), r.RejectedAt, r.Reason))
                 .ToList(),
-            showWork && c.RootCause is not null && c.ActualCompletionHours is { } hours
-                ? new RepairReportResponse(c.RootCause, c.PartsUsed, hours)
-                : null,
-            c.RatingStars is { } stars && c.RatedAt is { } ratedAt ? new RatingResponse(stars, c.RatingComment, ratedAt) : null,
-            c.Status == CaseStatus.OnHold && c.HoldReason is { } reason
-                ? new HoldResponse(reason, c.HoldUntil)
-                : null,
+            c.Rating is { } rating ? new RatingResponse(rating.Stars, rating.Comment, rating.RatedAt) : null,
+            c.Status == CaseStatus.OnHold && c.HoldReason is { } reason ? new HoldResponse(reason) : null,
             showWork
                 ? c.Costs.OrderBy(x => x.Id).Select(x => new CostResponse(
                     x.Id, x.Name, x.Description, x.Amount, x.ReceiptCode,
                     x.ReceiptImage is { } receipt && photoUrls.TryGetValue(receipt, out var receiptUrl) ? receiptUrl : null,
-                    x.AddedById)).ToList()
+                    x.AddedById, x.Kind)).ToList()
                 : null,
             showWork && c.Costs.Count > 0 ? c.Costs.Sum(x => x.Amount) : null,
             showWork ? c.ActualCompletionHours : null,
             showWork ? c.ClockStartedAt : null,
-            c.NotFixedReason is { } notFixed && c.NotFixedAt is { } reportedAt ? new NotFixedResponse(notFixed, reportedAt) : null,
+            c.OpenNotFixedReport is { } notFixed ? new NotFixedResponse(notFixed.Reason, notFixed.ReportedAt) : null,
             c.TriggerWorkOrder?.TriggerId,
             c.Tasks.Where(_ => showWork).OrderBy(t => t.Id).Select(t => new CaseTaskResponse(
                 t.Id, t.Name, t.Description, t.Status,
@@ -117,36 +111,36 @@ internal static class CaseMapper
                     .Select(i => new TaskPhotoResponse(photoUrls[i.Image], i.Notes)).ToList(),
                 t.RepairCaseId, t.RepairCaseId is { } r ? Case.CodeOf(r) : null, t.DoneBy, t.DoneAt)).ToList(),
             extras.MergedCaseIds.Select(ToRef).ToList(),
-            c.IncidentReportedAt is { } reportedOn && c.IncidentFollowUp is { } followUp
-                ? new IncidentReportResponse(c.IncidentDamage ?? string.Empty, c.IncidentLessons ?? string.Empty, followUp, reportedOn)
+            showWork && c.IncidentReport is { } report
+                ? new IncidentReportResponse(report.Damage, report.Lessons, report.FollowUp, report.ReportedAt)
                 : null,
-            // Meeting 07/11: the request for an outside party (description, reason); old assessments also have a recommendation.
-            showWork && c.AssessedAt is { } assessedAt
-                ? new AssessmentResponse(c.AssessmentCondition ?? string.Empty, c.AssessmentCause ?? string.Empty, c.AssessmentRecommendation, assessedAt)
+            // Meeting 07/11: the latest request for an outside party (description, reason).
+            showWork && c.LatestOutsideRequest is { RequestedAt: { } askedAt } asked
+                ? new AssessmentResponse(asked.Description ?? string.Empty, asked.Reason ?? string.Empty, askedAt)
                 : null,
-            c.ThirdParties.Where(_ => showWork).OrderBy(t => t.Id).Select(t => new ThirdPartyResponse(
-                t.Id, t.Kind, t.Job, t.Status, t.CompanyName, t.Contact, t.AppointmentAt, t.Note, t.RedoCount,
-                t.QuoteBearer, t.QuoteSentTo, t.QuoteSentAt, t.DecisionGo, t.DecidedBy, t.DecidedAt,
-                t.EvidenceImage is { } e && photoUrls.TryGetValue(e, out var url) ? url : null,
-                t.CreatedAt, t.FinishedAt)).ToList(),
+            [],
             extras.DecisionInfo,
-            extras.NextCaseId is { } next ? ToRef(next) : null,
+            c.NextCase is { } next ? ToRef(next.Id) : null,
             extras.StatusChanges,
             allowedActions);
     }
+
+    /// <summary>
+    /// The reason of a history row as the customer reads it (03/12): the outside-party request keeps only its tag, a
+    /// technician's decline of a reopened case (Reopened -> Approved, written by the technician) shows no reason.
+    /// </summary>
+    private static string? CustomerReason(CaseStatusHistory h, CaseStatus? previous) => h switch
+    {
+        { EventType: CaseEventType.OutsideRequested } => CaseHistoryTags.NeedsDecision,
+        { NewStatus: CaseStatus.Approved, ChangedBy: Technician } when previous == CaseStatus.Reopened => null,
+        _ => h.Reason,
+    };
 
     /// <summary>What GetAsync loads besides the case itself.</summary>
     public sealed record DetailExtras(
         IReadOnlyList<long> MergedCaseIds,
         DecisionInfoResponse? DecisionInfo,
-        long? NextCaseId,
         IReadOnlyList<EditStatusChange> StatusChanges);
-
-    /// <summary>The latest outside party (lists and the F5 board).</summary>
-    private static OutsideWorkBriefResponse? ToBrief(Case c) =>
-        c.ThirdParties.OrderByDescending(t => t.Id).FirstOrDefault() is { } t
-            ? new OutsideWorkBriefResponse(t.Kind, t.Job, t.Status, t.CompanyName, t.AppointmentAt)
-            : null;
 
     /// <summary>
     /// In F4 = emergency urgency AND the 24/7 clock started (EmergencyAt). A customer who chooses "Emergency" waits in

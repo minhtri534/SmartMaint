@@ -22,9 +22,10 @@ import type { AppNotification } from '../types'
 const LATEST = 6
 const DAY = 24 * 60 * 60 * 1000
 
-/** The ERD has no link to the case, but the text carries its code and the code is built from the id. */
-function caseIdOf(details: string) {
-  const code = /\bCS-(\d{6,})\b/.exec(details)
+/** The case to open. Old rows have no caseId, but their text carries the case code, which is built from the id. */
+function caseIdOf(n: AppNotification) {
+  if (n.caseId) return n.caseId
+  const code = /\bCS-(\d{6,})\b/.exec(n.details)
   return code ? Number(code[1]) : null
 }
 
@@ -203,7 +204,7 @@ function Row({
   clamp: boolean
   onOpenCase: () => void
 }) {
-  const caseId = caseIdOf(n.details)
+  const caseId = caseIdOf(n)
   const body = (
     <>
       <span

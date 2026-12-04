@@ -91,7 +91,7 @@ HTTP → AuthController (mỏng) → ValidationFilter (FluentValidation tự ch�
 - Route: `api/<module-số-nhiều-kebab>` (vd. `api/buildings`, `api/cases/{id}/assignments`). JSON camelCase. Enum là chuỗi snake_case giống DB (`"admin"`, `"on_hold"`).
 - Danh sách: query `?page=1&pageSize=20` (`PageRequest`, tối đa 100) → trả `PagedResult<T>` `{ items, page, pageSize, totalCount }`.
 - Lỗi: luôn là ProblemDetails + `code`. Client chỉ `switch` theo `code`, không theo câu chữ. Lỗi validate: `code = "validation.failed"`, `errors = { field: [messages] }`.
-- Mã lỗi chung đã có: `auth.unauthenticated`, `auth.session_expired` (401), `auth.forbidden`, `auth.password_change_required` (403), `validation.failed` (400), `server.error` (500).
+- Mã lỗi chung đã có: `auth.unauthenticated`, `auth.session_expired` (401), `auth.forbidden`, `auth.password_change_required` (403), `validation.failed` (400), `data.already_saved` (409, hai request lưu cùng lúc đụng unique index), `server.error` (500).
 
 ### 2.4 Realtime — WebSocket thuần (01/12, Leader chọn thay cho SignalR)
 
@@ -111,8 +111,8 @@ Service lưu DB ──► Data/Interceptors/RealtimeInterceptor   (sau SaveChang
 |---|---|
 | Kết nối | `GET /api/realtime?access_token=<JWT>` nâng lên WebSocket (trình duyệt không gửi được header). JwtBearer chỉ đọc token trên query ở đúng đường dẫn này. Origin của trình duyệt phải nằm trong `Cors:AllowedOrigins`. Lúc nối, tài khoản phải còn Active (token cũ của tài khoản đã khoá bị từ chối, 403); token hết hạn thì server đóng socket (1008), client nối lại bằng token mới. |
 | Transaction | Lưu trong transaction tường minh (duyệt change list) thì tín hiệu **chờ commit** mới gửi, rollback thì bỏ — gửi sớm thì client tải lại lúc dữ liệu chưa thấy được. |
-| Tin nhắn | JSON `{ "type", "data" }`. Tên ở `Common/Realtime/RealtimeMessage.cs` (`RealtimeTypes`): `hello`, `pong`, `notification {id, details, sentAt}`, `case.changed {id, code, status}`, `asset_change.changed {id, status}`, `session.ended {reason}`. Client gửi `ping` mỗi 25 s, server trả `pong`. |
-| Ai nhận | Thông báo → đúng người nhận. Case → khách + người theo dõi, kỹ thuật viên (cả người đã từ chối và người vừa bị đổi khỏi job), staff và manager của tòa. Change list → người viết; đã gửi thì thêm manager của tòa (list nhiều tòa → mọi manager). Khoá tài khoản / admin reset mật khẩu → `session.ended` rồi đóng socket của người đó. |
+| Tin nhắn | JSON `{ "type", "data" }`. Tên ở `Common/Realtime/RealtimeMessage.cs` (`RealtimeTypes`): `hello`, `pong`, `notification {id, details, sentAt, caseId}`, `case.changed {id, code, status}`, `asset_change.changed {id, status}`, `session.ended {reason}`. Client gửi `ping` mỗi 25 s, server trả `pong`. |
+| Ai nhận | Thông báo → đúng người nhận. Case → khách + người theo dõi, kỹ thuật viên (cả người đã từ chối và người vừa bị đổi khỏi job), staff và manager của tòa. Change list → người viết; đã gửi thì thêm manager của các tòa mà list động tới (list chỉ thêm tòa mới → mọi manager). Khoá tài khoản / admin reset mật khẩu → `session.ended` rồi đóng socket của người đó. |
 | Thêm loại mới | (1) bắt thay đổi trong `RealtimeInterceptor`, (2) tính người nhận trong `RealtimeAudience`, (3) gửi trong `RealtimeSender`, (4) thêm vào `RealtimeTypes` và hai bridge của web / mobile. Service nghiệp vụ **không** gọi socket trực tiếp. |
 | Client | Tự nối lại sau 1, 2, 5, 10, 30 s; nối lại được thì tải lại mọi dữ liệu một lần (có thể đã lỡ tin). Giữ một lần hỏi lại chậm (5 phút) cho chuông / Analytics phòng khi socket bị chặn. |
 | Giới hạn | Danh sách socket nằm trong bộ nhớ của **1 instance** (Railway chạy 1). Chạy nhiều instance thì cần thêm backplane (vd. Redis pub/sub) — hỏi Trí trước. |

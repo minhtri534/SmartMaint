@@ -31,8 +31,6 @@ export interface AssetType {
   code: string
   name: string
   description: string | null
-  /** NOT IN ERD v5 (F5 R03): normal life in years. */
-  expectedLifeYears: number | null
   /** Its assets + the faults linked to it (either blocks a delete). */
   usedBy: number
   assetCount: number

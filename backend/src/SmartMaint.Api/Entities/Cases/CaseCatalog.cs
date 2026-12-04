@@ -17,8 +17,7 @@ public class PriorityLevel : AuditableEntity
 
 /// <summary>
 /// The fault categories the customer picks from. ERD: CaseCategories(Name, Description). NOT IN ERD v5: AssetTypeId,
-/// ArchivedAt, GroupName. Meeting note 18/11: IsEmergency, DefaultPriority and PhotoRequired no longer do anything; the
-/// columns stay until the old API is gone.
+/// ArchivedAt, GroupName.
 /// </summary>
 public class CaseCategory : AuditableEntity, IArchivable
 {
@@ -32,11 +31,4 @@ public class CaseCategory : AuditableEntity, IArchivable
 
     /// <summary>Archived: not offered for new requests, kept on the cases that used it.</summary>
     public DateTimeOffset? ArchivedAt { get; set; }
-
-    public bool IsEmergency { get; set; }
-
-    public long DefaultPriorityId { get; set; }
-    public PriorityLevel DefaultPriority { get; set; } = null!;
-
-    public bool PhotoRequired { get; set; }
 }

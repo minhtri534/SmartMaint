@@ -9,7 +9,7 @@ import { CaseActions } from '../components/CaseActions'
 import { UrgencyText } from '../components/CaseBadges'
 import { AddCostDialog } from '../components/dialogs/AddCostDialog'
 import { EmergencyCard, IncidentReportCard } from '../components/EmergencyCard'
-import { AssessmentCard, DecisionInfoCard, ThirdPartiesCard } from '../components/OutsideWorkCards'
+import { AssessmentCard, DecisionInfoCard } from '../components/OutsideWorkCards'
 import { PhotoGallery, RejectionList, StatusTimeline } from '../components/CaseHistory'
 import { SlaPanel } from '../components/SlaTrack'
 import { StarsView } from '../components/Stars'
@@ -62,7 +62,7 @@ export function CaseDetailPage() {
 
   const c = query.data
   const seesRejections = user?.role === 'staff' || user?.role === 'manager'
-  // Meeting 07/11: how the work was done (tasks, repair record, assessment, outside parties) is for the building's
+  // Meeting 07/11: how the work was done (tasks, assessment, costs) is for the building's
   // people only; the customer follows the status, the photos and the history.
   const seesWork = user?.role !== 'customer'
   const lastChange = c.history.at(-1)
@@ -168,18 +168,7 @@ export function CaseDetailPage() {
           </div>
         </Alert>
       )}
-      {c.hold && (
-        <Alert tone="info">
-          On hold: {HOLD_REASON_LABELS[c.hold.reason]}.
-          {c.hold.expectedResumeOn && ` Expected to continue on ${c.hold.expectedResumeOn}.`}
-        </Alert>
-      )}
-      {c.isSurvey && (
-        <Alert tone="info">
-          Asset survey opened by the staff: the technician assesses whether to repair or replace it.
-          Not counted in the KPIs.
-        </Alert>
-      )}
+      {c.hold && <Alert tone="info">On hold: {HOLD_REASON_LABELS[c.hold.reason]}.</Alert>}
       {c.notFixed && (
         <Alert tone="notice">
           The customer says it is still not fixed ({formatDateTime(c.notFixed.reportedAt)}): “
@@ -231,29 +220,6 @@ export function CaseDetailPage() {
               </Card>
 
               {seesWork && c.assessment && <AssessmentCard assessment={c.assessment} />}
-              {seesWork && c.thirdParties.length > 0 && (
-                <ThirdPartiesCard parties={c.thirdParties} />
-              )}
-
-              {seesWork && c.repairReport && (
-                <Card>
-                  <CardHeader
-                    title={c.isPreventive ? 'Maintenance report' : 'Repair record'}
-                    aside={c.technician ? `by ${c.technician.fullName}` : undefined}
-                  />
-                  <dl className="grid gap-4 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_96px]">
-                    <Field label={c.isPreventive ? 'Note' : 'Cause'}>
-                      {c.repairReport.rootCause}
-                    </Field>
-                    <Field label="Parts used">
-                      {c.repairReport.partsUsed || <span className="text-muted">—</span>}
-                    </Field>
-                    <Field label="Hours worked">
-                      <span className="tabular-nums">{c.repairReport.laborHours} h</span>
-                    </Field>
-                  </dl>
-                </Card>
-              )}
 
               {c.costs && c.costs.length > 0 && (
                 <Card>

@@ -30,6 +30,7 @@ public sealed record AuditLogResponse(
     string ActorName,
     UserRole ActorRole,
     AuditTarget TargetType,
+    long? TargetId,
     AuditOperation Operation,
     string? OldValue,
     string? NewValue);
