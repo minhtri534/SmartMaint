@@ -10,6 +10,7 @@ using SmartMaint.Api.Common.Errors;
 using SmartMaint.Api.Common.Realtime;
 using SmartMaint.Api.Common.Security;
 using SmartMaint.Api.Common.Validation;
+using SmartMaint.Api.Data;
 using SmartMaint.Api.Modules.Auth;
 
 namespace SmartMaint.Api.Common.Extensions;
@@ -113,9 +114,26 @@ internal static class ApiServiceCollectionExtensions
 
                         return Task.CompletedTask;
                     },
+                    OnTokenValidated = async context =>
+                    {
+                        var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                        if (!await ActiveAccountCheck.IsActiveAsync(db, context.Principal!, context.HttpContext.RequestAborted))
+                        {
+                            context.HttpContext.Items[ActiveAccountCheck.RejectedItem] = true;
+                            context.Fail("The account is no longer active.");
+                        }
+                    },
                     OnChallenge = context =>
                     {
                         context.HandleResponse();
+                        if (context.HttpContext.Items.ContainsKey(ActiveAccountCheck.RejectedItem))
+                        {
+                            // Same code as the login refusal: the clients sign out and say the account was deactivated.
+                            return ProblemFactory.WriteAsync(
+                                context.HttpContext, StatusCodes.Status401Unauthorized, "auth.account_deactivated",
+                                "This account has been deactivated. Please contact the Administrator.");
+                        }
+
                         // AUTH-05: the client shows the "session expired" overlay on this code.
                         var expired = context.AuthenticateFailure is SecurityTokenExpiredException;
                         return ProblemFactory.WriteAsync(

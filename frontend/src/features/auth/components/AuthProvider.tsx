@@ -35,7 +35,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   useEffect(() => {
-    const onExpired = () => signOut('session_expired')
+    // The API refuses the token of an account deactivated meanwhile with this code (security step 5, 04/12).
+    const onExpired = (event: Event) =>
+      signOut(
+        (event as CustomEvent<string>).detail === 'auth.account_deactivated'
+          ? 'account_deactivated'
+          : 'session_expired',
+      )
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired)
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired)
   }, [signOut])

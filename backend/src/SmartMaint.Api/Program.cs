@@ -26,12 +26,17 @@ var app = builder.Build();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-app.MapOpenApi().AllowAnonymous();
-app.UseSwaggerUI(options =>
+// Step 5 after Review 2 (security): the API description and Swagger UI list every route, so they are only served in
+// Development, or where OpenApi__Enabled=true is set on purpose (e.g. for a demo). Production does not serve them.
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi:Enabled"))
 {
-    options.SwaggerEndpoint("/openapi/v1.json", "SmartMaint API v1");
-    options.RoutePrefix = "swagger";
-});
+    app.MapOpenApi().AllowAnonymous();
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/openapi/v1.json", "SmartMaint API v1");
+        options.RoutePrefix = "swagger";
+    });
+}
 
 app.UseCors(ApiServiceCollectionExtensions.CorsPolicy);
 app.UseLocalFileStorage();
