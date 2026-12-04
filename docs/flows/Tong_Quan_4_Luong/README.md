@@ -1,7 +1,11 @@
 # Sơ đồ tổng quan 4 luồng (25/11/2026)
 
 Bản rút gọn để trình bày với hội đồng, vẽ theo logic web **sau** các buổi họp 07/11 và 18/11 (commit `be25e0b`).
-Không thay các sơ đồ chi tiết cũ trong `F1_…` – `F6_…` (bản 12/10, nhiều chỗ đã khác code).
+Đây là bộ hiện hành; các sơ đồ chi tiết cũ trong `F1_…` – `F6_…` (bản 12/10) đã bị thay, chỉ giữ làm lịch sử
+(xem `../README.md`).
+
+Sửa 04/12/2026 (tự soát BM02, SR-29): F6 lọc theo khoảng thời gian (tối đa 366 ngày) và tòa nhà — không lọc theo KTV
+hay asset (đó là các bảng phân tích trong Analytics).
 
 | File | Luồng | Nhánh phụ đã gộp vào |
 |---|---|---|
