@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Maintenance;
@@ -254,6 +255,58 @@ public sealed class MaintenanceTests : CaseTestBase
         var edited = await Plans.UpdateTriggerAsync(id, trigger.Id, TriggerOf(trigger) with { LeadDays = 5 }, default);
 
         Assert.Equal(5, Assert.Single(edited.Triggers).LeadDays);
+    }
+
+    // ----- pause / resume (BM02 SR-27) -----
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Pause_ActivePlan_NoWorkOrderUntilResumed()
+    {
+        var id = await ActivePlanAsync();
+        As(Staff);
+
+        var paused = await Plans.PauseAsync(id, default);
+        Assert.Equal(TriggerStatus.Paused, paused.Status);
+        Assert.Equal([PlanAction.Edit, PlanAction.Resume, PlanAction.Archive], paused.AllowedActions);
+        Assert.Equal(0, await Generator.RunOnceAsync(default)); // due in 2 days, lead 3: would be made today
+
+        var resumed = await Plans.ResumeAsync(id, default);
+        Assert.Equal(TriggerStatus.Active, resumed.Status);
+        Assert.Equal(1, await Generator.RunOnceAsync(default));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task PauseResume_WrongStateOrRole_NotAllowed()
+    {
+        var id = await ActivePlanAsync();
+
+        As(Manager);
+        Assert.Equal("maintenance.action_not_allowed", await ErrorCodeAsync(() => Plans.PauseAsync(id, default)));
+        As(Staff);
+        Assert.Equal("maintenance.action_not_allowed", await ErrorCodeAsync(() => Plans.ResumeAsync(id, default)));
+        await Plans.PauseAsync(id, default);
+        Assert.Equal("maintenance.action_not_allowed", await ErrorCodeAsync(() => Plans.PauseAsync(id, default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Resume_AfterMonthsPaused_SkipsTheMissedDueDays()
+    {
+        var id = await ActivePlanAsync();
+        As(Staff);
+        await Plans.PauseAsync(id, default);
+        Clock.Now = Clock.Now.AddMonths(3);
+
+        await Plans.ResumeAsync(id, default);
+
+        // No work order for a day already gone: the next due day is today or later.
+        var asset = await Db.MaintenanceWorkOrderAssets.Include(a => a.WorkOrderDetail).SingleAsync();
+        var next = MaintenanceSchedule.NextDue(asset, asset.WorkOrderDetail);
+        Assert.NotNull(next);
+        Assert.True(next >= DateOnly.FromDateTime(Clock.Now.UtcDateTime), $"next due {next} is in the past");
+        Assert.True(next < DateOnly.FromDateTime(Clock.Now.UtcDateTime).AddMonths(1), $"next due {next} skipped a period too many");
     }
 
     [Fact]

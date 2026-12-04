@@ -286,6 +286,39 @@ public sealed class OutsideWorkTests : CaseTestBase
     }
 
     [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task SetTaskThirdParty_TaskTheTechnicianRecorded_KeepsTheirResult()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        var taskId = (await Sut.GetAsync(id, default)).Tasks.Single().Id;
+        As(Technician);
+        await Sut.UpdateTaskAsync(id, taskId,
+            new UpdateTaskRequest(CaseTaskStatus.Pass, null, [new TaskPhotoRequest(Photo[0], "After")], null, false), default);
+        As(Staff);
+
+        Assert.Equal("case.task_has_result", await ErrorCodeAsync(() =>
+            Sut.SetTaskThirdPartyAsync(id, taskId, new SetTaskThirdPartyRequest(true), default)));
+        var task = (await Sut.GetAsync(id, default)).Tasks.Single();
+        Assert.Equal(CaseTaskStatus.Pass, task.Status);
+        Assert.Equal(TaskDoneBy.Technician, task.DoneBy);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task SetTaskThirdParty_CompletedCase_MarkYesGiveBackNo()
+    {
+        var id = await CaseAtAsync(CaseStatus.Completed);
+        As(Staff);
+        var taskId = (await Sut.GetAsync(id, default)).Tasks.Single().Id;
+
+        // A task still without a result can be marked after the report; it cannot go back to a finished technician.
+        await Sut.SetTaskThirdPartyAsync(id, taskId, new SetTaskThirdPartyRequest(true), default);
+
+        Assert.Equal("case.task_give_back_completed", await ErrorCodeAsync(() =>
+            Sut.SetTaskThirdPartyAsync(id, taskId, new SetTaskThirdPartyRequest(false), default)));
+    }
+
+    [Fact]
     [Trait(TestType.Key, TestType.Normal)]
     public async Task EditContinue_AfterTheOutsideParty_TheTechnicianGoesOn()
     {

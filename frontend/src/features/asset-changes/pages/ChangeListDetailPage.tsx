@@ -45,13 +45,18 @@ export function ChangeListDetailPage() {
   return <ListView l={list.data} />
 }
 
-type Confirm = 'submit' | 'approve' | 'delete'
+type Confirm = 'submit' | 'withdraw' | 'approve' | 'delete'
 
 const CONFIRMS: Record<Confirm, { title: string; text: string; label: string }> = {
   submit: {
     title: 'Send for approval',
     text: 'The managers of the buildings are told. You can no longer change the list unless a manager rejects it.',
     label: 'Send',
+  },
+  withdraw: {
+    title: 'Take back change list',
+    text: 'The list goes back to Draft and the managers are told. You can change it, split it or send it again.',
+    label: 'Take back',
   },
   approve: {
     title: 'Approve change list',
@@ -72,12 +77,14 @@ function ListView({ l }: { l: ChangeListDetail }) {
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [rejecting, setRejecting] = useState(false)
   const submit = useChangeMutation(assetChangesApi.submit)
+  const withdraw = useChangeMutation(assetChangesApi.withdraw)
   const approve = useChangeMutation(assetChangesApi.approve)
   const remove = useChangeMutation(assetChangesApi.remove, { deletes: true })
-  const running = confirm === 'submit' ? submit : confirm === 'approve' ? approve : remove
+  const mutations = { submit, withdraw, approve, delete: remove }
+  const running = confirm === null ? remove : mutations[confirm]
   const can = (a: ChangeListDetail['allowedActions'][number]) => l.allowedActions.includes(a)
   const open = (c: Confirm) => {
-    ;({ submit, approve, delete: remove })[c].reset()
+    mutations[c].reset()
     setConfirm(c)
   }
   const problems = l.items.filter((i) => i.problem !== null).length
@@ -114,6 +121,11 @@ function ListView({ l }: { l: ChangeListDetail }) {
               <LinkButton variant="secondary" to={assetChangeEditPath(l.id)}>
                 Edit
               </LinkButton>
+            )}
+            {can('withdraw') && (
+              <Button variant="secondary" onClick={() => open('withdraw')}>
+                Take back
+              </Button>
             )}
             {can('submit') && (
               <Button variant="primary" disabled={problems > 0} onClick={() => open('submit')}>
@@ -157,7 +169,11 @@ function ListView({ l }: { l: ChangeListDetail }) {
         <Alert tone="info">Draft: only you see it until you send it for approval.</Alert>
       )}
       {l.status === 'pending' && !can('approve') && (
-        <Alert tone="info">Waiting for a manager of {l.buildingNames.join(', ')}.</Alert>
+        <Alert tone="info">
+          Waiting for a manager of {l.buildingNames.join(', ')}.
+          {can('withdraw') &&
+            ' If no manager looks after all of these buildings, take the list back and send one list per building.'}
+        </Alert>
       )}
       {l.status === 'approved' && (
         <Alert tone="info">Approved: every change below is in place.</Alert>

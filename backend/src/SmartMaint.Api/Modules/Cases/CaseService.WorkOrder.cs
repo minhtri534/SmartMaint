@@ -163,13 +163,24 @@ internal sealed partial class CaseService
             var task = c.Tasks.SingleOrDefault(t => t.Id == taskId) ?? throw CaseErrors.TaskNotFound();
             if (request.ThirdParty)
             {
+                // BM02 SR-23: only a task without a result, so a result the technician recorded is never overwritten.
+                if (task.Status != CaseTaskStatus.Pending)
+                {
+                    throw CaseErrors.TaskHasResult(task.Name);
+                }
+
                 task.DoneBy = TaskDoneBy.ThirdParty;
                 task.Status = CaseTaskStatus.Pass;
                 task.DoneAt = now;
             }
             else if (task.DoneBy == TaskDoneBy.ThirdParty)
             {
-                // Back to the technician.
+                // Back to the technician, who can only work on it while the case is open (not once reported complete).
+                if (c.Status == CaseStatus.Completed)
+                {
+                    throw CaseErrors.TaskGiveBackCompleted(task.Name);
+                }
+
                 task.DoneBy = null;
                 task.Status = CaseTaskStatus.Pending;
                 task.DoneAt = null;

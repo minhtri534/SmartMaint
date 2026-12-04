@@ -33,14 +33,14 @@ internal sealed class AuthService(
 
         if (user.IsLockedOut(now))
         {
-            throw AuthErrors.AccountLocked(user.LockedUntil!.Value);
+            throw AuthErrors.AccountLocked(user.LockedUntil!.Value, now);
         }
 
         if (!passwordHasher.Verify(user.PasswordHash, request.Password))
         {
             user.RecordFailedLogin(now, _options.MaxFailedAttempts, TimeSpan.FromMinutes(_options.LockoutMinutes));
             await db.SaveChangesAsync(cancellationToken);
-            throw user.IsLockedOut(now) ? AuthErrors.AccountLocked(user.LockedUntil!.Value) : AuthErrors.InvalidCredentials();
+            throw user.IsLockedOut(now) ? AuthErrors.AccountLocked(user.LockedUntil!.Value, now) : AuthErrors.InvalidCredentials();
         }
 
         user.RecordSuccessfulLogin(now);

@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { paths } from '@/app/paths'
 import { assetDetailPath, caseDetailPath, planDetailPath } from '@/app/paths'
+import { errorText } from '@/lib/api-error'
 import { Card, EmptyBlock, ErrorBlock, Icon, LoadingBlock, PanelHeader } from '@/shared/ui'
 import { useAttention } from '../hooks'
 import type { AttentionItem, AttentionKind } from '../types'
@@ -59,7 +60,7 @@ export function AttentionList({ limit, viewAll }: { limit?: number; viewAll?: bo
       ) : attention.error ? (
         <ErrorBlock
           what="the list"
-          message={attention.error.message}
+          message={errorText(attention.error)}
           onRetry={() => void attention.refetch()}
         />
       ) : items.length === 0 ? (

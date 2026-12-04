@@ -43,7 +43,7 @@ export const CHANGE_KIND_LABELS: Record<ChangeKind, string> = {
   delete_asset: 'Delete asset',
 }
 
-export type ChangeListAction = 'edit' | 'submit' | 'delete' | 'approve' | 'reject'
+export type ChangeListAction = 'edit' | 'submit' | 'delete' | 'approve' | 'reject' | 'withdraw'
 
 export interface PersonRef {
   id: number

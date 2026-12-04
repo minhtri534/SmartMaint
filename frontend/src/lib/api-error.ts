@@ -54,3 +54,13 @@ export function toApiError(error: unknown): ApiError {
   }
   return new ApiError(0, 'client.unknown', 'Something went wrong.')
 }
+
+/**
+ * The text to show when there is no form to put field errors on (BM02 defects W4-03/04: a wrong period on the
+ * analytics page said only "One or more fields are invalid."): the API's field messages, else its message.
+ */
+export function errorText(error: unknown): string {
+  const apiError = toApiError(error)
+  const messages = [...new Set(Object.values(apiError.fieldErrors).flat())]
+  return messages.length > 0 ? messages.join(' ') : apiError.message
+}

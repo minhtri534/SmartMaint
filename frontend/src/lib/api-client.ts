@@ -1,4 +1,4 @@
-import axios from 'axios'
+import axios, { isAxiosError } from 'axios'
 import { toApiError } from './api-error'
 import { env } from './env'
 import { tokenStorage } from './token-storage'
@@ -24,7 +24,15 @@ apiClient.interceptors.request.use((config) => {
 
 apiClient.interceptors.response.use(
   (response) => response,
-  (error: unknown) => {
+  async (error: unknown) => {
+    // A file download (responseType "blob") gets its error as a Blob too: read the JSON inside (BM02 W4-03/04).
+    if (isAxiosError(error) && error.response?.data instanceof Blob && error.response.data.type.includes('json')) {
+      try {
+        error.response.data = JSON.parse(await error.response.data.text())
+      } catch {
+        // not JSON after all: toApiError falls back to the HTTP status
+      }
+    }
     const apiError = toApiError(error)
     if (apiError.status === 401 && apiError.code !== 'auth.invalid_credentials') {
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: apiError.code }))

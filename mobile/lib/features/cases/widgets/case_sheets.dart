@@ -348,8 +348,9 @@ class _HoursFormState extends _SendState<_HoursForm> {
           error: error,
           onPressed: () {
             final h = double.tryParse(_hours.text.replaceAll(',', '.'));
-            if (h == null || h < 0 || h > 1000) {
-              setState(() => _fieldError = 'A number of hours from 0 to 1000.');
+            // Same limits as the API (LogHoursRequestValidator, BM02 SR-18).
+            if (h == null || h <= 0 || h > 200) {
+              setState(() => _fieldError = 'More than 0 and at most 200 hours.');
               return;
             }
             send(c.id, (api) => api.logHours(c.id, h), done: 'Work hours saved.');
@@ -516,7 +517,8 @@ class _DecisionFormState extends _SendState<_DecisionForm> {
   void _submit() {
     _errors.clear();
     if (_description.text.trim().length < 10) _errors['description'] = 'At least 10 characters.';
-    if (_reason.text.trim().length < 10) _errors['reason'] = 'At least 10 characters.';
+    // The API asks 10 for the description and 5 for the reason (RequestDecisionRequestValidator).
+    if (_reason.text.trim().length < 5) _errors['reason'] = 'At least 5 characters.';
     if (_photos.isEmpty) _errors['photos'] = 'Add at least one photo.';
     setState(() {});
     if (_errors.isNotEmpty) return;

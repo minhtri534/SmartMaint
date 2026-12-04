@@ -92,6 +92,21 @@ public sealed class AuthServiceTests : IDisposable
 
         Assert.Equal("auth.account_locked", error.Code);
         Assert.Equal(_clock.Now.AddMinutes(Options.LockoutMinutes), user.LockedUntil);
+        Assert.Equal("Too many failed attempts. Try again in 15 minutes.", error.Message); // CM-05: no UTC clock time
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Login_LockedWithSecondsLeft_SaysOneMinute()
+    {
+        var user = await SeedUserAsync();
+        await FailLoginAsync(user, times: Options.MaxFailedAttempts);
+        _clock.Now = user.LockedUntil!.Value.AddSeconds(-20);
+
+        var error = await Assert.ThrowsAsync<AppException>(
+            () => _sut.LoginAsync(new LoginRequest(user.Email, Password), default));
+
+        Assert.Equal("Too many failed attempts. Try again in 1 minute.", error.Message);
     }
 
     [Fact]

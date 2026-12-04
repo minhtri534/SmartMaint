@@ -154,7 +154,7 @@ export function PlansPage() {
                   {p.staff.fullName}
                   {p.approvingManager && (
                     <div className="text-muted mt-0.5 text-[13px]">
-                      approved by {p.approvingManager.fullName}
+                      {p.status === 'rejected' ? 'rejected' : 'approved'} by {p.approvingManager.fullName}
                     </div>
                   )}
                 </td>

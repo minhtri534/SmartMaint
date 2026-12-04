@@ -341,6 +341,18 @@ public sealed class AnalyticsTests : CaseTestBase
         Assert.EndsWith(".xlsx", name);
         Assert.Equal(["Overview", "By building", "Time on hold", "Cases"], book.Worksheets.Select(w => w.Name));
         Assert.Equal("AC, room 501", book.Worksheet("Cases").Cell(2, 2).GetString());
+        Assert.Equal("Pending", book.Worksheet("Cases").Cell(2, 8).GetString());
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public void ExportWords_StatusAndKind_ReadAsOnScreen()
+    {
+        // W4-07: the sheet printed "InProgress" / "OnHold".
+        Assert.Equal("In progress", AnalyticsService.Words(CaseStatus.InProgress));
+        Assert.Equal("On hold", AnalyticsService.Words(CaseStatus.OnHold));
+        Assert.Equal("Overdue case", AnalyticsService.Words(AttentionKind.OverdueCase));
+        Assert.Equal("Closed", AnalyticsService.Words(CaseStatus.Closed));
     }
 
     [Fact]
