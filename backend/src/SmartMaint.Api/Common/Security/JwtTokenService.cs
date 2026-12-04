@@ -23,6 +23,7 @@ internal sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider
             new(AppClaims.Username, user.Username),
             new(AppClaims.Name, user.FullName),
             new(AppClaims.Role, EnumText.ToText(user.Role)),
+            new(AppClaims.TokenVersion, user.TokenVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
         };
         if (user.MustChangePassword)
         {

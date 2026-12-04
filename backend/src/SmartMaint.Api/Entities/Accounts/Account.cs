@@ -51,6 +51,12 @@ public abstract class Account : AuditableEntity
     public DateTimeOffset? LockedUntil { get; private set; }
     public DateTimeOffset? LastLoginAt { get; private set; }
 
+    /// <summary>
+    /// Security 04/12: goes up on every password change or reset. Each token carries the value it was issued with, so the
+    /// tokens issued before (other devices, a stolen token) are refused on their next request (ActiveAccountCheck).
+    /// </summary>
+    public int TokenVersion { get; private set; }
+
     public bool IsLockedOut(DateTimeOffset now) => LockedUntil is { } until && until > now;
 
     /// <summary>Counts a wrong password; locks the account when the limit is reached (BR-18).</summary>
@@ -75,6 +81,7 @@ public abstract class Account : AuditableEntity
     {
         PasswordHash = newPasswordHash;
         MustChangePassword = false;
+        TokenVersion++;
     }
 
     /// <summary>DLG-16 "Reset password": a new temporary password that must be changed at the next sign-in.</summary>
@@ -82,6 +89,7 @@ public abstract class Account : AuditableEntity
     {
         PasswordHash = temporaryPasswordHash;
         MustChangePassword = true;
+        TokenVersion++;
         Unlock();
     }
 

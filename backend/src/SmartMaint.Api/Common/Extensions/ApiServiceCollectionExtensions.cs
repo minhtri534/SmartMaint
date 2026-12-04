@@ -117,21 +117,30 @@ internal static class ApiServiceCollectionExtensions
                     OnTokenValidated = async context =>
                     {
                         var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                        if (!await ActiveAccountCheck.IsActiveAsync(db, context.Principal!, context.HttpContext.RequestAborted))
+                        var refusal = await ActiveAccountCheck.CheckAsync(db, context.Principal!, context.HttpContext.RequestAborted);
+                        if (refusal != TokenRefusal.None)
                         {
-                            context.HttpContext.Items[ActiveAccountCheck.RejectedItem] = true;
-                            context.Fail("The account is no longer active.");
+                            context.HttpContext.Items[ActiveAccountCheck.RefusalItem] = refusal;
+                            context.Fail($"Token refused: {refusal}.");
                         }
                     },
                     OnChallenge = context =>
                     {
                         context.HandleResponse();
-                        if (context.HttpContext.Items.ContainsKey(ActiveAccountCheck.RejectedItem))
+                        if (context.HttpContext.Items[ActiveAccountCheck.RefusalItem] is TokenRefusal refusal)
                         {
-                            // Same code as the login refusal: the clients sign out and say the account was deactivated.
+                            // The clients sign out on any 401 and tell the user why from the code.
+                            var (code, message) = refusal switch
+                            {
+                                TokenRefusal.PasswordReset => ("auth.password_reset",
+                                    "The Administrator reset your password. Sign in with the temporary password you were given."),
+                                TokenRefusal.PasswordChanged => ("auth.password_changed",
+                                    "The password of this account was changed. Please sign in again."),
+                                _ => ("auth.account_deactivated",
+                                    "This account has been deactivated. Please contact the Administrator."),
+                            };
                             return ProblemFactory.WriteAsync(
-                                context.HttpContext, StatusCodes.Status401Unauthorized, "auth.account_deactivated",
-                                "This account has been deactivated. Please contact the Administrator.");
+                                context.HttpContext, StatusCodes.Status401Unauthorized, code, message);
                         }
 
                         // AUTH-05: the client shows the "session expired" overlay on this code.

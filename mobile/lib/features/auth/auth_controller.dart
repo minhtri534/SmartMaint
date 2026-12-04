@@ -109,10 +109,14 @@ class AuthController extends Notifier<AuthState> {
 
   void _expired(String code) {
     if (state.status != AuthStatus.signedIn) return;
+    // Security step 5 (04/12): why the API refused the token.
     signOut(
-      notice: code == 'auth.account_deactivated'
-          ? 'This account has been deactivated. Please contact the Administrator.'
-          : 'Your session has ended. Please sign in again.',
+      notice: switch (code) {
+        'auth.account_deactivated' => 'This account has been deactivated. Please contact the Administrator.',
+        'auth.password_reset' => 'The Administrator reset your password. Sign in with the temporary password you were given.',
+        'auth.password_changed' => 'The password of this account was changed. Sign in with the new password.',
+        _ => 'Your session has ended. Please sign in again.',
+      },
     );
   }
 }

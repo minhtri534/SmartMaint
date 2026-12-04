@@ -5,7 +5,12 @@ import { markJustSignedIn } from './just-signed-in'
 import type { LoginResponse, CurrentUser } from './types'
 
 /** Realtime (01/12): the administrator deactivated the account or reset its password while it was signed in. */
-export type SignOutReason = 'manual' | 'session_expired' | 'account_deactivated' | 'password_reset'
+export type SignOutReason =
+  | 'manual'
+  | 'session_expired'
+  | 'account_deactivated'
+  | 'password_reset'
+  | 'password_changed'
 
 export interface AuthContextValue {
   user: CurrentUser | null
