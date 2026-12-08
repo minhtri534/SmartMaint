@@ -65,6 +65,22 @@ public sealed class RouteRolesTests
     }
 
     [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public void ChecklistChanges_StaffOnly_NotTheAdministrator()
+    {
+        Assert.Equal("staff", RolesOf(Action<MaintenanceController>(nameof(MaintenanceController.CreateChecklist))));
+        Assert.Equal("staff", RolesOf(Action<MaintenanceController>(nameof(MaintenanceController.UpdateChecklist))));
+        Assert.Equal("staff", RolesOf(Action<MaintenanceController>(nameof(MaintenanceController.DeleteChecklist))));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public void ChecklistList_StaffAndManagers()
+    {
+        Assert.Equal("staff,manager", RolesOf(Action<MaintenanceController>(nameof(MaintenanceController.Checklists))));
+    }
+
+    [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
     public void StaffHome_OverviewAndAttention_StaffAndManagers()
     {

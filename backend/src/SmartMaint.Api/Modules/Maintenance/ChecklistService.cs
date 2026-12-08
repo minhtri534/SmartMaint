@@ -8,7 +8,7 @@ using SmartMaint.Api.Modules.Audit;
 namespace SmartMaint.Api.Modules.Maintenance;
 
 /// <summary>
-/// F2 checklist templates (ERD: CaseChecklists + ChecklistTasks), kept by the Administrator and the staff. A plan copies
+/// F2 checklist templates (ERD: CaseChecklists + ChecklistTasks), kept by the staff (the manager reads them). A plan copies
 /// the items into every work order it makes, so editing a template never changes work orders already made.
 /// </summary>
 public interface IChecklistService

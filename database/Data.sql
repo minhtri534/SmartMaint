@@ -13,7 +13,7 @@
 --   * One section per table, in FK order. Each flow owner appends the section for their own tables.
 --   * DEMO DATA ONLY — no real people, no real passwords.
 --
--- Demo accounts — sign in with the e-mail, <username>@smartmaint.test (Outscope 24: no username, no phone number) —
+-- Demo accounts — sign in with the e-mail of the list below (Outscope 24: no username, no phone number) —
 -- all use the password:  Smartmaint@2026
 --   admin        Administrator
 --   manager      Facility Manager (both buildings)
@@ -70,29 +70,29 @@ WHERE NOT EXISTS (SELECT 1 FROM rooms x WHERE x.floor_id = fl.id AND x.room_numb
 INSERT INTO accounts (username, full_name, email, phone_number, role_id, status, password_hash, must_change_password, failed_login_count)
 SELECT a.username, a.full_name, a.email, NULL, r.id, 'active', a.hash, a.must_change, 0
 FROM (VALUES
-    ('admin',      'System Administrator',  'admin@smartmaint.test',      'admin',      false,
+    ('admin',      'Ly Thanh Son',         'lythanhson.88@gmail.com',      'admin',      false,
      'AQAAAAIAAYagAAAAECzsqwdj++qsn/kHW6W2sDWOqw+6uEdg6WhjSwdlhYf0yZJONrgOnyikQjbVPluNOg=='),
-    ('manager',    'Demo Facility Manager', 'manager@smartmaint.test',    'manager',    false,
+    ('manager',    'Hoang Thi Thu Ha',     'hoangthuha.85@gmail.com',      'manager',    false,
      'AQAAAAIAAYagAAAAEKJ0YOEksCjFB/AuvGDzBw9cDZV6r+Aw6TQ5H3IXY6rRK/ib0dJAM2F3S/E6ZVTCcA=='),
-    ('staff',      'Demo Facility Staff',   'staff@smartmaint.test',      'staff',      false,
+    ('staff',      'Pham Quang Vinh',      'phamquangvinh.91@gmail.com',   'staff',      false,
      'AQAAAAIAAYagAAAAEA0mgM6d1JJNIWBoFNFIEyvDF+GUDFklW9VZIoY6HP8tnqvsBq1HuTPy++blx3jRCg=='),
-    ('tuan',       'Nguyen Van Tuan',       'tuan@smartmaint.test',       'staff',      false,
+    ('tuan',       'Nguyen Van Tuan',      'nguyenvantuan.93@gmail.com',   'staff',      false,
      'AQAAAAIAAYagAAAAEA0mgM6d1JJNIWBoFNFIEyvDF+GUDFklW9VZIoY6HP8tnqvsBq1HuTPy++blx3jRCg=='),
-    ('technician', 'Demo Technician',       'technician@smartmaint.test', 'technician', false,
+    ('technician', 'Tran Minh Khoa',       'tranminhkhoa.95@gmail.com',    'technician', false,
      'AQAAAAIAAYagAAAAEHZA3bhJRxkdFqUtQQ0KwuwElOGqJUqQP+W4QRZNS68j3k9jq4EZBwc/E7tmZwyeaA=='),
-    ('duc',        'Pham Minh Duc',         'duc@smartmaint.test',        'technician', false,
+    ('duc',        'Pham Minh Duc',        'phamminhduc.94@gmail.com',     'technician', false,
      'AQAAAAIAAYagAAAAEHZA3bhJRxkdFqUtQQ0KwuwElOGqJUqQP+W4QRZNS68j3k9jq4EZBwc/E7tmZwyeaA=='),
-    ('long',       'Vo Thanh Long',         'long@smartmaint.test',       'technician', false,
+    ('long',       'Vo Thanh Long',        'vothanhlong.96@gmail.com',     'technician', false,
      'AQAAAAIAAYagAAAAEHZA3bhJRxkdFqUtQQ0KwuwElOGqJUqQP+W4QRZNS68j3k9jq4EZBwc/E7tmZwyeaA=='),
-    ('customer',   'Demo Customer',         'customer@smartmaint.test',   'customer',   false,
+    ('customer',   'Bui Thi Ngoc Anh',     'buingocanh.97@gmail.com',      'customer',   false,
      'AQAAAAIAAYagAAAAEPsUi5sdT96poC9UdjfZNigi6qmwILSyfugb8LnNojE3ZI9BVv6AC/+XdMxCKtFg7w=='),
-    ('bao',        'Tran Quoc Bao',         'bao@smartmaint.test',        'customer',   false,
+    ('bao',        'Tran Quoc Bao',        'tranquocbao.92@gmail.com',     'customer',   false,
      'AQAAAAIAAYagAAAAEPsUi5sdT96poC9UdjfZNigi6qmwILSyfugb8LnNojE3ZI9BVv6AC/+XdMxCKtFg7w=='),
-    ('lan',        'Do Ngoc Lan',           'lan@smartmaint.test',        'customer',   false,
+    ('lan',        'Do Ngoc Lan',          'dongoclan.98@gmail.com',       'customer',   false,
      'AQAAAAIAAYagAAAAEPsUi5sdT96poC9UdjfZNigi6qmwILSyfugb8LnNojE3ZI9BVv6AC/+XdMxCKtFg7w=='),
-    ('hoa',        'Le Thi Hoa',            'hoa@smartmaint.test',        'customer',   false,
+    ('hoa',        'Le Thi Hoa',           'lethihoa.99@gmail.com',        'customer',   false,
      'AQAAAAIAAYagAAAAEPsUi5sdT96poC9UdjfZNigi6qmwILSyfugb8LnNojE3ZI9BVv6AC/+XdMxCKtFg7w=='),
-    ('newuser',    'Demo New Customer',     'newuser@smartmaint.test',    'customer',   true,
+    ('newuser',    'Dinh Gia Bach',        'dinhgiabach.2000@gmail.com',   'customer',   true,
      'AQAAAAIAAYagAAAAEHiuxRI8CvJ7xMnmYzN7viZFj+kAQr6Lv1NcH4KM8pcKuiKPU4Nhyj44vcPci27zFQ==')
 ) AS a(username, full_name, email, role, must_change, hash)
 JOIN roles r ON r.name = a.role

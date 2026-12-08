@@ -21,21 +21,21 @@ public sealed class MaintenanceController(IChecklistService checklists, IMainten
     // ----- checklist templates -----
 
     [HttpGet("checklists")]
-    [AuthorizeRoles(UserRole.Admin, UserRole.Staff, UserRole.Manager)]
+    [AuthorizeRoles(UserRole.Staff, UserRole.Manager)]
     public Task<IReadOnlyList<ChecklistResponse>> Checklists(CancellationToken ct) => checklists.ListAsync(ct);
 
     [HttpPost("checklists")]
-    [AuthorizeRoles(UserRole.Admin, UserRole.Staff)]
+    [AuthorizeRoles(UserRole.Staff)]
     public Task<ChecklistResponse> CreateChecklist(ChecklistRequest request, CancellationToken ct) =>
         checklists.SaveAsync(null, request, ct);
 
     [HttpPut("checklists/{id:long}")]
-    [AuthorizeRoles(UserRole.Admin, UserRole.Staff)]
+    [AuthorizeRoles(UserRole.Staff)]
     public Task<ChecklistResponse> UpdateChecklist(long id, ChecklistRequest request, CancellationToken ct) =>
         checklists.SaveAsync(id, request, ct);
 
     [HttpDelete("checklists/{id:long}")]
-    [AuthorizeRoles(UserRole.Admin, UserRole.Staff)]
+    [AuthorizeRoles(UserRole.Staff)]
     public Task DeleteChecklist(long id, CancellationToken ct) => checklists.DeleteAsync(id, ct);
 
     // ----- plans (PM-01..03; meeting note 18/11: triggers, a work orders tab, archive) -----

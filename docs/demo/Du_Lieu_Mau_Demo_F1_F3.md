@@ -24,13 +24,13 @@ out-scope 24): nhập số điện thoại sẽ báo sai email hoặc mật kh�
 
 | Vai | Tên | Email đăng nhập |
 |---|---|---|
-| Administrator | System Administrator | admin@smartmaint.test |
-| Facility Manager | Demo Facility Manager | manager@smartmaint.test |
-| Facility Staff | Demo Facility Staff | staff@smartmaint.test |
-| Facility Staff | Nguyen Van Tuan | tuan@smartmaint.test |
-| Technician | Demo Technician (Electrical, HVAC) | technician@smartmaint.test |
-| Technician | Vo Thanh Long (Plumbing, General repair) | long@smartmaint.test |
-| Customer | Demo Customer | customer@smartmaint.test |
+| Administrator | Ly Thanh Son | lythanhson.88@gmail.com |
+| Facility Manager | Hoang Thi Thu Ha | hoangthuha.85@gmail.com |
+| Facility Staff | Pham Quang Vinh | phamquangvinh.91@gmail.com |
+| Facility Staff | Nguyen Van Tuan | nguyenvantuan.93@gmail.com |
+| Technician | Tran Minh Khoa (Electrical, HVAC) | tranminhkhoa.95@gmail.com |
+| Technician | Vo Thanh Long (Plumbing, General repair) | vothanhlong.96@gmail.com |
+| Customer | Bui Thi Ngoc Anh | buingocanh.97@gmail.com |
 
 ### Email cho tài khoản mới
 
@@ -76,7 +76,7 @@ Mở hộp thư cho hội đồng xem mail "Your SmartMaint account".
 
 ### Bước 3 – Staff lập danh sách thay đổi trên cây (Asset changes → New change list)
 
-Đăng nhập `staff@smartmaint.test`. Danh sách tự đặt tên `Changes of <ngày>` và tự lưu sau mỗi thao tác, không cần nhập tên.
+Đăng nhập `phamquangvinh.91@gmail.com`. Danh sách tự đặt tên `Changes of <ngày>` và tự lưu sau mỗi thao tác, không cần nhập tên.
 Dùng các nút `New building`, `New floor`, `New room`, `New asset` trên cây.
 
 **3a. Thêm tòa mới** (`New building`)
@@ -116,7 +116,7 @@ xóa / chuyển không làm mất vị trí cũ trên cây cho tới khi Manager
 
 ### Bước 4 – Manager từ chối lần 1 (Asset changes → mở danh sách)
 
-Đăng nhập `manager@smartmaint.test`, vào Asset changes, mở danh sách đang chờ duyệt, xem cây thay đổi, bấm **Reject**:
+Đăng nhập `hoangthuha.85@gmail.com`, vào Asset changes, mở danh sách đang chờ duyệt, xem cây thay đổi, bấm **Reject**:
 
 ```
 Reason: Room 802 has no air conditioner in the list. Please add it before I approve.
@@ -135,7 +135,7 @@ Bấm **Review and send** → **Send for approval** để gửi duyệt lại.
 ### Bước 6 – Manager duyệt
 
 Bấm **Approve**. Hệ thống áp dụng cả danh sách một lần:
-- Sunrise Tower xuất hiện ở Buildings; Demo Facility Staff thành Staff chính của tòa, Demo Facility Manager phụ trách tòa.
+- Sunrise Tower xuất hiện ở Buildings; Pham Quang Vinh thành Staff chính của tòa, Hoang Thi Thu Ha phụ trách tòa.
 - Mỗi asset mới có mã `AS-0000xx` và mã QR. **Ghi lại mã của `#AC-801`, `#EV-S1`, `#WH-801`** để dùng ở F3.
 - Tower A không còn Floor 1; Riverside B Floor 2 có room 201, 202.
 
@@ -148,7 +148,7 @@ Accounts → `Nguyen Van Tuan` → Edit → Buildings: thêm `Sunrise Tower`, Ba
 
 ## F3 · Xử lý sự cố (gồm khẩn cấp và bên thứ 3)
 
-Tất cả case dưới đây ở **Sunrise Tower**. Staff xử lý là `staff@smartmaint.test`.
+Tất cả case dưới đây ở **Sunrise Tower**. Staff xử lý là `phamquangvinh.91@gmail.com`.
 
 ### Case 1 – Máy lạnh không lạnh (luồng chính, đầy đủ từ đầu đến cuối)
 
@@ -224,7 +224,7 @@ Description:  Spare filter kept in the pantry store
 
 ### Case 2 – Yêu cầu trùng (từ chối vì Duplicate, khách được theo dõi case gốc)
 
-Làm ngay sau khi Case 1 được duyệt (trước khi đóng). Đăng nhập `customer@smartmaint.test`:
+Làm ngay sau khi Case 1 được duyệt (trước khi đóng). Đăng nhập `buingocanh.97@gmail.com`:
 
 ```
 Building / Floor / Room: Sunrise Tower / 8 / 801
@@ -272,7 +272,7 @@ What next:         Create a preventive maintenance plan for elevator S1 (F2).
 
 ### Case 4 – Bình nước nóng rỉ, cần bên thứ 3 (F5 nằm trong F3)
 
-Đăng nhập `customer@smartmaint.test`:
+Đăng nhập `buingocanh.97@gmail.com`:
 
 ```
 Building / Floor / Room: Sunrise Tower / 8 / Pantry 8

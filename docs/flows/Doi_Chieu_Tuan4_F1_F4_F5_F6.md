@@ -53,7 +53,7 @@ Sau đó có 1 vòng phản biện độc lập (vai hội đồng) trên chính
 3. **NẶNG — Sai thứ tự thanh lý và sai người quyết định.** Officer quyết "hết vòng đời" → Admin "Retire" → rồi mới sang "F4 quyết định sửa hay thay" (số theo brief, nay là F5). Tức là thanh lý xong mới quyết định có thay hay không. Bài gốc cũng không kiểm tra BR-10 (không thanh lý khi còn case mở) và không có cách nào để Officer báo cho Admin (Admin không xem được case, BR-11).
 4. **NẶNG — Sửa dữ liệu xong không kiểm tra lại.** Nhánh "Correct Data" đi thẳng tới "Print QR". Có hai ô "Register Asset" trùng nhau, một nhánh nhập file bị tách rời không nối vào luồng.
 5. **NẶNG — Không có trạng thái thiết bị.** R3 có 4 trạng thái (Active, Under repair, Out of service, Retired) nhưng sơ đồ không có, và không có kết thúc.
-6. **NẶNG — Checklist do Admin định nghĩa, lệch R3.** R3 để checklist nằm trong từng kế hoạch định kỳ, do Officer lập (PM-02). Nếu muốn làm theo G6 thì phải ghi rõ là đề xuất mới.
+6. **NẶNG — Checklist do Admin định nghĩa, lệch R3.** R3 để checklist nằm trong từng kế hoạch định kỳ, do Officer lập (PM-02). Nếu muốn làm theo G6 thì phải ghi rõ là đề xuất mới. **Đã chốt 08/12 (Leader):** checklist do Staff lập và sửa, Manager chỉ xem, Admin không có quyền checklist.
 7. VỪA — Làn Hệ thống để trống; mọi ô màu trắng, không theo quy ước màu của brief; chữ Anh và Việt lẫn lộn; ô "Continue Asset" bị cụt.
 
 ### 2.3. Bản dựng lại xử lý thế nào

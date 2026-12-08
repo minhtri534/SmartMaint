@@ -73,7 +73,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     group: 'Maintenance',
     to: paths.checklists,
     icon: 'checklist',
-    roles: ['staff', 'manager', 'admin'],
+    roles: ['staff', 'manager'],
   },
   // F6
   { label: 'Analytics', group: 'Menu', to: paths.analytics, icon: 'chart', roles: ['manager'] }, // meeting 07/11: not for the staff

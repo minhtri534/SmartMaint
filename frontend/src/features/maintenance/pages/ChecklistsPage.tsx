@@ -27,7 +27,7 @@ import type { Checklist } from '../types'
 
 /**
  * PM-04 Checklist templates (ERD: CaseChecklists + ChecklistTasks). A plan copies the items of its checklist onto
- * every work order it makes. Administrator and Staff edit; the Manager reads. A checklist used by a plan cannot be
+ * every work order it makes. Staff edit; the Manager reads. A checklist used by a plan cannot be
  * deleted (the work orders keep their own copy, so editing is safe).
  */
 export function ChecklistsPage() {
@@ -50,7 +50,7 @@ export function ChecklistsPage() {
     sort,
     { name: (c) => c.name, plans: (c) => c.usedByPlans },
   )
-  const canEdit = user?.role === 'admin' || user?.role === 'staff'
+  const canEdit = user?.role === 'staff'
 
   return (
     <div className="flex flex-col gap-5">

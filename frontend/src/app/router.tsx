@@ -181,7 +181,7 @@ export const router = createBrowserRouter([
           {
             path: paths.checklists,
             element: (
-              <RequireAuth roles={['staff', 'manager', 'admin']}>
+              <RequireAuth roles={['staff', 'manager']}>
                 <ChecklistsPage />
               </RequireAuth>
             ),

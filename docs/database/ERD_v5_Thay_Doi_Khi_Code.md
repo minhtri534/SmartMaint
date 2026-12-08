@@ -160,7 +160,7 @@ Không chạy thẳng `Schema.sql` trên Supabase (file đó gộp cả 6 bướ
 
 Migration cũ (`InitialAuth`, `AddCasesAndRenameOfficerToStaff`) đã **gộp thành 1 migration mới** `InitialSchemaErdV5` (chưa có DB chung nào chạy bản cũ). DB local cũ phải xóa một lần: `docker compose down -v` rồi chạy lại API (tự migrate + seed). Supabase: chạy `database/Schema.sql` rồi `database/Data.sql` trên DB trống.
 
-Tài khoản demo đăng nhập bằng **e-mail** (`admin@smartmaint.test`…), mật khẩu như cũ — xem đầu `database/Data.sql`.
+Tài khoản demo đăng nhập bằng **e-mail** (từ 08/12 là Gmail tên + số, vd. `lythanhson.88@gmail.com` cho admin; trước đó `admin@smartmaint.test`…), mật khẩu như cũ — xem đầu `database/Data.sql`.
 
 ## Lịch sử
 - 02/11 — Phần 1: tạo bảng theo ERD (mục 2–4), chuyển Auth + F3 sang schema mới, ảnh lên Supabase Storage.

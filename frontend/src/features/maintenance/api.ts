@@ -19,7 +19,7 @@ type Id = { id: number }
 export const maintenanceApi = {
   /** GET /api/maintenance/checklists */
   checklists: () => apiClient.get<Checklist[]>('/maintenance/checklists').then((r) => r.data),
-  /** POST / PUT /api/maintenance/checklists[/{id}] — Admin, Staff */
+  /** POST / PUT /api/maintenance/checklists[/{id}] — Staff */
   saveChecklist: ({ id, ...body }: { id: number | null } & ChecklistRequest) =>
     (id === null
       ? apiClient.post<Checklist>('/maintenance/checklists', body)
