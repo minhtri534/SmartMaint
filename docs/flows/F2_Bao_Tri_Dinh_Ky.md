@@ -66,7 +66,7 @@ Officer biến **kế hoạch bảo trì năm** (đã được duyệt ngoài h�
 |---|---|---|
 | **G3** | "Vừa sửa hôm qua, hôm nay lại kiểm tra?" — bảo trì phải biết lịch sử sửa chữa | Trang 2: hình thoi "Đang sửa / có case hoặc lệnh kỳ trước còn mở / vừa sửa ≤ N ngày?" → Officer **giữ / dời / bỏ** kỳ (có AI gợi ý) |
 | **G5** | Lịch sử thiết bị | Trang 2 hiện case gần nhất; Trang 3 bước ⑬ ghi lịch sử từ phiếu kiểm tra |
-| **G6** | Checklist theo loại thiết bị | Trang 1: mẫu checklist theo loại thiết bị ở F1 (Admin), kế hoạch **sao chép** từ mẫu |
+| **G6** | Checklist theo loại thiết bị | Trang 1: mẫu checklist do **Staff** lập (Maintenance → Checklists; Manager chỉ xem, Admin không đụng — Leader chốt 08/12), kế hoạch **sao chép** từ mẫu |
 | **G7** | Đo thời gian và đúng lịch | Thời gian chuẩn ở mẫu; ⑪ so thực tế với chuẩn; ⑬ cờ đúng hạn / trễ → F6 |
 | **N1** | Technician chỉ làm việc thông thường | Trang 1 ④: thiết bị chuyên ngành (thang máy, PCCC, kiểm định) → bên thứ 3 có hợp đồng, Technician làm đầu mối |
 | **N11** | Chỉ Officer phụ trách tòa | Officer chỉ lập kế hoạch cho tòa mình; thông báo chỉ gửi người phụ trách |
