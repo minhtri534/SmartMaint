@@ -2,7 +2,7 @@
   <!--
     Central Package Management: every NuGet version is pinned here, once.
     .csproj files reference packages WITHOUT a Version attribute.
-    Adding a new package = add a line here + ask the Leader first (CLAUDE.md).
+    Adding a new package = add a line here + ask the Leader first (team rules).
   -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>

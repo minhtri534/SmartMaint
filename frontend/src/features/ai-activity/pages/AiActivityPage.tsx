@@ -23,7 +23,7 @@ import {
 } from '../types'
 
 /**
- * AI activity (Administrator). Leader 29/09 + CLAUDE.md: every question asked to the AI is recorded, and the
+ * AI activity (Administrator). Leader 29/09 + team rules: every question asked to the AI is recorded, and the
  * Administrator sees only its metadata — who asked, when, with which role and feature, and whether the AI answered.
  * The question and the answer are never sent to this page.
  */

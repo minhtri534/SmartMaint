@@ -48,7 +48,7 @@ public interface IEmailSender
     Task<bool> SendAsync(string to, string subject, string body, CancellationToken cancellationToken);
 }
 
-/// <summary>With .NET's own SmtpClient: no extra library (CLAUDE.md: ask before adding one).</summary>
+/// <summary>With .NET's own SmtpClient: no extra library (team rules: ask before adding one).</summary>
 internal sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<SmtpEmailSender> logger) : IEmailSender
 {
     public async Task<bool> SendAsync(string to, string subject, string body, CancellationToken cancellationToken)

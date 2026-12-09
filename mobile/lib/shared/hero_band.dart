@@ -4,7 +4,7 @@ import '../app/theme.dart';
 import 'motion.dart';
 
 /*
- * Direction 3 "header band" (Leader 01/12, mockup https://claude.ai/artifact/9mRvhfFYZdaEviBjTdHjnm): the top of
+ * Direction 3 "header band" (Leader 01/12): the top of
  * every screen is navy — the colour of the tab bar — with the faint 24 px grid of a building drawing and a slow cyan
  * glow; the band ends with rounded corners and the white cards start right under it. Rule M12 in mobile/README.md.
  */
