@@ -67,6 +67,37 @@ void main() {
       expect(d.can(CaseAction.accept), isFalse);
       expect(d.allowedActions, contains(CaseAction.other));
     });
+
+    // 09/12: the task form sends the kept photo ids back, so each saved photo must keep its id.
+    test('Normal: a task photo keeps its id, url and caption', () {
+      final t = CaseTask.fromJson({
+        'id': 5,
+        'name': 'Check the remote',
+        'status': 'pass',
+        'notes': [
+          {'note': 'Display was dim', 'at': '2026-12-09T05:00:00Z'},
+        ],
+        'photos': [
+          {'id': 41, 'url': 'https://x/a.jpg', 'caption': 'Before'},
+        ],
+      });
+      expect(t.photos.single.id, 41);
+      expect(t.photos.single.caption, 'Before');
+      expect(t.notes.last.note, 'Display was dim');
+    });
+
+    test('Boundary: a photo from an older API without an id reads as 0', () {
+      final t = CaseTask.fromJson({
+        'id': 5,
+        'name': 'Check the remote',
+        'status': 'pass',
+        'notes': <dynamic>[],
+        'photos': [
+          {'url': 'https://x/a.jpg', 'caption': null},
+        ],
+      });
+      expect(t.photos.single.id, 0);
+    });
   });
 
   group('slaOf', () {

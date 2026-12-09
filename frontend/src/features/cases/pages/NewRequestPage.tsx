@@ -137,6 +137,8 @@ export function NewRequestPage() {
   const assetTypeId =
     assets.data?.find((a) => String(a.id) === assetId)?.typeId ??
     (found && String(found.id) === assetId ? found.typeId : undefined)
+  const otherFault =
+    serviceTypes.data?.find((s) => String(s.id) === serviceTypeId)?.groupName === 'Other'
   const faults =
     assetTypeId === undefined
       ? []
@@ -400,6 +402,12 @@ export function NewRequestPage() {
               label="Description"
               rows={5}
               placeholder="What happens, exactly where, and since when?"
+              // Leader 09/12: "Other" is for a fault not in the list; the staff may change it on approval.
+              hint={
+                otherFault
+                  ? 'You chose Other: describe the problem fully here. The staff sets the category.'
+                  : undefined
+              }
               error={errors.description?.message}
               {...register('description')}
             />

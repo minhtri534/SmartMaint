@@ -158,6 +158,9 @@ class CasesApi {
     required List<({String image, String? caption})> photos,
     required String? failAction,
     required bool dangerous,
+    // Leader 09/12: the form edits the result, as on the web — the saved photos kept; the note replaces the old ones.
+    // Null (the quick result buttons) = only the status changes; the note and photos stay.
+    List<int>? keepPhotoIds,
   }) =>
       _api.post(
         '/cases/$id/tasks/$taskId',
@@ -169,6 +172,7 @@ class CasesApi {
           ],
           'failAction': failAction,
           'dangerous': dangerous,
+          'keepPhotoIds': ?keepPhotoIds,
         },
         parse: _detail,
       );

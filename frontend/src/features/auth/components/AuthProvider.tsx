@@ -4,7 +4,8 @@ import { SESSION_EXPIRED_EVENT } from '@/lib/api-client'
 import { tokenStorage } from '@/lib/token-storage'
 import { authApi, authKeys } from '../api'
 import { AuthContext, type AuthContextValue, type SignOutReason } from '../hooks'
-import type { LoginResponse } from '../types'
+import { lastAccount } from '../last-account'
+import type { CurrentUser, LoginResponse } from '../types'
 
 /** Owns the session: token in storage, current user in the query cache (key authKeys.me). */
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -26,6 +27,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(
     (reason: SignOutReason = 'manual') => {
+      const leaving = queryClient.getQueryData<CurrentUser>(authKeys.me)
+      if (leaving) lastAccount.remember(leaving.id)
       tokenStorage.clear()
       queryClient.clear()
       setSignOutReason(reason)

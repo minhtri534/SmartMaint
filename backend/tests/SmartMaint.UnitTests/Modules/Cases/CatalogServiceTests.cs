@@ -16,6 +16,20 @@ public sealed class CatalogServiceTests : CaseTestBase
         Assert.Equal(3, (await Catalog.GetServiceTypesAsync(default)).Count);
 
     [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task GetServiceTypes_OtherFault_ComesLast()
+    {
+        // "Other" sorts before "Water stain…" by name; it must still be the last choice.
+        Db.CaseCategories.Add(new CaseCategory { GroupName = CatalogService.OtherFault, Name = "Other" });
+        await Db.SaveChangesAsync();
+
+        var types = await Catalog.GetServiceTypesAsync(default);
+
+        Assert.Equal("Other", types[^1].Name);
+        Assert.Equal(types.Count - 1, types.Count(t => t.GroupName != CatalogService.OtherFault));
+    }
+
+    [Fact]
     [Trait(TestType.Key, TestType.Abnormal)]
     public async Task GetServiceTypes_ArchivedFault_IsNotOffered()
     {

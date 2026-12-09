@@ -18,7 +18,7 @@ export function AssessmentCard({ assessment }: { assessment: Assessment }) {
 
 /**
  * F5 step ③ decision board: facts, no money (G4, G5, N22). "Consider replacing" is a hint; the staff decide.
- * The age counts from when the asset was registered (the ERD has no install date).
+ * Asset age and lifespan are out of scope, so the card has no age row.
  */
 export function DecisionInfoCard({ info }: { info: DecisionInfo }) {
   return (
@@ -33,9 +33,6 @@ export function DecisionInfoCard({ info }: { info: DecisionInfo }) {
         </Row>
         <Row label="Reopened in 12 months">
           <span className="tabular-nums">{info.reopensLast12Months}</span>
-        </Row>
-        <Row label="Age">
-          <span className="tabular-nums">{info.assetAgeYears} years</span>
         </Row>
         <Row label="Warranty">
           {info.warrantyEndDate

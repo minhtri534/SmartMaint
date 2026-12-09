@@ -166,4 +166,13 @@ public sealed class CaseValidatorTests
     [InlineData(SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.NotApplicable, true)]
     public void UpdateTask_Moved_IsInvalid(SmartMaint.Api.Entities.Maintenance.CaseTaskStatus status, bool valid) =>
         Assert.Equal(valid, new UpdateTaskRequestValidator().Validate(new UpdateTaskRequest(status, null, null, null, false)).IsValid);
+
+    [Theory]
+    [Trait(TestType.Key, TestType.Boundary)]
+    [InlineData(4, true)] // 4 kept + 1 new = 5
+    [InlineData(5, false)] // 5 kept + 1 new = 6
+    public void UpdateTask_KeptAndNewPhotos_AtMostFive(int kept, bool valid) =>
+        Assert.Equal(valid, new UpdateTaskRequestValidator().Validate(new UpdateTaskRequest(
+            SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.Pass, null, [new TaskPhotoRequest(Photo[0], null)], null, false,
+            Enumerable.Range(1, kept).Select(i => (long)i).ToList())).IsValid);
 }

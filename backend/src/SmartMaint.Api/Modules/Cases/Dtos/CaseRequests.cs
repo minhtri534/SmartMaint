@@ -153,12 +153,18 @@ public sealed record TaskPhotoRequest(string Image, string? Caption);
 /// TEC-05, meeting 07/11: the technician updates one task — its status (still to do, successful, failed, N/A), a note
 /// and photos with captions. A failure needs a note and a photo; on a work order it may make a repair case (BR-07).
 /// </summary>
+/// <param name="KeepPhotoIds">
+/// Leader 09/12: the Update Task form (web and mobile) edits the task's result. Set = the old photos to keep (others are
+/// removed) and the note replaces the old notes. Null (a quick result button, an older app) = the note and photos are
+/// added to what is there.
+/// </param>
 public sealed record UpdateTaskRequest(
     Entities.Maintenance.CaseTaskStatus Status,
     string? Note,
     IReadOnlyList<TaskPhotoRequest>? Photos,
     FailAction? FailAction,
-    bool Dangerous);
+    bool Dangerous,
+    IReadOnlyList<long>? KeepPhotoIds = null);
 
 // ----- F4 emergency -------------------------------------------------------------------------------------------------
 

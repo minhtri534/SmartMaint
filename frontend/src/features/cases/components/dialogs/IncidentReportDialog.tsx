@@ -60,7 +60,7 @@ function ReportForm({ caseDetail, onDone }: { caseDetail: CaseDetail; onDone: ()
       />
       <TextArea
         label="Cause and lessons *"
-        placeholder="e.g. The pipe joints in the restrooms are 15 years old"
+        placeholder="e.g. The pipe joints in the restrooms were not checked in the last plan"
         rows={3}
         error={errors.lessons?.message}
         {...register('lessons')}

@@ -623,7 +623,10 @@ class _NewRequestPageState extends ConsumerState<NewRequestPage> {
                 ? (_suggestion!.available
                     ? 'The assistant suggests the one with a spark. Tap a category to choose it.'
                     : 'The AI is offline; the one with a spark matched your words. Tap a category to choose it.')
-                : 'The categories depend on the asset.',
+                // Leader 09/12: "Other" is for a fault not in the list; the staff may change it on approval.
+                : faults.any((f) => f.id == _serviceTypeId && f.groupName == 'Other')
+                    ? 'You chose Other: describe the problem fully under "What happens". The staff sets the category.'
+                    : 'The categories depend on the asset.',
         children: [
           if (faults.isEmpty)
             Text('Choose the asset first: the categories depend on it.', style: context.text.bodySmall)

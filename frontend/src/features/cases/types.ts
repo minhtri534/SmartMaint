@@ -297,7 +297,6 @@ export interface Assessment {
 export interface DecisionInfo {
   repairsLast12Months: number
   reopensLast12Months: number
-  assetAgeYears: number
   warrantyEndDate: string | null
   underWarranty: boolean
   manufacturerName: string | null
@@ -379,7 +378,7 @@ export interface CaseTask {
   status: TaskStatus
   notes: { note: string; at: string }[]
   /** Photos with their caption (ERD: TaskImages(Image, Notes)). */
-  photos: { url: string; caption: string | null }[]
+  photos: { id: number; url: string; caption: string | null }[]
   /** The repair case made from this failed item. NOT IN ERD v5. */
   repairCaseId: number | null
   repairCaseCode: string | null
@@ -601,6 +600,8 @@ export interface UpdateTaskRequest {
   failAction: FailAction | null
   /** A dangerous failure makes an emergency repair case (F4). */
   dangerous: boolean
+  /** Leader 09/12: the form edits the result — the saved photos to keep; the note replaces the old notes. */
+  keepPhotoIds: number[]
 }
 
 /** Meeting 07/11: ask the staff to hand the job to an outside party — what is wrong, why, photos. */

@@ -600,7 +600,10 @@ class _TaskForm extends ConsumerStatefulWidget {
 class _TaskFormState extends _SendState<_TaskForm> {
   late TaskStatus _status = widget.initial ??
       (widget.task.status == TaskStatus.pending || widget.task.status == TaskStatus.moved ? TaskStatus.pass : widget.task.status);
-  final _note = TextEditingController();
+  // Leader 09/12: Update edits the result (e.g. after the staff reopen the work order), as on the web: the last note
+  // and the saved photos are shown; on save the note replaces the old ones and the removed photos go.
+  late final _note = TextEditingController(text: widget.task.notes.isEmpty ? '' : widget.task.notes.last.note);
+  late List<TaskPhoto> _kept = [...widget.task.photos];
   List<PickedPhoto> _photos = [];
   String _failAction = 'fixed_on_site';
   bool _dangerous = false;
@@ -659,7 +662,7 @@ class _TaskFormState extends _SendState<_TaskForm> {
     final note = _note.text.trim();
     if (_status == TaskStatus.fail && note.length < 5) _errors['note'] = 'Say what is wrong (at least 5 characters).';
     if (note.length > 1000) _errors['note'] = 'At most 1000 characters.';
-    if (_status == TaskStatus.fail && _photos.isEmpty && widget.task.photos.isEmpty) {
+    if (_status == TaskStatus.fail && _photos.isEmpty && _kept.isEmpty) {
       _errors['photos'] = 'A failed task needs a photo.';
     }
     setState(() {});
@@ -676,6 +679,7 @@ class _TaskFormState extends _SendState<_TaskForm> {
         photos: [for (final p in _photos) (image: p.dataUrl, caption: p.caption)],
         failAction: failOnPlan ? _failAction : null,
         dangerous: failOnPlan && _failAction == 'create_case' && _dangerous,
+        keepPhotoIds: [for (final p in _kept) p.id],
       ),
       done: 'Task updated.',
     );
@@ -744,7 +748,9 @@ class _TaskFormState extends _SendState<_TaskForm> {
         ],
         fieldGap,
         PhotoField(
-          label: fail && widget.task.photos.isEmpty ? 'Photos (required)' : 'Photos',
+          label: fail && _kept.isEmpty ? 'Photos (required)' : 'Photos',
+          saved: [for (final p in _kept) (id: p.id, url: p.url)],
+          onRemoveSaved: (id) => setState(() => _kept = _kept.where((p) => p.id != id).toList()),
           photos: _photos,
           error: _errors['photos'],
           hint: 'Up to 5. You can add a caption to each photo.',

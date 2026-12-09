@@ -12,6 +12,9 @@ interface PhotoPickerProps {
   captions?: string[]
   /** The picked photos go here first (e.g. to a confirm step) instead of straight into the value. */
   onPicked?: (photos: string[]) => void
+  /** Photos already saved, shown first with their own remove button; they count toward max. */
+  saved?: { id: number; url: string; caption: string | null }[]
+  onRemoveSaved?: (id: number) => void
 }
 
 /**
@@ -27,6 +30,8 @@ export function PhotoPicker({
   hint,
   captions,
   onPicked,
+  saved = [],
+  onRemoveSaved,
 }: PhotoPickerProps) {
   const inputId = useId()
   const [reading, setReading] = useState(false)
@@ -35,7 +40,7 @@ export function PhotoPicker({
     if (!files) return
     setReading(true)
     try {
-      const room = max - value.length
+      const room = max - saved.length - value.length
       const picked = Array.from(files)
         .filter((f) => f.type.startsWith('image/'))
         .slice(0, room)
@@ -51,6 +56,24 @@ export function PhotoPicker({
     <div className="flex flex-col gap-1.5">
       <span className="text-sm font-medium">{label}</span>
       <div className="flex flex-wrap gap-2">
+        {saved.map((p) => (
+          <div key={p.id} className="relative w-20">
+            <img
+              src={p.url}
+              alt={p.caption ?? 'A saved photo'}
+              className="border-border size-20 rounded-lg border object-cover"
+            />
+            {p.caption && <p className="text-muted mt-1 line-clamp-2 text-xs">{p.caption}</p>}
+            <button
+              type="button"
+              onClick={() => onRemoveSaved?.(p.id)}
+              className="bg-primary text-on-primary absolute -top-2 -right-2 grid size-5 place-items-center rounded-full text-xs"
+              aria-label="Remove saved photo"
+            >
+              ×
+            </button>
+          </div>
+        ))}
         {value.map((url, i) => (
           <div key={url.slice(-40) + i} className="relative w-20">
             <img
@@ -69,7 +92,7 @@ export function PhotoPicker({
             </button>
           </div>
         ))}
-        {value.length < max && (
+        {saved.length + value.length < max && (
           <label
             htmlFor={inputId}
             className={cn(

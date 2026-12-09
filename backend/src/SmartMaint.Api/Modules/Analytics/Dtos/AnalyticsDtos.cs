@@ -83,8 +83,11 @@ public sealed record TechnicianRow(
     decimal LaborHours,
     int OpenNow,
     int Declines,
-    IReadOnlyList<string> DeclineReasons,
+    IReadOnlyList<DeclineItem> DeclineList,
     bool FewCases);
+
+/// <summary>Leader 09/12: one decline of the period, newest first; the manager opens the list from the count.</summary>
+public sealed record DeclineItem(DateTimeOffset At, long CaseId, string CaseCode, string CaseTitle, string Reason);
 
 public sealed record ServiceTypeRow(long Id, string Name, int Cases, double? AvgResolutionHours);
 
@@ -97,7 +100,6 @@ public sealed record ProblemAssetRow(
     string TypeName,
     int Repairs,
     int RepairsLast30Days,
-    decimal AgeYears,
     bool UnderWarranty);
 
 /// <summary>ANA-03 failure trends and problem assets.</summary>
@@ -166,6 +168,9 @@ public enum ChartMetric
     StaffFirstResponse,
     CostTotal,
     CostByFault,
+
+    /// <summary>Leader 09/12: the costs split into preventive maintenance, incidents and emergencies.</summary>
+    CostByKind,
 }
 
 /// <summary>One point of the chart per day, week (Monday) or month.</summary>

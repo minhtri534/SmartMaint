@@ -75,7 +75,8 @@ class _CaseDetailPageState extends ConsumerState<CaseDetailPage> {
   Widget _body(BuildContext context, CaseDetail c, Role role, int me) {
     final colors = context.colors;
     final isCustomer = role == Role.customer;
-    final last = c.history.isEmpty ? null : c.history.last;
+    // The last real status change: an update row (same status, e.g. a reassign, Leader 09/12) is not the reopen reason.
+    final last = c.history.where((h) => h.from != h.to).lastOrNull;
     final place = [
       c.location.roomName,
       if (c.asset != null) c.asset!.name,
@@ -125,7 +126,7 @@ class _CaseDetailPageState extends ConsumerState<CaseDetailPage> {
 
         if (isCustomer) _timeline(context, c, upcoming: true),
         // The technician's work comes first: it is what they open the case for.
-        if (!isCustomer && c.tasks.isNotEmpty) _tasks(context, c),
+        if (!isCustomer && c.tasks.isNotEmpty) _tasks(context, c, role),
         if (!isCustomer) _work(context, c, me),
         ...[
           Section(
@@ -253,7 +254,7 @@ class _CaseDetailPageState extends ConsumerState<CaseDetailPage> {
   /// The checklist (A+ 01/12): a bar per task coloured by result, then the tasks. Tapping a task that is not done
   /// opens it in place with quick results (Successful / N/A save at once, Fail opens the full sheet, which asks what
   /// is wrong and a photo); a done task opens the full sheet to change it.
-  Widget _tasks(BuildContext context, CaseDetail c) {
+  Widget _tasks(BuildContext context, CaseDetail c, Role role) {
     final colors = context.colors;
     final canUpdate = c.can(CaseAction.updateTask);
     final hours = c.workedHours != null || c.clockStartedAt != null ? c.workedHoursAt(DateTime.now()) : null;
@@ -326,7 +327,17 @@ class _CaseDetailPageState extends ConsumerState<CaseDetailPage> {
                           const SizedBox(height: Space.s),
                           PhotoGallery(urls: t.photos.map((p) => p.url).toList(), captions: t.photos.map((p) => p.caption).toList()),
                         ],
-                        if (t.repairCase != null)
+                        // Leader 09/12: a technician cannot open the repair case until the staff choose them (404),
+                        // so they get the code only; it shows in their work orders once it is theirs.
+                        if (t.repairCase != null && role == Role.technician)
+                          Padding(
+                            padding: const EdgeInsets.only(top: Space.s),
+                            child: Text(
+                              'Repair case ${t.repairCase!.code} was made: the staff will choose a technician.',
+                              style: context.text.bodySmall?.copyWith(color: context.colors.muted),
+                            ),
+                          )
+                        else if (t.repairCase != null)
                           TextButton(
                             style: TextButton.styleFrom(padding: EdgeInsets.zero),
                             onPressed: () => context.push('/cases/${t.repairCase!.id}'),
@@ -463,7 +474,10 @@ class _CaseDetailPageState extends ConsumerState<CaseDetailPage> {
                           children: [
                             Expanded(
                               child: Text(
-                                name(rows[i].to),
+                                // Leader 09/12: a reassign before anyone took the work keeps the status (API ReassignedPrefix).
+                                rows[i].from == rows[i].to && (rows[i].reason?.startsWith('Reassigned to ') ?? false)
+                                    ? 'Technician changed'
+                                    : name(rows[i].to),
                                 style: context.text.titleSmall?.copyWith(
                                   color: i == rows.length - 1 && !c.status.isFinal ? colors.accentInk : null,
                                 ),

@@ -65,7 +65,8 @@ export function CaseDetailPage() {
   // Meeting 07/11: how the work was done (tasks, assessment, costs) is for the building's
   // people only; the customer follows the status, the photos and the history.
   const seesWork = user?.role !== 'customer'
-  const lastChange = c.history.at(-1)
+  // The last real status change: an update row (same status, e.g. a reassign, Leader 09/12) is not why it was reopened.
+  const lastChange = c.history.findLast((h) => h.from !== h.to)
   // Meeting note 18/11: the customer reads the history in its own tab, so it never pushes the case down.
   const historyTab = user?.role === 'customer'
   const showDetails = !historyTab || tab === 'details'

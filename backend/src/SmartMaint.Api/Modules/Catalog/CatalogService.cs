@@ -9,10 +9,15 @@ namespace SmartMaint.Api.Modules.Catalog;
 
 internal sealed class CatalogService(AppDbContext db, ICurrentUser currentUser) : ICatalogService
 {
+    /// <summary>The group of the fault a customer picks when theirs is not in the list (seeded as Other / Other).</summary>
+    internal const string OtherFault = "Other";
+
     public async Task<IReadOnlyList<ServiceTypeResponse>> GetServiceTypesAsync(CancellationToken cancellationToken) =>
         await db.CaseCategories.AsNoTracking()
             .Where(c => c.ArchivedAt == null)
-            .OrderBy(c => c.Name)
+            // Leader 09/12: "Other" (a fault not in the list) comes last, on the web and in the mobile app.
+            .OrderBy(c => c.GroupName == OtherFault)
+            .ThenBy(c => c.Name)
             .Select(c => new ServiceTypeResponse(c.Id, c.GroupName, c.Name, c.AssetTypeId))
             .ToListAsync(cancellationToken);
 

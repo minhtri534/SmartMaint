@@ -4,6 +4,9 @@ import { formatDateTime } from '@/shared/utils/format'
 import { EASE_SNAP } from '@/shared/utils/motion'
 import { STATUS_LABELS, type CasePhoto, type Rejection, type StatusChange } from '../types'
 
+/** The start of the line the API writes for a reassign (CaseService.ReassignedPrefix). */
+const REASSIGNED = 'Reassigned to '
+
 /**
  * Status timeline, newest first: who changed what, when, and why. When an action adds a change while the
  * page is open, the new entry drops in at the top and the older ones slide down (not on first load).
@@ -37,7 +40,10 @@ export function StatusTimeline({ history }: { history: StatusChange[] }) {
               aria-hidden="true"
             />
             <div className="text-sm">
-              {h.from === h.to ? (
+              {h.from === h.to && h.reason?.startsWith(REASSIGNED) ? (
+                // Leader 09/12: a reassign before anyone took the work keeps the status; say what changed.
+                <span className="font-medium">Technician changed</span>
+              ) : h.from === h.to ? (
                 // Same status: an update with a reason (urgency, deadline, "not fixed", costs).
                 <>
                   <span className="font-medium">Update</span>

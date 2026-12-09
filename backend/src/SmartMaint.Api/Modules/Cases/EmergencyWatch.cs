@@ -84,7 +84,8 @@ internal sealed class EmergencyWatch(AppDbContext db, INotificationService notif
             if (c.Status is CaseStatus.Approved or CaseStatus.Reopened && !c.WasAlerted(CaseAlertKind.AcceptReminder) && c.AssignedTechnicianId is { } technicianId)
             {
                 var assignedAt = await db.CaseStatusHistory
-                    .Where(h => h.CaseId == c.Id && h.NewStatus == c.Status)
+                    .Where(h => h.CaseId == c.Id && h.NewStatus == c.Status
+                        && (h.Reason == null || !h.Reason.StartsWith(CaseService.ReassignedPrefix)))
                     .OrderByDescending(h => h.ChangedAt).Select(h => (DateTimeOffset?)h.ChangedAt)
                     .FirstOrDefaultAsync(cancellationToken);
                 if (assignedAt is { } since && now - since >= AcceptReminderAfter)

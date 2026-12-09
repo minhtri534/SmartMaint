@@ -65,6 +65,7 @@ internal sealed class MaintenancePlanService(
     IBuildingScope scope,
     INotificationService notifications,
     IAuditService audit,
+    IMaintenanceGenerator generator,
     TimeProvider clock) : IMaintenancePlanService
 {
     /// <summary>At most this many triggers in a plan (the form shows them as a list).</summary>
@@ -246,7 +247,7 @@ internal sealed class MaintenancePlanService(
             plan.ApprovingManagerId = currentUser.Id;
             plan.RejectReason = null;
             notifications.Send([plan.StaffId], $"Maintenance plan \"{plan.Name}\" was approved and is running.");
-        }, cancellationToken);
+        }, cancellationToken, makeDueWorkOrders: true);
 
     public Task<PlanDetailResponse> RejectAsync(long id, RejectPlanRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, PlanAction.Reject, plan =>
@@ -269,7 +270,7 @@ internal sealed class MaintenancePlanService(
         {
             plan.Status = TriggerStatus.Active;
             SkipPastDueDays(plan);
-        }, cancellationToken);
+        }, cancellationToken, makeDueWorkOrders: true);
 
     public Task<PlanDetailResponse> ArchiveAsync(long id, CancellationToken cancellationToken) =>
         ActAsync(id, PlanAction.Archive, plan =>
@@ -278,13 +279,23 @@ internal sealed class MaintenancePlanService(
             plan.ArchivedAt = clock.GetUtcNow();
         }, cancellationToken);
 
+    /// <param name="makeDueWorkOrders">
+    /// The plan starts (again) running: make the work orders already within their lead time now, not at the next hourly
+    /// run (Leader 09/12).
+    /// </param>
     private async Task<PlanDetailResponse> ActAsync(
-        long id, PlanAction action, Action<MaintenanceTrigger> apply, CancellationToken cancellationToken)
+        long id, PlanAction action, Action<MaintenanceTrigger> apply, CancellationToken cancellationToken,
+        bool makeDueWorkOrders = false)
     {
         var plan = await FindAsync(id, action, cancellationToken);
         apply(plan);
         Audit(plan, AuditOperation.Action, action.ToString().ToLowerInvariant());
         await db.SaveChangesAsync(cancellationToken);
+        if (makeDueWorkOrders)
+        {
+            await generator.RunForPlanAsync(id, cancellationToken);
+        }
+
         return await GetAsync(id, cancellationToken);
     }
 

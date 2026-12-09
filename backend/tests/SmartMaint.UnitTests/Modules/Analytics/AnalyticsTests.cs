@@ -225,6 +225,58 @@ public sealed class AnalyticsTests : CaseTestBase
         Assert.True(row.FewCases);
     }
 
+    // ----- Leader 09/12: the manager opens the declines of a technician from the count -----
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Technicians_Declines_ListTimeCaseAndReasonNewestFirst()
+    {
+        var first = await CaseAtAsync(CaseStatus.Approved);
+        var second = await CaseAtAsync(CaseStatus.Approved);
+        As(Technician);
+        await Sut.DeclineAsync(first, new ReasonRequest("Fully booked with another job"), default);
+        Clock.Now = Clock.Now.AddHours(1);
+        await Sut.DeclineAsync(second, new ReasonRequest("No ladder for the ceiling unit"), default);
+        As(Manager);
+
+        var row = Assert.Single(await Analytics.TechniciansAsync(All, default), r => r.Technician.Id == Technician.Id);
+
+        Assert.Equal(2, row.Declines);
+        Assert.Equal([second, first], row.DeclineList.Select(d => d.CaseId));
+        var newest = row.DeclineList[0];
+        Assert.Equal(Case.CodeOf(second), newest.CaseCode);
+        Assert.Equal("No ladder for the ceiling unit", newest.Reason);
+        Assert.Equal(Clock.Now, newest.At);
+        Assert.False(string.IsNullOrEmpty(newest.CaseTitle));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Technicians_DeclineBeforeThePeriod_IsNotListed()
+    {
+        var id = await CaseAtAsync(CaseStatus.Approved);
+        As(Technician);
+        await Sut.DeclineAsync(id, new ReasonRequest("Fully booked with another job"), default);
+        Clock.Now = Clock.Now.AddDays(2);
+        var today = DateOnly.FromDateTime(Clock.Now.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        As(Manager);
+
+        var rows = await Analytics.TechniciansAsync(new AnalyticsQuery { From = today, To = today }, default);
+
+        Assert.DoesNotContain(rows, r => r.Declines > 0 || r.DeclineList.Count > 0);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Technicians_BuildingOfSomeoneElse_Throws()
+    {
+        var buildingB = Db.Floors.Single(f => f.Id == Db.Rooms.Single(r => r.Id == RoomB.Id).FloorId).BuildingId;
+        As(Manager);
+
+        Assert.Equal("analytics.building_not_allowed", await ErrorCodeAsync(() =>
+            Analytics.TechniciansAsync(new AnalyticsQuery { BuildingId = buildingB }, default)));
+    }
+
     [Fact]
     [Trait(TestType.Key, TestType.Normal)]
     public async Task Failures_CountsByServiceType()
@@ -414,6 +466,70 @@ public sealed class AnalyticsTests : CaseTestBase
         }, default);
 
         Assert.Equal([new DateOnly(2026, 9, 1), new DateOnly(2026, 10, 1), new DateOnly(2026, 11, 1)], chart.Points.Select(p => p.Start));
+    }
+
+    // ----- Leader 09/12: the costs by case kind -----
+
+    /// <summary>One completed case per amount, whose only cost line is that amount (none for 0); returns their ids.</summary>
+    private async Task<long[]> CompletedWithCostsAsync(params decimal[] amounts)
+    {
+        var ids = new List<long>();
+        foreach (var amount in amounts)
+        {
+            var id = await CompletedAsync(2);
+            Db.Costs.RemoveRange(Db.Costs.Where(x => x.CaseId == id));
+            if (amount > 0)
+            {
+                Db.Costs.Add(new Cost { CaseId = id, Kind = CostKind.Other, Name = "Part", Amount = amount });
+            }
+
+            ids.Add(id);
+        }
+
+        await Db.SaveChangesAsync();
+        return [.. ids];
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Chart_CostByKind_SplitsPreventiveIncidentAndEmergency()
+    {
+        var ids = await CompletedWithCostsAsync(100_000, 200_000, 300_000);
+        Db.Cases.Single(c => c.Id == ids[1]).TriggerWorkOrderId = 999; // made by a plan
+        Db.Cases.Single(c => c.Id == ids[2]).EmergencyAt = Clock.Now;
+        await Db.SaveChangesAsync();
+        As(Manager);
+
+        var chart = await Analytics.ChartAsync(new ChartQuery { Metric = ChartMetric.CostByKind }, default);
+
+        Assert.Equal("Case kind", chart.BreakdownBy);
+        Assert.Equal(100_000, chart.Breakdown.Single(p => p.Name == "Incident").Value);
+        Assert.Equal(200_000, chart.Breakdown.Single(p => p.Name == "Preventive maintenance").Value);
+        Assert.Equal(300_000, chart.Breakdown.Single(p => p.Name == "Emergency").Value);
+        Assert.Equal(600_000, chart.Points.Sum(p => p.Value ?? 0));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Chart_CostByKind_CaseWithoutCostIsLeftOut()
+    {
+        await CompletedWithCostsAsync(150_000, 0);
+        As(Manager);
+
+        var chart = await Analytics.ChartAsync(new ChartQuery { Metric = ChartMetric.CostByKind }, default);
+
+        Assert.Equal(150_000, Assert.Single(chart.Breakdown).Value);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Chart_CostByKind_BuildingOfSomeoneElse_Throws()
+    {
+        var buildingB = Db.Floors.Single(f => f.Id == Db.Rooms.Single(r => r.Id == RoomB.Id).FloorId).BuildingId;
+        As(Manager);
+
+        Assert.Equal("analytics.building_not_allowed", await ErrorCodeAsync(() =>
+            Analytics.ChartAsync(new ChartQuery { BuildingId = buildingB, Metric = ChartMetric.CostByKind }, default)));
     }
 
     [Fact]

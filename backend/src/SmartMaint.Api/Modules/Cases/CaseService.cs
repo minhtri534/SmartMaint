@@ -335,7 +335,10 @@ internal sealed partial class CaseService(
             }
 
             var photos = request.Photos ?? [];
-            if (request.Status == CaseTaskStatus.Fail && photos.Count == 0 && task.Images.Count == 0)
+            // Leader 09/12: the Update Task form edits the result (old note and photos shown); without the list it adds to it.
+            var keep = request.KeepPhotoIds?.ToHashSet();
+            var dropped = keep is null ? [] : task.Images.Where(i => !keep.Contains(i.Id)).ToList();
+            if (request.Status == CaseTaskStatus.Fail && photos.Count == 0 && task.Images.Count == dropped.Count)
             {
                 // TEC-05: a failed item needs a photo.
                 throw CaseErrors.PhotoRequired(task.Name);
@@ -344,6 +347,13 @@ internal sealed partial class CaseService(
             task.Status = request.Status;
             task.DoneBy = request.Status == CaseTaskStatus.Pending ? null : TaskDoneBy.Technician;
             task.DoneAt = request.Status == CaseTaskStatus.Pending ? null : now;
+            if (keep is not null)
+            {
+                // The old files stay in storage; only the rows go. The audit log keeps the step.
+                db.TaskImages.RemoveRange(dropped);
+                db.TaskNotes.RemoveRange(await db.TaskNotes.Where(n => n.TaskId == task.Id).ToListAsync(cancellationToken));
+            }
+
             if (!string.IsNullOrWhiteSpace(request.Note))
             {
                 task.Notes.Add(new TaskNote { Note = request.Note.Trim() });
@@ -560,7 +570,9 @@ internal sealed partial class CaseService(
             eventType = CaseEventType.NotAnEmergency; // K04, from the Edit form
         }
 
-        var kept = action == CaseAction.AddLog || eventType is CaseEventType.DeadlineMoved or CaseEventType.NotAnEmergency;
+        // Leader 09/12: a reassign before anyone took the work keeps the status, but the timeline must show the new technician.
+        var kept = action is CaseAction.AddLog or CaseAction.Reassign
+            || eventType is CaseEventType.DeadlineMoved or CaseEventType.NotAnEmergency;
         if (c.Status != statusBefore || kept)
         {
             c.History.Add(new CaseStatusHistory
@@ -589,6 +601,27 @@ internal sealed partial class CaseService(
     private static long[] CustomersOf(Case c) =>
         [.. (c.RequestingCustomerId is { } r ? new[] { r } : []), .. c.Followers.Select(f => f.CustomerId)];
 
+    /// <summary>
+    /// Leader 09/12: a declined preventive work order is given to someone else here, but the asset row of the plan still
+    /// names the technician who declined, so the next work order would go to them again. Tell the staff where to change
+    /// it for good. Empty when it is not a preventive work order or the row names someone else.
+    /// </summary>
+    private async Task<string> PlanRowHintAsync(Case c, long? decliningTechnicianId, CancellationToken cancellationToken)
+    {
+        if (c.TriggerWorkOrderId is not { } detailId || decliningTechnicianId is not { } technicianId)
+        {
+            return string.Empty;
+        }
+
+        var planName = await db.MaintenanceWorkOrderAssets
+            .Where(r => r.WorkOrderDetailId == detailId && r.AssetId == c.AssetId && r.TechnicianId == technicianId)
+            .Select(r => r.WorkOrderDetail.Trigger.Name)
+            .FirstOrDefaultAsync(cancellationToken);
+        return planName is null
+            ? string.Empty
+            : $" The asset row in plan \"{planName}\" still names this technician: change it in the plan if the next work orders should go to someone else too (the plan then goes back for approval).";
+    }
+
     /// <summary>Who hears about each arrow. The person who acted is never notified (NotificationService skips them).</summary>
     private async Task NotifyAsync(
         Case c, CaseAction action, string? reason, long? technicianBefore, CancellationToken cancellationToken)
@@ -614,7 +647,9 @@ internal sealed partial class CaseService(
                 notifications.Send(c.StaffId is { } staffId ? [staffId] : staffOfBuilding, $"{c.Technician?.FullName} accepted {code}.", c.Id);
                 break;
             case CaseAction.Decline:
-                notifications.Send(staffOfBuilding, $"A technician declined {code}: {reason} Choose someone else with Edit.", c.Id);
+                notifications.Send(staffOfBuilding,
+                    $"A technician declined {code}: {reason} Choose someone else with Edit."
+                    + await PlanRowHintAsync(c, technicianBefore, cancellationToken), c.Id);
                 break;
             case CaseAction.Hold:
                 notifications.Send([.. staffOfBuilding, .. customer], $"{code} \"{c.Title}\" is on hold. {reason}", c.Id);

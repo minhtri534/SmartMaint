@@ -42,7 +42,7 @@ public sealed record NotFixedResponse(string Reason, DateTimeOffset ReportedAt);
 public sealed record TaskNoteResponse(string Note, DateTimeOffset At);
 
 /// <summary>A task photo and its caption (ERD: TaskImages(Image, Notes)).</summary>
-public sealed record TaskPhotoResponse(string Url, string? Caption);
+public sealed record TaskPhotoResponse(long Id, string Url, string? Caption);
 
 /// <summary>F2: one checklist item of a preventive work order (ERD: CaseTasks + TaskNotes + TaskImages).</summary>
 public sealed record CaseTaskResponse(
@@ -167,7 +167,6 @@ public sealed record AssessmentResponse(string Condition, string Cause, DateTime
 public sealed record DecisionInfoResponse(
     int RepairsLast12Months,
     int ReopensLast12Months,
-    decimal AssetAgeYears,
     DateOnly? WarrantyEndDate,
     bool UnderWarranty,
     string? ManufacturerName,

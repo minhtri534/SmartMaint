@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
+import { caseDetailPath } from '@/app/paths'
 import { useAuth } from '@/features/auth'
 import {
   Alert,
@@ -21,11 +22,13 @@ import {
   SortHeader,
   sortRows,
   Tabs,
+  Dialog,
+  DialogActions,
   type KpiCardProps,
   type SortState,
 } from '@/shared/ui'
 import { errorText } from '@/lib/api-error'
-import { formatDate, formatVnd } from '@/shared/utils/format'
+import { formatDate, formatDateTime, formatVnd } from '@/shared/utils/format'
 import { AttentionList } from '../components/AttentionList'
 import { BarList } from '../components/Bars'
 import { ColumnChart } from '../components/ColumnChart'
@@ -185,7 +188,11 @@ function OverviewTab({ filters, isManager }: { filters: AnalyticsFilters; isMana
   if (q.isPending) return <LoadingBlock rows={6} />
   if (q.error)
     return (
-      <ErrorBlock what="the numbers" message={errorText(q.error)} onRetry={() => void q.refetch()} />
+      <ErrorBlock
+        what="the numbers"
+        message={errorText(q.error)}
+        onRetry={() => void q.refetch()}
+      />
     )
   // While a new period loads, the old numbers stay, dimmed.
   return (
@@ -427,6 +434,8 @@ const TOPICS = {
     metrics: [
       ['CostTotal', 'By building'],
       ['CostByFault', 'By fault category'],
+      // Leader 09/12: planned maintenance apart from incidents and emergencies.
+      ['CostByKind', 'By case kind'],
     ],
   },
 } as const satisfies Record<
@@ -538,7 +547,11 @@ function ChartsTab({
       {q.isPending ? (
         <LoadingBlock rows={6} />
       ) : q.error ? (
-        <ErrorBlock what="the chart" message={errorText(q.error)} onRetry={() => void q.refetch()} />
+        <ErrorBlock
+          what="the chart"
+          message={errorText(q.error)}
+          onRetry={() => void q.refetch()}
+        />
       ) : (
         <div
           className={
@@ -626,6 +639,41 @@ function technicianSortOf(params: URLSearchParams): SortState<TechnicianKey> | n
   return { key: key as TechnicianKey, dir: params.get('dir') === 'desc' ? 'desc' : 'asc' }
 }
 
+/** Leader 09/12: the declines of one technician in the period: when, which case, and why. */
+function DeclinesDialog({ row, onClose }: { row: TechnicianRow | null; onClose: () => void }) {
+  return (
+    <Dialog
+      open={row !== null}
+      onClose={onClose}
+      title={row ? `Declines · ${row.technician.fullName} (${row.declines})` : 'Declines'}
+      description="Newest first, in the chosen period."
+    >
+      <ul className="divide-rule flex flex-col divide-y">
+        {row?.declineList.map((d) => (
+          <li key={`${d.caseId}-${d.at}`} className="py-3">
+            <div className="flex flex-wrap items-baseline gap-x-3 text-sm">
+              <span className="text-muted tabular-nums">{formatDateTime(d.at)}</span>
+              <Link
+                to={caseDetailPath(d.caseId)}
+                className="tabular-nums underline underline-offset-2"
+              >
+                {d.caseCode}
+              </Link>
+              <span className="min-w-0 truncate">{d.caseTitle}</span>
+            </div>
+            <p className="mt-1 text-sm">“{d.reason}”</p>
+          </li>
+        ))}
+      </ul>
+      <DialogActions>
+        <Button variant="ghost" onClick={onClose}>
+          Close
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
 function TechniciansTab({
   filters,
   sort,
@@ -636,6 +684,7 @@ function TechniciansTab({
   set: (patch: Record<string, string>) => void
 }) {
   const q = useTechnicianStats(filters, true)
+  const [opened, setOpened] = useState<TechnicianRow | null>(null)
   const onSort = (key: TechnicianKey) =>
     set({ sort: key, dir: sort?.key === key && sort.dir === 'asc' ? 'desc' : 'asc' })
   if (q.isPending) return <LoadingBlock rows={5} />
@@ -670,7 +719,7 @@ function TechniciansTab({
             {head('rating', 'Rating')}
             {head('labour', 'Labour')}
             {head('open', 'Open now')}
-            {head('declined', 'Declined', 'left')}
+            {head('declined', 'Declined')}
           </tr>
         </thead>
         <tbody className="tabular-nums">
@@ -689,18 +738,26 @@ function TechniciansTab({
               <td className="py-3 pr-4 text-right">{t.avgRating ?? '—'}</td>
               <td className="py-3 pr-4 text-right">{t.laborHours} h</td>
               <td className="py-3 pr-4 text-right">{t.openNow}</td>
-              <td className="max-w-[240px] py-3 pr-4">
-                {t.declines}
-                {t.declineReasons.length > 0 && (
-                  <div className="text-muted truncate text-xs" title={t.declineReasons.join(' · ')}>
-                    {t.declineReasons[0]}
-                  </div>
+              <td className="py-3 pr-4 text-right">
+                {/* Leader 09/12: the reasons open from the count instead of sitting under it. */}
+                {t.declines > 0 ? (
+                  <button
+                    type="button"
+                    className="underline underline-offset-2"
+                    aria-label={`Show the ${t.declines} declines of ${t.technician.fullName}`}
+                    onClick={() => setOpened(t)}
+                  >
+                    {t.declines}
+                  </button>
+                ) : (
+                  t.declines
                 )}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      <DeclinesDialog row={opened} onClose={() => setOpened(null)} />
     </Card>
   )
 }
@@ -712,7 +769,11 @@ function FailuresTab({ filters }: { filters: AnalyticsFilters }) {
   if (q.isPending) return <LoadingBlock rows={5} />
   if (q.error)
     return (
-      <ErrorBlock what="the failures" message={errorText(q.error)} onRetry={() => void q.refetch()} />
+      <ErrorBlock
+        what="the failures"
+        message={errorText(q.error)}
+        onRetry={() => void q.refetch()}
+      />
     )
   const f = q.data
   return (
@@ -766,7 +827,6 @@ function FailuresTab({ filters }: { filters: AnalyticsFilters }) {
                 <th className="h-9 pr-4 font-normal">Asset</th>
                 <th className="h-9 pr-4 text-right font-normal">Repairs</th>
                 <th className="h-9 pr-4 text-right font-normal">Last 30 days</th>
-                <th className="hidden h-9 pr-4 text-right font-normal md:table-cell">Age</th>
                 <th className="hidden h-9 text-right font-normal md:table-cell">Warranty</th>
               </tr>
             </thead>
@@ -781,7 +841,6 @@ function FailuresTab({ filters }: { filters: AnalyticsFilters }) {
                   </td>
                   <td className="py-2.5 pr-4 text-right">{a.repairs}</td>
                   <td className="py-2.5 pr-4 text-right">{a.repairsLast30Days}</td>
-                  <td className="hidden py-2.5 pr-4 text-right md:table-cell">{a.ageYears} y</td>
                   <td className="hidden py-2.5 text-right md:table-cell">
                     {a.underWarranty ? 'yes' : 'no'}
                   </td>
