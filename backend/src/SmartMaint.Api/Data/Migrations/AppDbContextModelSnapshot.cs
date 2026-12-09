@@ -2378,20 +2378,20 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasDefaultValueSql("now()");
 
                     b.HasKey("Id")
-                        .HasName("pk_maintenance_triggers");
+                        .HasName("pk_maintenance_plans");
 
                     b.HasIndex("ApprovingManagerId")
-                        .HasDatabaseName("ix_maintenance_triggers_approving_manager_id");
+                        .HasDatabaseName("ix_maintenance_plans_approving_manager_id");
 
                     b.HasIndex("StaffId")
-                        .HasDatabaseName("ix_maintenance_triggers_staff_id");
+                        .HasDatabaseName("ix_maintenance_plans_staff_id");
 
                     b.HasIndex("Status")
-                        .HasDatabaseName("ix_maintenance_triggers_status_id");
+                        .HasDatabaseName("ix_maintenance_plans_status_id");
 
-                    b.ToTable("maintenance_triggers", null, t =>
+                    b.ToTable("maintenance_plans", null, t =>
                         {
-                            t.HasCheckConstraint("ck_maintenance_triggers_dates", "end_date IS NULL OR end_date >= start_date");
+                            t.HasCheckConstraint("ck_maintenance_plans_dates", "end_date IS NULL OR end_date >= start_date");
                         });
                 });
 
@@ -2399,7 +2399,7 @@ namespace SmartMaint.Api.Data.Migrations
                 {
                     b.Property<long>("WorkOrderDetailId")
                         .HasColumnType("bigint")
-                        .HasColumnName("work_order_detail_id");
+                        .HasColumnName("trigger_id");
 
                     b.Property<long>("AssetId")
                         .HasColumnType("bigint")
@@ -2485,7 +2485,7 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.Property<long>("TriggerId")
                         .HasColumnType("bigint")
-                        .HasColumnName("trigger_id");
+                        .HasColumnName("plan_id");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
@@ -2494,30 +2494,30 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasDefaultValueSql("now()");
 
                     b.HasKey("Id")
-                        .HasName("pk_maintenance_work_order_details");
+                        .HasName("pk_maintenance_triggers");
 
                     b.HasIndex("AssetTypeId")
-                        .HasDatabaseName("ix_maintenance_work_order_details_asset_type_id");
+                        .HasDatabaseName("ix_maintenance_triggers_asset_type_id");
 
                     b.HasIndex("ChecklistId")
-                        .HasDatabaseName("ix_maintenance_work_order_details_checklist_id");
+                        .HasDatabaseName("ix_maintenance_triggers_checklist_id");
 
                     b.HasIndex("FrequencyType")
-                        .HasDatabaseName("ix_maintenance_work_order_details_frequency_type_id");
+                        .HasDatabaseName("ix_maintenance_triggers_frequency_type_id");
 
                     b.HasIndex("PriorityLevelId")
-                        .HasDatabaseName("ix_maintenance_work_order_details_priority_level_id");
+                        .HasDatabaseName("ix_maintenance_triggers_priority_level_id");
 
                     b.HasIndex("TriggerId")
-                        .HasDatabaseName("ix_maintenance_work_order_details_trigger_id");
+                        .HasDatabaseName("ix_maintenance_triggers_plan_id");
 
-                    b.ToTable("maintenance_work_order_details", null, t =>
+                    b.ToTable("maintenance_triggers", null, t =>
                         {
-                            t.HasCheckConstraint("ck_maintenance_work_order_details_estimated_hours", "estimated_hours IS NULL OR estimated_hours > 0");
+                            t.HasCheckConstraint("ck_maintenance_triggers_estimated_hours", "estimated_hours IS NULL OR estimated_hours > 0");
 
-                            t.HasCheckConstraint("ck_maintenance_work_order_details_frequency", "frequency > 0");
+                            t.HasCheckConstraint("ck_maintenance_triggers_frequency", "frequency > 0");
 
-                            t.HasCheckConstraint("ck_maintenance_work_order_details_lead_days", "lead_days >= 0");
+                            t.HasCheckConstraint("ck_maintenance_triggers_lead_days", "lead_days >= 0");
                         });
                 });
 
@@ -2961,7 +2961,7 @@ namespace SmartMaint.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("TriggerWorkOrderId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_cases_maintenance_work_order_details_trigger_work_order_id");
+                        .HasConstraintName("fk_cases_maintenance_triggers_trigger_work_order_id");
 
                     b.Navigation("Asset");
 
@@ -3304,21 +3304,21 @@ namespace SmartMaint.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("ApprovingManagerId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_maintenance_triggers_managers_approving_manager_id");
+                        .HasConstraintName("fk_maintenance_plans_managers_approving_manager_id");
 
                     b.HasOne("SmartMaint.Api.Entities.Accounts.Staff", "Staff")
                         .WithMany()
                         .HasForeignKey("StaffId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_maintenance_triggers_staff_staff_id");
+                        .HasConstraintName("fk_maintenance_plans_staff_staff_id");
 
                     b.HasOne("SmartMaint.Api.Entities.Lookup<SmartMaint.Api.Entities.Maintenance.TriggerStatus>", null)
                         .WithMany()
                         .HasForeignKey("Status")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_maintenance_triggers_trigger_statuses_status_id");
+                        .HasConstraintName("fk_maintenance_plans_trigger_statuses_status_id");
 
                     b.Navigation("ApprovingManager");
 
@@ -3345,7 +3345,7 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasForeignKey("WorkOrderDetailId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("fk_maintenance_work_order_assets_maintenance_work_order_detail");
+                        .HasConstraintName("fk_maintenance_work_order_assets_maintenance_triggers_trigger");
 
                     b.Navigation("Asset");
 
@@ -3361,35 +3361,35 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasForeignKey("AssetTypeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_maintenance_work_order_details_asset_types_asset_type_id");
+                        .HasConstraintName("fk_maintenance_triggers_asset_types_asset_type_id");
 
                     b.HasOne("SmartMaint.Api.Entities.Maintenance.CaseChecklist", "Checklist")
                         .WithMany()
                         .HasForeignKey("ChecklistId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_maintenance_work_order_details_case_checklists_checklist_id");
+                        .HasConstraintName("fk_maintenance_triggers_case_checklists_checklist_id");
 
                     b.HasOne("SmartMaint.Api.Entities.Lookup<SmartMaint.Api.Entities.Maintenance.FrequencyUnit>", null)
                         .WithMany()
                         .HasForeignKey("FrequencyType")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_maintenance_work_order_details_frequency_types_frequency_ty");
+                        .HasConstraintName("fk_maintenance_triggers_frequency_types_frequency_type_id");
 
                     b.HasOne("SmartMaint.Api.Entities.Cases.PriorityLevel", "PriorityLevel")
                         .WithMany()
                         .HasForeignKey("PriorityLevelId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_maintenance_work_order_details_priority_levels_priority_lev");
+                        .HasConstraintName("fk_maintenance_triggers_priority_levels_priority_level_id");
 
                     b.HasOne("SmartMaint.Api.Entities.Maintenance.MaintenanceTrigger", "Trigger")
                         .WithMany("Details")
                         .HasForeignKey("TriggerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("fk_maintenance_work_order_details_maintenance_triggers_trigger");
+                        .HasConstraintName("fk_maintenance_triggers_maintenance_plans_plan_id");
 
                     b.Navigation("AssetType");
 

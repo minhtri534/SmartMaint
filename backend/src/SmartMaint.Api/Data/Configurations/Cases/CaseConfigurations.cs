@@ -69,7 +69,8 @@ internal sealed class CaseConfiguration : IEntityTypeConfiguration<Case>
         builder.HasOne(x => x.Priority).WithMany().HasForeignKey(x => x.PriorityLevelId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.Staff).WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.Technician).WithMany().HasForeignKey(x => x.AssignedTechnicianId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne(x => x.TriggerWorkOrder).WithMany().HasForeignKey(x => x.TriggerWorkOrderId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(x => x.TriggerWorkOrder).WithMany().HasForeignKey(x => x.TriggerWorkOrderId)
+            .HasConstraintName("fk_cases_maintenance_triggers_trigger_work_order_id").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.MergedInto).WithMany().HasForeignKey(x => x.MergedIntoCaseId).OnDelete(DeleteBehavior.Restrict);
         // One to one (unique index): a case is continued by one case at most.
         builder.HasOne(x => x.PreviousCase).WithOne(x => x.NextCase)
