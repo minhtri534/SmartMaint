@@ -587,7 +587,7 @@ BEGIN
         SELECT cid, (SELECT id FROM case_statuses WHERE name = s.status), s.who, s.event_type, s.reason, t0 + s.after
         FROM (VALUES
             ('pending',     cust,    'status_change',   NULL,                                                       interval '0 minutes'),
-            ('approved',    stf,     'status_change',   'Assigned to ' || tech.full_name || '. Handed over to F4.', interval '3 minutes'),
+            ('approved',    stf,     'status_change',   'Assigned to ' || tech.full_name || '. Handed over to the emergency flow.', interval '3 minutes'),
             ('approved',    stf,     'log_third_party', 'Third party called: Elevator contractor, 0901 234 567, on site in 30 min.', interval '4 minutes'),
             ('accepted',    tech.id, 'status_change',   NULL,                                                       interval '8 minutes'),
             ('in_progress', tech.id, 'status_change',   NULL,                                                       interval '20 minutes'),

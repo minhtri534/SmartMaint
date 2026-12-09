@@ -583,7 +583,7 @@ public sealed class AnalyticsTests : CaseTestBase
 
         var edited = await Sut.EditAsync(id, await EditOfAsync(id) with { Urgency = CasePriority.Normal }, default);
 
-        Assert.Equal("Not an emergency, moved to F3.", edited.History.Last().Reason); // the text shown is the same
+        Assert.Equal("Not an emergency, moved back to the normal flow.", edited.History.Last().Reason); // the text shown is the same
         Assert.Equal(CaseEventType.NotAnEmergency, Db.CaseStatusHistory.OrderBy(h => h.Id).Last().EventType);
         As(Manager);
         Assert.Equal(1, (await Analytics.OverviewAsync(All, default)).Emergency.Downgraded);

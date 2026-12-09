@@ -298,7 +298,7 @@ internal sealed partial class CaseService
             {
                 // The staff decided it: already acknowledged, nobody to chase.
                 EnterEmergency(c, priority, now, acknowledged: true);
-                notes.Add("Handed over to F4.");
+                notes.Add("Handed over to the emergency flow.");
             }
 
             return notes;
@@ -310,7 +310,7 @@ internal sealed partial class CaseService
             // K04: not an emergency after all.
             c.EmergencyAt = null;
             c.AcknowledgedAt ??= now;
-            notes.Add($"{CaseHistoryTags.NotAnEmergency}, moved to F3.");
+            notes.Add($"{CaseHistoryTags.NotAnEmergency}, moved back to the normal flow.");
         }
 
         // A preventive work order not started yet keeps the due day of its plan: its urgency does not set it.

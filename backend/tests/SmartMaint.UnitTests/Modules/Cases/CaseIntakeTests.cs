@@ -468,7 +468,7 @@ public sealed class CaseIntakeTests : CaseTestBase
         Assert.True(result.IsEmergencyFlow);
         Assert.Equal(Clock.Now.AddHours(2), result.DueAt);
         Assert.NotNull(result.Emergency!.AcknowledgedAt); // the staff decided it, nobody to chase
-        Assert.Contains("F4", result.History.Last().Reason);
+        Assert.Contains("Handed over to the emergency flow.", result.History.Last().Reason);
     }
 
     [Fact]

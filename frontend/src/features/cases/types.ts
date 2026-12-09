@@ -326,8 +326,8 @@ export interface EmergencyInfo {
 export type IncidentFollowUp = 'none' | 'preventive_plan' | 'replacement_review'
 export const FOLLOW_UP_LABELS: Record<IncidentFollowUp, string> = {
   none: 'Nothing more to do',
-  preventive_plan: 'Make a preventive maintenance plan (F2)',
-  replacement_review: 'Consider replacing the asset (F5)',
+  preventive_plan: 'Make a preventive maintenance plan',
+  replacement_review: 'Consider replacing the asset',
 }
 
 export interface IncidentReport {

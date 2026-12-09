@@ -255,7 +255,7 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
             </Select>
             {urgency === 'emergency' && !c.isEmergencyFlow && (
               <Alert tone="info">
-                Emergency: the case goes to the emergency flow (F4) with a 24/7 deadline from now.
+                Emergency: the case goes to the emergency flow with a 24/7 deadline from now.
               </Alert>
             )}
             {urgency !== 'emergency' && c.isEmergencyFlow && (
