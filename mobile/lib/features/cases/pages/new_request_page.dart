@@ -177,7 +177,7 @@ class _NewRequestPageState extends ConsumerState<NewRequestPage> {
   }
 
   // ---------------------------------------------------------------------------
-  // AI suggestion (CLAUDE.md: AI only suggests). Asked once when the customer leaves the description; the suggested
+  // AI suggestion (team rules: AI only suggests). Asked once when the customer leaves the description; the suggested
   // fault is marked with a spark, the customer taps it to choose it. The suggested urgency is shown on step ③.
   // ---------------------------------------------------------------------------
 

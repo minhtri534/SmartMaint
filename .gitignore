@@ -8,10 +8,6 @@ secrets.json
 *.pfx
 *.p12
 
-# ===== Claude Code (cá nhân) =====
-.claude/settings.local.json
-CLAUDE.local.md
-
 # ===== Leader only — không bao giờ đưa lên repo =====
 *_LEADER_ONLY*
 **/_LEADER_ONLY*/

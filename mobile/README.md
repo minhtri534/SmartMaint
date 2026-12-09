@@ -15,7 +15,7 @@ flutter analyze
 
 - `API_BASE_URL` mặc định là `https://api-production-8b407bf0.up.railway.app` (`lib/core/env.dart`). Điện thoại thật cùng Wi-Fi thì dùng IP LAN của máy chạy API.
 - Tài khoản thử: các tài khoản seed trong `database/Data.sql` (customer@…, technician@…, duc@…); mật khẩu ghi ở đầu file đó.
-- **Xem nhanh trên máy tính** (không có emulator): build bản web rồi mở ở cỡ điện thoại. Cổng 5173 vì CORS của API local chỉ mở cho cổng này. Entry `mobile-web` trong `.claude/launch.json` phục vụ thư mục build.
+- **Xem nhanh trên máy tính** (không có emulator): build bản web rồi mở ở cỡ điện thoại. Cổng 5173 vì CORS của API local chỉ mở cho cổng này.
   ```powershell
   flutter build web --debug -o "$env:TEMP\smartmaint-mobile-web" --dart-define=API_BASE_URL=http://localhost:5080
   ```
@@ -78,7 +78,7 @@ Thao tác trên case (nút chính ghim ở đáy, các nút khác trong "…"):
 
 ## Giao diện
 
-Giữ **thương hiệu web** (màu "Bản vẽ", dải xanh dương → cyan chỉ cho nút chính, logo "Tầng lệch") với **bố cục kiểu iOS** (Leader chốt 26/11). **01/12: giao diện "A+"** — Leader chọn hướng A (sáng, gần web) và lấy từ hướng B tab bar nổi màu xanh đen + màn đăng nhập có khối tối, lưới bản vẽ, quầng sáng cyan. Mockup và nghiên cứu: https://claude.ai/artifact/C4vREqzKD4X848LhE4qhfQ (riêng tư, tài khoản Leader). Tham khảo trước khi làm: [dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill) (luật HIG cho mobile, chưa có license nên chỉ đọc, không chép vào repo) và [flutter/agent-plugins](https://github.com/flutter/agent-plugins) (BSD-3).
+Giữ **thương hiệu web** (màu "Bản vẽ", dải xanh dương → cyan chỉ cho nút chính, logo "Tầng lệch") với **bố cục kiểu iOS** (Leader chốt 26/11). **01/12: giao diện "A+"** — Leader chọn hướng A (sáng, gần web) và lấy từ hướng B tab bar nổi màu xanh đen + màn đăng nhập có khối tối, lưới bản vẽ, quầng sáng cyan. Tham khảo trước khi làm: [dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill) (luật HIG cho mobile, chưa có license nên chỉ đọc, không chép vào repo) và [flutter/agent-plugins](https://github.com/flutter/agent-plugins) (BSD-3).
 
 | # | Luật |
 |---|---|
@@ -92,8 +92,8 @@ Giữ **thương hiệu web** (màu "Bản vẽ", dải xanh dương → cyan ch
 | M8 | Rung nhẹ khi bấm nút chính / đổi lựa chọn / thao tác thành công; không dùng rung làm tín hiệu duy nhất. Có chế độ tối theo máy. |
 | M9 | Chuyển động **nhẹ** (`shared/motion.dart`, token `Motion` trong theme): khối đầu màn hiện dần lần lượt (≤ 400 ms), số đếm lên, chấm bước đang làm nhấp nháy, quầng sáng chậm ở đăng nhập, màn mới phóng ra từ màn dưới, các bước form trượt ngang. Bật "Remove animations" của Android thì tất cả hiện ngay. Không thêm chuyển động trang trí khác. |
 | M10 | Màu theo **nhóm lỗi** (`FaultIcon`): Air conditioning xanh, Water cyan, Electrical vàng, mọi nhóm khác xám (Elevator, Doors and locks, Ceiling and walls, Fire safety vẫn có icon riêng). Bảo trì định kỳ dùng icon lịch. Màu này chỉ ở ô icon và thanh "What you reported", không tô cả dòng. |
-| M11 | AI chỉ gợi ý (CLAUDE.md): ở form gửi yêu cầu, loại lỗi AI gợi ý có dấu ✦ nhưng **khách phải chạm mới chọn**; mức khẩn gợi ý chỉ hiện chữ "suggested". |
-| M12 | **Dải đầu màn** (Leader chọn hướng 3 ngày 01/12, mockup https://claude.ai/artifact/9mRvhfFYZdaEviBjTdHjnm): phần đầu mọi trang là dải xanh đen (`AppColors.hero`, cùng màu tab bar) có lưới bản vẽ 24 dp và quầng cyan thở chậm, bo tròn ở đáy (`shared/hero_band.dart`: `HeroBand`, `HeroBackdrop`). Tiêu đề, lời chào, dòng tóm tắt (M2) và nút chính của home nằm trong dải, chữ trắng; thẻ trắng bắt đầu ngay dưới (ở home đè lên mép dải 22 dp). `LargeTitlePage` nhận `summary` để in dòng tóm tắt trong dải; app bar mặc định xanh đen chữ trắng, thanh trạng thái chữ sáng. Đăng nhập: cả màn là nền xanh đen có lưới, logo lớn ở giữa, form trên thẻ trắng nổi ở đáy (khối logo chiếm phần cao còn thừa, nên không có vùng trống). |
+| M11 | AI chỉ gợi ý (quy định nhóm): ở form gửi yêu cầu, loại lỗi AI gợi ý có dấu ✦ nhưng **khách phải chạm mới chọn**; mức khẩn gợi ý chỉ hiện chữ "suggested". |
+| M12 | **Dải đầu màn** (Leader chọn hướng 3 ngày 01/12): phần đầu mọi trang là dải xanh đen (`AppColors.hero`, cùng màu tab bar) có lưới bản vẽ 24 dp và quầng cyan thở chậm, bo tròn ở đáy (`shared/hero_band.dart`: `HeroBand`, `HeroBackdrop`). Tiêu đề, lời chào, dòng tóm tắt (M2) và nút chính của home nằm trong dải, chữ trắng; thẻ trắng bắt đầu ngay dưới (ở home đè lên mép dải 22 dp). `LargeTitlePage` nhận `summary` để in dòng tóm tắt trong dải; app bar mặc định xanh đen chữ trắng, thanh trạng thái chữ sáng. Đăng nhập: cả màn là nền xanh đen có lưới, logo lớn ở giữa, form trên thẻ trắng nổi ở đáy (khối logo chiếm phần cao còn thừa, nên không có vùng trống). |
 
 Font: **Be Vietnam Pro** giống web, 4 độ đậm 400 / 500 / 600 / 700, file TTF trong `assets/fonts/` (SIL OFL 1.1, giấy phép ở `assets/fonts/OFL.txt`, tải từ github.com/google/fonts ngày 26/11). Icon app (26/11): `docs/design/brand/smartmaint-app-icon-1024.png` chép sang `assets/icon/app_icon.png`, sinh bằng `flutter_launcher_icons` (dev dependency, Leader duyệt 26/11; cấu hình cuối `pubspec.yaml`): icon thường + adaptive icon Android (nền `#0f1b2d`) và icon web. Đổi icon gốc thì chạy lại `dart run flutter_launcher_icons`.
 
