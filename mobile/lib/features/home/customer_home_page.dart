@@ -307,11 +307,13 @@ class _Breakdown extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final counts = <String, int>{};
-    for (final c in cases) {
+    // A request rejected as a duplicate is the same problem as the case it repeats: no figure counts it.
+    for (final c in cases.where((c) => c.duplicateOf == null)) {
       final group = c.serviceTypeName.split(' · ').first;
       counts[group] = (counts[group] ?? 0) + 1;
     }
     final rows = counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    if (rows.isEmpty) return const SizedBox.shrink();
     final top = rows.take(4).toList();
     final rest = rows.skip(4).fold(0, (n, e) => n + e.value);
     if (rest > 0) top.add(MapEntry('Other', rest));

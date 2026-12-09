@@ -138,7 +138,14 @@ internal sealed partial class CaseService
                 case EditStatusChange.Close:
                     c.Status = CaseStatus.Closed;
                     c.ClosedAt = now;
-                    notifications.Send(CustomersOf(c), $"{Case.CodeOf(c.Id)} \"{c.Title}\" was closed. Please rate the repair.", c.Id);
+                    // Only the requester may rate (a follower only reads, meeting 07/11): followers are told it was closed.
+                    if (c.RequestingCustomerId is { } requester)
+                    {
+                        notifications.Send([requester], $"{Case.CodeOf(c.Id)} \"{c.Title}\" was closed. Please rate the repair.", c.Id);
+                    }
+
+                    notifications.Send(
+                        [.. c.Followers.Select(f => f.CustomerId)], $"{Case.CodeOf(c.Id)} \"{c.Title}\" you follow was closed.", c.Id);
                     await NotifyEmergencyClosedAsync(c, await StaffOfBuildingAsync(c.Room.Floor.BuildingId, cancellationToken), cancellationToken);
                     break;
                 case EditStatusChange.Reopen:

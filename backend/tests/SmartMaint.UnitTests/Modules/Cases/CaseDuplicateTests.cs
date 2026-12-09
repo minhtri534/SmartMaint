@@ -104,6 +104,8 @@ public sealed class CaseDuplicateTests : CaseTestBase
         Assert.Empty(detail.AllowedActions); // a follower only reads (no rating, no "not fixed")
         Assert.True(Told(Customer2, "You now follow"));
         Assert.True(Told(Customer2, "was closed"));
+        Assert.False(Told(Customer2, "Please rate")); // the follower cannot rate, so is not asked to
+        Assert.True(Told(Customer, "Please rate"));
     }
 
     [Fact]

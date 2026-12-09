@@ -160,8 +160,10 @@ const SLICE = [
 ]
 
 /** Donut of the tenant's requests by group, the total in the middle; average time to fix under it. */
-export function BreakdownDonut({ cases }: { cases: CaseSummary[] }) {
+export function BreakdownDonut({ cases: all }: { cases: CaseSummary[] }) {
   const reduce = useReducedMotion()
+  // A request rejected as a duplicate is the same problem as the case it repeats: no figure counts it.
+  const cases = all.filter((c) => !c.duplicateOf)
   const counts = new Map<string, number>()
   for (const c of cases)
     counts.set(groupOf(c.serviceTypeName), (counts.get(groupOf(c.serviceTypeName)) ?? 0) + 1)
