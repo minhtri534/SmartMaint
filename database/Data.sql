@@ -190,6 +190,22 @@ FROM (VALUES ('SmartMaint Tower A', '501',        'Split AC Daikin 2HP (#AC-501)
              ('SmartMaint Tower A', 'Corridor 5', 'LED ceiling light (#LT-C5)',         'LIGHT',    NULL,                  false, NULL),
              ('SmartMaint Tower A', 'Meeting room 12', 'Door lock (#DL-M12)',           'DOORLOCK', NULL,                  false, NULL),
              ('Riverside Office B', '301',        'Distribution board DB-B3 (#EL-B3)',  'DB',       NULL,                  false, NULL),
+             -- More assets per type (09/12): a PM plan needs several assets of one type to be worth showing.
+             ('SmartMaint Tower A', '1201',       'Split AC Daikin 2HP (#AC-1201)',     'AC-SPLIT', 'Daikin',              false, '2027-12-31'),
+             ('SmartMaint Tower A', 'Meeting room 12', 'Split AC Mitsubishi 2.5HP (#AC-M12)', 'AC-SPLIT', 'Mitsubishi Electric', false, '2028-06-30'),
+             ('SmartMaint Tower A', '1201',       'LED ceiling panel (#LT-1201)',       'LIGHT',    NULL,                  false, NULL),
+             ('SmartMaint Tower A', 'Lobby',      'LED downlight (#LT-LB1)',            'LIGHT',    NULL,                  false, NULL),
+             ('SmartMaint Tower A', 'Corridor 5', 'Distribution board DB-05 (#EL-05)',  'DB',       NULL,                  false, NULL),
+             ('SmartMaint Tower A', 'Lobby',      'Distribution board DB-G (#EL-G)',    'DB',       NULL,                  false, NULL),
+             ('SmartMaint Tower A', 'Restroom G', 'Water heater Ariston 30L (#WH-G2)',  'HEATER',   'Ariston',             false, '2027-03-31'),
+             ('SmartMaint Tower A', 'Restroom G', 'Water heater Ariston 15L (#WH-G3)',  'HEATER',   'Ariston',             false, NULL),
+             ('SmartMaint Tower A', 'Restroom G', 'Washbasin 1 (#WB-G1)',               'SANITARY', NULL,                  false, NULL),
+             ('SmartMaint Tower A', 'Restroom G', 'Toilet, first stall (#WC-G1)',       'SANITARY', NULL,                  false, NULL),
+             ('SmartMaint Tower A', '501',        'Door lock (#DL-501)',                'DOORLOCK', NULL,                  false, NULL),
+             ('SmartMaint Tower A', '502',        'Door lock (#DL-502)',                'DOORLOCK', NULL,                  false, NULL),
+             ('SmartMaint Tower A', '1201',       'Door lock (#DL-1201)',               'DOORLOCK', NULL,                  false, NULL),
+             ('SmartMaint Tower A', 'Lobby',      'Passenger elevator 2 (#EV-02)',      'ELEVATOR', 'Mitsubishi Electric', true,  '2028-12-31'),
+             ('SmartMaint Tower A', 'Lobby',      'Service elevator (#EV-03)',          'ELEVATOR', 'Mitsubishi Electric', true,  '2028-12-31'),
              ('SmartMaint Tower A', 'Lobby',      'Passenger elevator 1 (#EV-01)',      'ELEVATOR', 'Mitsubishi Electric', true,  '2028-12-31')
 ) AS a(building, room_number, name, type_code, maker, copyright, warranty)
 JOIN buildings b ON b.name = a.building AND b.deleted_at IS NULL
@@ -247,7 +263,9 @@ VALUES ('Electrical',        'Power outage in one area'),
        ('Doors and locks',   'Door or lock broken'),
        ('Ceiling and walls', 'Water stain on ceiling'),
        ('Ceiling and walls', 'Tenant fit-out damage (partition, ceiling)'),
-       ('Fire safety',       'False fire alarm')
+       ('Fire safety',       'False fire alarm'),
+       -- Leader 09/12: for a fault not in the list; the customer describes it and the staff may change it on approval.
+       ('Other',             'Other')
 ON CONFLICT (group_name, name) DO NOTHING;
 
 -- Faults that belong to one asset type; the others apply to every asset type.
