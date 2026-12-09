@@ -77,8 +77,8 @@ internal sealed partial class AnalyticsService
                     Sheet(book, "By fault category", ["Fault category", "Cases", "Avg resolution hours"],
                         f.ByServiceType.Select(s => new object?[] { s.Name, s.Cases, s.AvgResolutionHours }));
                     Sheet(book, "By asset type", ["Asset type", "Cases"], f.ByAssetType.Select(g => new object?[] { g.Group, g.Cases }));
-                    Sheet(book, "Problem assets", ["Asset", "Location", "Type", "Repairs", "Repairs in 30 days", "Age (years)", "Under warranty"],
-                        f.ProblemAssets.Select(a => new object?[] { a.Name, a.Location, a.TypeName, a.Repairs, a.RepairsLast30Days, a.AgeYears, a.UnderWarranty ? "yes" : "no" }));
+                    Sheet(book, "Problem assets", ["Asset", "Location", "Type", "Repairs", "Repairs in 30 days", "Under warranty"],
+                        f.ProblemAssets.Select(a => new object?[] { a.Name, a.Location, a.TypeName, a.Repairs, a.RepairsLast30Days, a.UnderWarranty ? "yes" : "no" }));
                     break;
                 }
 

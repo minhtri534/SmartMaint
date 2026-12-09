@@ -81,6 +81,8 @@ class PhotoField extends StatelessWidget {
     this.hint,
     this.error,
     this.onPicked,
+    this.saved = const [],
+    this.onRemoveSaved,
   });
 
   final String label;
@@ -92,6 +94,10 @@ class PhotoField extends StatelessWidget {
 
   /// When set, new photos go here first (e.g. to confirm each with a caption) instead of straight into the list.
   final Future<void> Function(List<PickedPhoto> picked)? onPicked;
+
+  /// Photos already on the server (url), shown first with their own remove button; they count toward [max].
+  final List<({int id, String url})> saved;
+  final ValueChanged<int>? onRemoveSaved;
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +111,39 @@ class PhotoField extends StatelessWidget {
           spacing: Space.s,
           runSpacing: Space.s,
           children: [
+            for (final s in saved)
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(Radii.control),
+                    child: Image.network(
+                      s.url,
+                      width: 76,
+                      height: 76,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        width: 76,
+                        height: 76,
+                        color: c.raised,
+                        child: AppIcon(AppIcons.brokenImage, color: c.faint),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: -10,
+                    right: -10,
+                    child: IconButton.filled(
+                      tooltip: 'Remove saved photo',
+                      iconSize: 14,
+                      visualDensity: VisualDensity.compact,
+                      style: IconButton.styleFrom(backgroundColor: c.ink, foregroundColor: c.surface),
+                      onPressed: () => onRemoveSaved?.call(s.id),
+                      icon: const AppIcon(AppIcons.close, size: 14),
+                    ),
+                  ),
+                ],
+              ),
             for (var i = 0; i < photos.length; i++)
               Stack(
                 clipBehavior: Clip.none,
@@ -127,14 +166,14 @@ class PhotoField extends StatelessWidget {
                   ),
                 ],
               ),
-            if (photos.length < max)
+            if (saved.length + photos.length < max)
               Semantics(
                 button: true,
                 label: 'Add photo',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(Radii.control),
                   onTap: () async {
-                    final picked = await pickPhotos(context, room: max - photos.length);
+                    final picked = await pickPhotos(context, room: max - saved.length - photos.length);
                     if (picked.isEmpty) return;
                     if (onPicked != null) {
                       await onPicked!(picked);

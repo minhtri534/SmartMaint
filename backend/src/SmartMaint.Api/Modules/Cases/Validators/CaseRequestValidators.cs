@@ -213,6 +213,10 @@ public sealed class UpdateTaskRequestValidator : AbstractValidator<UpdateTaskReq
             .WithMessage("Photos must be JPEG, PNG or WebP images of reasonable size.")
             .Must(p => p is null || p.All(x => (x.Caption?.Length ?? 0) <= MaxCaption))
             .WithMessage($"A caption has at most {MaxCaption} characters.");
+        RuleFor(x => x)
+            .Must(x => x.KeepPhotoIds is null || x.KeepPhotoIds.Count + (x.Photos?.Count ?? 0) <= PhotoRules.MaxPhotos)
+            .WithName(nameof(UpdateTaskRequest.Photos))
+            .WithMessage($"At most {PhotoRules.MaxPhotos} photos.");
     }
 }
 

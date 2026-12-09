@@ -14,11 +14,16 @@ namespace SmartMaint.Api.Modules.Maintenance;
 /// no customer, the checklist copied as CaseTasks, Assigned to the default technician or Approved for the staff to
 /// assign (BR-06: no Pending). G3: when the asset has an open case or was repaired in the last 10% of the period, the
 /// staff are told so they can move or cancel the work order. Retired assets are skipped.
+/// The hourly job runs every plan; approving or resuming a plan runs that plan at once (Leader 09/12), so a work order
+/// that is already due does not wait for the next hour.
 /// </summary>
 public interface IMaintenanceGenerator
 {
-    /// <summary>Returns how many work orders were made.</summary>
+    /// <summary>Every running plan. Returns how many work orders were made.</summary>
     Task<int> RunOnceAsync(CancellationToken cancellationToken);
+
+    /// <summary>One plan, if it is running. Returns how many work orders were made.</summary>
+    Task<int> RunForPlanAsync(long planId, CancellationToken cancellationToken);
 }
 
 internal sealed class MaintenanceGenerator(AppDbContext db, INotificationService notifications, TimeProvider clock)
@@ -32,12 +37,16 @@ internal sealed class MaintenanceGenerator(AppDbContext db, INotificationService
     private const string PreventiveGroup = "General";
     private const string PreventiveName = "Preventive maintenance";
 
-    public async Task<int> RunOnceAsync(CancellationToken cancellationToken)
+    public Task<int> RunOnceAsync(CancellationToken cancellationToken) => RunAsync(null, cancellationToken);
+
+    public Task<int> RunForPlanAsync(long planId, CancellationToken cancellationToken) => RunAsync(planId, cancellationToken);
+
+    private async Task<int> RunAsync(long? planId, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var today = DateOnly.FromDateTime(now.ToOffset(Vietnam).DateTime);
         var plans = await db.MaintenanceTriggers
-            .Where(p => p.Status == TriggerStatus.Active)
+            .Where(p => p.Status == TriggerStatus.Active && (planId == null || p.Id == planId))
             .Include(p => p.Staff)
             .Include(p => p.Details).ThenInclude(d => d.Checklist).ThenInclude(c => c.Tasks)
             .Include(p => p.Details).ThenInclude(d => d.Assets).ThenInclude(a => a.Asset).ThenInclude(a => a.Room).ThenInclude(r => r.Floor)

@@ -22,6 +22,8 @@ const STATUSES: TaskStatus[] = ['pending', 'pass', 'fail', 'not_applicable']
 /**
  * TEC-05, meeting 07/11: the technician updates one task: its status, a note and photos. Meeting note 18/11: each new
  * photo is confirmed first, with its caption. "Not done" is fine too, to write down progress along the way.
+ * Leader 09/12: Update edits the result (e.g. after the staff reopen the work order): the form opens with the last note
+ * and the saved photos; on save the note replaces the old ones and the removed photos go.
  */
 export function TaskUpdateDialog({ caseId, isPreventive, task, open, onClose }: Props) {
   return (
@@ -61,7 +63,7 @@ function TaskForm({
     resolver: zodResolver(taskUpdateSchema),
     defaultValues: {
       status: task.status === 'pending' || task.status === 'moved' ? 'pass' : task.status,
-      note: '',
+      note: task.notes.at(-1)?.note ?? '',
       photos: [],
       captions: [],
       failAction: 'fixed_on_site',
@@ -74,9 +76,11 @@ function TaskForm({
   })
   // Photos picked but not confirmed yet, one confirm screen at a time.
   const [picked, setPicked] = useState<string[]>([])
+  // The saved photos the technician keeps (all at first).
+  const [kept, setKept] = useState(task.photos)
 
   const onSubmit = handleSubmit((v) => {
-    if (v.status === 'fail' && v.photos.length === 0 && task.photos.length === 0) {
+    if (v.status === 'fail' && v.photos.length === 0 && kept.length === 0) {
       setError('photos', { message: 'A failed task needs a photo.' })
       return
     }
@@ -90,6 +94,7 @@ function TaskForm({
         failAction: v.status === 'fail' && isPreventive ? v.failAction : null,
         dangerous:
           v.status === 'fail' && isPreventive && v.failAction === 'create_case' && v.dangerous,
+        keepPhotoIds: kept.map((p) => p.id),
       },
       { onSuccess: onDone },
     )
@@ -149,7 +154,9 @@ function TaskForm({
         name="photos"
         render={({ field }) => (
           <PhotoPicker
-            label={status === 'fail' && task.photos.length === 0 ? 'Photos *' : 'Photos'}
+            label={status === 'fail' && kept.length === 0 ? 'Photos *' : 'Photos'}
+            saved={kept}
+            onRemoveSaved={(id) => setKept(kept.filter((p) => p.id !== id))}
             value={field.value}
             onChange={(next) => {
               // Keep each caption with its photo when one is removed.

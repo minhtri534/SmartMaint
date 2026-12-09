@@ -23,6 +23,11 @@ internal sealed partial class AnalyticsService
 
         static string Building(Case c) => c.Room.Floor.Building.Name;
 
+        // Leader 09/12: planned work (a work order of a plan) apart from the incidents; a repair case made from a
+        // failed checklist item is an incident (or an emergency when it was dangerous), as in the overview.
+        static string KindOf(Case c) =>
+            c.TriggerWorkOrderId != null ? "Preventive maintenance" : c.EmergencyAt != null ? "Emergency" : "Incident";
+
         var (unit, by, points, parts) = query.Metric switch
         {
             ChartMetric.CasesReported => Count("cases", "Building", incidents, c => c.SubmittedAt, Building),
@@ -42,6 +47,8 @@ internal sealed partial class AnalyticsService
                 Building, c => (double)c.Costs.Sum(x => x.Amount)),
             ChartMetric.CostByFault => Sum("VND", "Fault category", work.Where(c => c.Costs.Count > 0).ToList(), c => c.CompletedAt,
                 c => c.Category.Name, c => (double)c.Costs.Sum(x => x.Amount)),
+            ChartMetric.CostByKind => Sum("VND", "Case kind", work.Where(c => c.Costs.Count > 0).ToList(), c => c.CompletedAt,
+                KindOf, c => (double)c.Costs.Sum(x => x.Amount)),
             _ => throw new ArgumentOutOfRangeException(nameof(query)),
         };
         return new ChartResponse(period, query.Metric, query.Step, unit, points, by, parts);

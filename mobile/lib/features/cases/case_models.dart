@@ -286,7 +286,10 @@ class TaskNote {
 }
 
 class TaskPhoto {
-  const TaskPhoto(this.url, this.caption);
+  const TaskPhoto(this.id, this.url, this.caption);
+
+  /// Sent back in keepPhotoIds when the task is edited (09/12). 0 from an older API without ids.
+  final int id;
   final String url;
   final String? caption;
 }
@@ -299,7 +302,9 @@ class CaseTask {
         description = j['description'] as String?,
         status = TaskStatus.parse(j['status'] as String),
         notes = _list(j['notes']).map((n) => TaskNote(n['note'] as String, n['at'] as String)).toList(),
-        photos = _list(j['photos']).map((p) => TaskPhoto(p['url'] as String, p['caption'] as String?)).toList(),
+        photos = _list(j['photos'])
+            .map((p) => TaskPhoto((p['id'] as num?)?.toInt() ?? 0, p['url'] as String, p['caption'] as String?))
+            .toList(),
         repairCase = j['repairCaseId'] == null
             ? null
             : CaseRef(_id(j['repairCaseId']), (j['repairCaseCode'] ?? '') as String),

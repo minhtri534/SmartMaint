@@ -38,7 +38,8 @@ export function StatusPath({ c }: { c: CaseDetail }) {
   const branch = c.status === 'on_hold' || c.status === 'reopened' || ended ? c.status : null
 
   // The last time the case reached each step (a reopened case reaches some steps twice).
-  const reachedAt = (s: CaseStatus) => c.history.findLast((h) => h.to === s)?.at
+  // When the case reached the status: update rows (same status, e.g. a reassign) do not move it.
+  const reachedAt = (s: CaseStatus) => c.history.findLast((h) => h.to === s && h.from !== h.to)?.at
 
   return (
     <div className="overflow-x-auto">

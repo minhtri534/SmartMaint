@@ -80,7 +80,7 @@ public sealed class AssetChangeTests : F1TestBase
 
     [Fact]
     [Trait(TestType.Key, TestType.Normal)]
-    public async Task Approve_NewBuildingWithAFloorARoomAndAnAsset_BuildsItAndAssignsThePeople()
+    public async Task Approve_NewBuildingWithAFloorARoomAndAnAsset_BuildsItWithTheManagerButNoStaff()
     {
         var id = await SentAsync(List(
             Line(AssetChangeKind.AddBuilding, "n1") with { Name = "Tower C", Address = "1 Le Loi" },
@@ -92,7 +92,7 @@ public sealed class AssetChangeTests : F1TestBase
 
         var tower = Db.Buildings.Single(b => b.Name == "Tower C");
         Assert.Equal("101", Db.Assets.Single(a => a.Name == "AC 101").Room.RoomNumber);
-        Assert.Contains(Db.StaffBuildingAssignments, a => a.BuildingId == tower.Id && a.StaffId == Staff.Id && a.IsPrimary);
+        Assert.DoesNotContain(Db.StaffBuildingAssignments, a => a.BuildingId == tower.Id);
         Assert.Contains(Db.ManagerBuildingAssignments, a => a.BuildingId == tower.Id && a.ManagerId == _manager.Id);
     }
 

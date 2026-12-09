@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { caseDetailPath } from '@/app/paths'
+import { useAuth } from '@/features/auth'
 import { Alert, Badge, Button, Dialog, DialogActions, type BadgeTone } from '@/shared/ui'
 import { formatDateTime } from '@/shared/utils/format'
 import { casesApi } from '../api'
@@ -65,6 +66,7 @@ function TaskList({ caseDetail }: { caseDetail: CaseDetail }) {
     caption: string | null
     task: string
   } | null>(null)
+  const { user } = useAuth()
   const technicianMay = caseDetail.allowedActions.includes('update_task')
   const staffMay = caseDetail.allowedActions.includes('set_task_third_party')
 
@@ -121,20 +123,20 @@ function TaskList({ caseDetail }: { caseDetail: CaseDetail }) {
                   {/* BM02 SR-23 (the API checks it too): mark only a task without a result; give back only while the case is open. */}
                   {staffMay &&
                     (byOutside ? caseDetail.status !== 'completed' : task.status === 'pending') && (
-                    <Button
-                      variant="ghost"
-                      disabled={thirdParty.isPending}
-                      onClick={() =>
-                        thirdParty.mutate({
-                          id: caseDetail.id,
-                          taskId: task.id,
-                          thirdParty: !byOutside,
-                        })
-                      }
-                    >
-                      {byOutside ? 'Back to the technician' : 'Done by outside party'}
-                    </Button>
-                  )}
+                      <Button
+                        variant="ghost"
+                        disabled={thirdParty.isPending}
+                        onClick={() =>
+                          thirdParty.mutate({
+                            id: caseDetail.id,
+                            taskId: task.id,
+                            thirdParty: !byOutside,
+                          })
+                        }
+                      >
+                        {byOutside ? 'Back to the technician' : 'Done by outside party'}
+                      </Button>
+                    )}
                 </div>
               </div>
               {shown?.taskId === task.id && shown.part === 'notes' && (
@@ -169,17 +171,25 @@ function TaskList({ caseDetail }: { caseDetail: CaseDetail }) {
                   ))}
                 </ul>
               )}
-              {task.repairCaseId && (
-                <p className="mt-2 ml-6 text-[13px]">
-                  Repair case{' '}
-                  <Link
-                    to={caseDetailPath(task.repairCaseId)}
-                    className="font-mono underline underline-offset-2"
-                  >
-                    {task.repairCaseCode}
-                  </Link>
-                </p>
-              )}
+              {task.repairCaseId &&
+                (user?.role === 'technician' ? (
+                  // Leader 09/12: the repair case has no technician yet, so the technician cannot open it (404);
+                  // it shows in their work orders once the staff choose them.
+                  <p className="text-muted mt-2 ml-6 text-[13px]">
+                    Repair case <span className="font-mono">{task.repairCaseCode}</span> was made:
+                    the staff will choose a technician.
+                  </p>
+                ) : (
+                  <p className="mt-2 ml-6 text-[13px]">
+                    Repair case{' '}
+                    <Link
+                      to={caseDetailPath(task.repairCaseId)}
+                      className="font-mono underline underline-offset-2"
+                    >
+                      {task.repairCaseCode}
+                    </Link>
+                  </p>
+                ))}
             </li>
           )
         })}

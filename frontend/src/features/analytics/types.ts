@@ -74,8 +74,17 @@ export interface TechnicianRow {
   laborHours: number
   openNow: number
   declines: number
-  declineReasons: string[]
+  /** Leader 09/12: every decline of the period, newest first (opened from the count). */
+  declineList: DeclineItem[]
   fewCases: boolean
+}
+
+export interface DeclineItem {
+  at: string
+  caseId: number
+  caseCode: string
+  caseTitle: string
+  reason: string
 }
 
 export interface Failures {
@@ -89,7 +98,6 @@ export interface Failures {
     typeName: string
     repairs: number
     repairsLast30Days: number
-    ageYears: number
     underWarranty: boolean
   }[]
 }
@@ -129,6 +137,7 @@ export type ChartMetric =
   | 'StaffFirstResponse'
   | 'CostTotal'
   | 'CostByFault'
+  | 'CostByKind'
 
 export type ChartStep = 'Day' | 'Week' | 'Month'
 

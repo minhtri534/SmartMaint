@@ -5,6 +5,7 @@ import { paths } from '@/app/paths'
 import { Alert, Button, TextField } from '@/shared/ui'
 import { applyFieldErrors } from '@/shared/utils/apply-field-errors'
 import { useAuth, useLogin } from '../hooks'
+import { lastAccount } from '../last-account'
 import { loginSchema, type LoginFormValues } from '../schemas'
 
 /**
@@ -17,6 +18,8 @@ export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const from = (location.state as { from?: Location } | null)?.from?.pathname ?? paths.home
+  // Back to the page the user was on, unless another account signed out there: that page may be another role's (403).
+  const targetFor = (accountId: number) => (lastAccount.wasAnother(accountId) ? paths.home : from)
   const login = useLogin()
 
   const {
@@ -26,11 +29,11 @@ export function LoginPage() {
     formState: { errors },
   } = useForm<LoginFormValues>({ resolver: zodResolver(loginSchema) })
 
-  if (user) return <Navigate to={from} replace />
+  if (user) return <Navigate to={targetFor(user.id)} replace />
 
   const onSubmit = handleSubmit((values) =>
     login.mutate(values, {
-      onSuccess: () => navigate(from, { replace: true }),
+      onSuccess: (session) => navigate(targetFor(session.user.id), { replace: true }),
       onError: (error) => applyFieldErrors(error, setError),
     }),
   )

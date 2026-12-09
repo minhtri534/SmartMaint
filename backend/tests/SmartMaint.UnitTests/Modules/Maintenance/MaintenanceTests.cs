@@ -30,7 +30,7 @@ public sealed class MaintenanceTests : CaseTestBase
     }
 
     private MaintenancePlanService Plans =>
-        new(Db, Me, new BuildingScope(Db, Me), Notifications, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock), Clock);
+        new(Db, Me, new BuildingScope(Db, Me), Notifications, new SmartMaint.Api.Modules.Audit.AuditService(Db, Me, Clock), Generator, Clock);
     private MaintenanceGenerator Generator => new(Db, Notifications, Clock);
     private DateOnly Today => DateOnly.FromDateTime(Clock.Now.ToOffset(TimeSpan.FromHours(7)).DateTime);
 
@@ -263,17 +263,19 @@ public sealed class MaintenanceTests : CaseTestBase
     [Trait(TestType.Key, TestType.Normal)]
     public async Task Pause_ActivePlan_NoWorkOrderUntilResumed()
     {
-        var id = await ActivePlanAsync();
+        var request = NewPlan(AcInRoomA);
+        var id = await ActivePlanAsync(request with { Trigger = Starting(request.Trigger, Today.AddDays(10)) });
         As(Staff);
 
         var paused = await Plans.PauseAsync(id, default);
         Assert.Equal(TriggerStatus.Paused, paused.Status);
         Assert.Equal([PlanAction.Edit, PlanAction.Resume, PlanAction.Archive], paused.AllowedActions);
+        Clock.Now = Clock.Now.AddDays(8);
         Assert.Equal(0, await Generator.RunOnceAsync(default)); // due in 2 days, lead 3: would be made today
 
         var resumed = await Plans.ResumeAsync(id, default);
         Assert.Equal(TriggerStatus.Active, resumed.Status);
-        Assert.Equal(1, await Generator.RunOnceAsync(default));
+        Assert.Equal(1, Db.Cases.Count(c => c.TriggerWorkOrderId != null)); // resuming ran the plan at once (Leader 09/12)
     }
 
     [Fact]
@@ -301,9 +303,11 @@ public sealed class MaintenanceTests : CaseTestBase
 
         await Plans.ResumeAsync(id, default);
 
-        // No work order for a day already gone: the next due day is today or later.
+        // No work order for a day already gone: the first due day after resuming is today or later. Resuming runs the
+        // plan at once, so that day may already have its work order (then it is the row's last due day).
         var asset = await Db.MaintenanceWorkOrderAssets.Include(a => a.WorkOrderDetail).SingleAsync();
-        var next = MaintenanceSchedule.NextDue(asset, asset.WorkOrderDetail);
+        var today = DateOnly.FromDateTime(Clock.Now.UtcDateTime);
+        var next = asset.LastDueDate is { } last && last >= today ? last : MaintenanceSchedule.NextDue(asset, asset.WorkOrderDetail);
         Assert.NotNull(next);
         Assert.True(next >= DateOnly.FromDateTime(Clock.Now.UtcDateTime), $"next due {next} is in the past");
         Assert.True(next < DateOnly.FromDateTime(Clock.Now.UtcDateTime).AddMonths(1), $"next due {next} skipped a period too many");
@@ -324,7 +328,7 @@ public sealed class MaintenanceTests : CaseTestBase
             Today.AddDays(10));
         var id = await ActivePlanAsync(NewPlan(AcInRoomA), second);
 
-        Assert.Equal(1, await Generator.RunOnceAsync(default)); // AC 501 is due in 2 days, AC 502 in 10
+        Assert.Equal(1, Db.Cases.Count(c => c.TriggerWorkOrderId != null)); // approving made AC 501 (due in 2 days); AC 502 is due in 10
         Clock.Now = Clock.Now.AddDays(8);
         Assert.Equal(1, await Generator.RunOnceAsync(default));
 
@@ -440,7 +444,8 @@ public sealed class MaintenanceTests : CaseTestBase
     [Trait(TestType.Key, TestType.Normal)]
     public async Task DeleteTrigger_UnusedOne_RemovesItAndGoesBackToApproval()
     {
-        var id = await ActivePlanAsync(NewPlan(AcInRoomA), NewTrigger(1, FrequencyUnit.Year, AcInRoomA2));
+        // the second trigger starts in 10 days: approving makes no work order for it, so it can still be deleted
+        var id = await ActivePlanAsync(NewPlan(AcInRoomA), Starting(NewTrigger(1, FrequencyUnit.Year, AcInRoomA2), Today.AddDays(10)));
         As(Staff);
         var second = (await Plans.GetAsync(id, default)).Triggers[1];
 
@@ -466,7 +471,7 @@ public sealed class MaintenanceTests : CaseTestBase
         };
         await ActivePlanAsync(NewPlan(AcInRoomA) with { Trigger = trigger });
 
-        Assert.Equal(1, await Generator.RunOnceAsync(default)); // AC 501 due in 2 days (3 days ahead); AC 502 in 6
+        Assert.Equal(1, Db.Cases.Count(c => c.TriggerWorkOrderId != null)); // approving made AC 501 (due in 2 days, 3 days ahead); AC 502 is due in 6
         Clock.Now = Clock.Now.AddDays(3);
         Assert.Equal(1, await Generator.RunOnceAsync(default));
 
@@ -554,7 +559,7 @@ public sealed class MaintenanceTests : CaseTestBase
     public async Task EditTrigger_OneRowStartMoved_OnlyThatRowStartsOver()
     {
         var id = await ActivePlanAsync(NewPlan(AcInRoomA, AcInRoomA2));
-        Assert.Equal(2, await Generator.RunOnceAsync(default)); // both due the day after tomorrow
+        Assert.Equal(2, Db.Cases.Count(c => c.TriggerWorkOrderId != null)); // both due the day after tomorrow: made on approval
         As(Staff);
         var trigger = Assert.Single((await Plans.GetAsync(id, default)).Triggers);
         var request = TriggerOf(trigger);
@@ -575,11 +580,53 @@ public sealed class MaintenanceTests : CaseTestBase
 
     [Fact]
     [Trait(TestType.Key, TestType.Normal)]
+    public async Task Approve_FirstDueWithinLeadTime_MakesTheWorkOrderAtOnce()
+    {
+        As(Staff);
+        var plan = await Plans.CreateAsync(NewPlan(AcInRoomA), default); // due in 2 days, lead 3
+        As(Manager);
+
+        await Plans.ApproveAsync(plan.Id, default); // no hourly run in between
+
+        var workOrder = Db.Cases.Single(c => c.TriggerWorkOrderId != null);
+        Assert.Equal(Technician.Id, workOrder.AssignedTechnicianId);
+        Assert.Contains(Db.Notifications, n => n.UserId == Technician.Id && n.Details.Contains("preventive maintenance"));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Approve_FirstDueOneDayPastLeadTime_MakesNothingUntilTheHourlyRunReachesIt()
+    {
+        var request = NewPlan(AcInRoomA);
+        await ActivePlanAsync(request with { Trigger = Starting(request.Trigger, Today.AddDays(4)) }); // lead 3
+
+        Assert.Equal(0, Db.Cases.Count(c => c.TriggerWorkOrderId != null));
+        Clock.Now = Clock.Now.AddDays(1);
+        Assert.Equal(1, await Generator.RunOnceAsync(default));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Reject_PlanWithADueDay_MakesNoWorkOrder()
+    {
+        As(Staff);
+        var plan = await Plans.CreateAsync(NewPlan(AcInRoomA), default);
+        As(Manager);
+
+        await Plans.RejectAsync(plan.Id, new RejectPlanRequest("Wrong technician"), default);
+
+        Assert.Equal(0, Db.Cases.Count(c => c.TriggerWorkOrderId != null));
+        Assert.Equal(0, await Generator.RunForPlanAsync(plan.Id, default));
+    }
+
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
     public async Task Generator_ActivePlan_MakesOneAssignedWorkOrderWithTheChecklistOnce()
     {
-        await ActivePlanAsync();
+        await ActivePlanAsync(); // approving already ran the plan (Leader 09/12)
 
-        Assert.Equal(1, await Generator.RunOnceAsync(default));
+        Assert.Equal(1, Db.Cases.Count(c => c.TriggerWorkOrderId != null));
         Assert.Equal(0, await Generator.RunOnceAsync(default));
 
         var workOrder = Db.Cases.Single(c => c.TriggerWorkOrderId != null);
@@ -841,5 +888,56 @@ public sealed class MaintenanceTests : CaseTestBase
 
         Assert.False(new TriggerRequestValidator().Validate(request with { AssetTypeId = 0 }).IsValid);
         Assert.True(new TriggerRequestValidator().Validate(request).IsValid);
+    }
+
+    // ----- Leader 09/12: a declined preventive work order tells the staff that the plan row still names the technician -----
+
+    private async Task<long> DueWorkOrderAsync()
+    {
+        await ActivePlanAsync(); // due in 2 days, lead 3: made when the manager approves
+        return Db.Cases.Single(c => c.TriggerWorkOrderId != null).Id;
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Decline_PreventiveWorkOrder_TellsTheStaffToChangeThePlanRow()
+    {
+        var id = await DueWorkOrderAsync();
+        As(Technician);
+
+        await Sut.DeclineAsync(id, new ReasonRequest("On leave all next week"), default);
+
+        var note = Assert.Single(Db.Notifications, n => n.UserId == Staff.Id && n.Details.Contains("declined"));
+        Assert.Contains("The asset row in plan \"Split AC service\" still names this technician", note.Details);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Decline_ByAReplacementTheRowDoesNotName_HasNoPlanHint()
+    {
+        var id = await DueWorkOrderAsync();
+        As(Technician);
+        await Sut.DeclineAsync(id, new ReasonRequest("On leave all next week"), default);
+        As(Staff);
+        await Sut.ReassignAsync(id, new ReassignRequest(Technician2.Id), default);
+        As(Technician2);
+
+        await Sut.DeclineAsync(id, new ReasonRequest("Fully booked with another job"), default);
+
+        var second = Assert.Single(Db.Notifications, n => n.UserId == Staff.Id && n.Details.Contains("Fully booked"));
+        Assert.DoesNotContain("asset row in plan", second.Details); // the row names Technician, not Technician2
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Decline_IncidentCase_HasNoPlanHint()
+    {
+        var id = await CaseAtAsync(CaseStatus.Approved);
+        As(Technician);
+
+        await Sut.DeclineAsync(id, new ReasonRequest("Not my specialty, please reassign"), default);
+
+        var note = Assert.Single(Db.Notifications, n => n.UserId == Staff.Id && n.Details.Contains("declined"));
+        Assert.EndsWith("Choose someone else with Edit.", note.Details);
     }
 }

@@ -230,9 +230,10 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             .Select(t =>
             {
                 var done = work.Where(c => c.AssignedTechnicianId == t.Id && In(c.CompletedAt, from, to)).ToList();
-                var declines = work.SelectMany(c => c.Rejections)
-                    .Where(r => r.TechnicianId == t.Id && In(r.RejectedAt, from, to))
-                    .OrderByDescending(r => r.RejectedAt).ToList();
+                var declines = work
+                    .SelectMany(c => c.Rejections.Where(r => r.TechnicianId == t.Id && In(r.RejectedAt, from, to))
+                        .Select(r => new DeclineItem(r.RejectedAt, c.Id, Case.CodeOf(c.Id), c.Title, r.Reason)))
+                    .OrderByDescending(d => d.At).ThenByDescending(d => d.CaseId).ToList();
                 var rated = done.Where(c => c.Rating != null).ToList();
                 return new TechnicianRow(
                     new PersonRef(t.Id, t.FullName),
@@ -244,7 +245,7 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
                     done.Sum(c => c.ActualCompletionHours ?? 0),
                     work.Count(c => c.AssignedTechnicianId == t.Id && Open.Contains(c.Status) && c.Status != CaseStatus.Approved),
                     declines.Count,
-                    declines.Take(3).Select(r => r.Reason).ToList(),
+                    declines,
                     done.Count < FewCases);
             })
             .Where(r => r.Completed > 0 || r.OpenNow > 0 || r.Declines > 0)
@@ -283,7 +284,6 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
                     g.Count(),
                     cases.Count(c => IsIncident(c) && c.AssetId == a.Id && c.SubmittedAt >= last30
                                      && c.Status is not (CaseStatus.Rejected or CaseStatus.Cancelled)),
-                    Math.Round((decimal)(now - a.CreatedAt).TotalDays / 365.25m, 1),
                     a.WarrantyEndDate >= today);
             })
             .OrderByDescending(r => r.Repairs).ThenByDescending(r => r.RepairsLast30Days)

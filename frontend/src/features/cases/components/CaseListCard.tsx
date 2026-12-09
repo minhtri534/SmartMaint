@@ -1,7 +1,7 @@
 import { motion } from 'motion/react'
 import { useId, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Button, FilterDate, FilterSelect, HelpTip, SearchInput, Tabs } from '@/shared/ui'
+import { Button, FilterDate, FilterSelect, HelpTip, Tabs } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { pageFade, slide } from '@/shared/utils/motion'
 import { useCases } from '../hooks'
@@ -56,12 +56,18 @@ function optionsOf(rows: CaseSummary[], of: MoreFilter['of']) {
   return [...found.entries()].sort((a, b) => a[1].localeCompare(b[1]))
 }
 
-/** "CS-000022", "000022" or "22" all find case 22. */
-function codeMatches(c: CaseSummary, typed: string) {
-  const code = typed.trim().toUpperCase()
-  if (!code) return true
-  const digits = code.replace(/\D/g, '')
-  return c.code.includes(code) || (digits !== '' && String(c.id) === String(Number(digits)))
+/**
+ * The top bar's search (?q=): title, code, building or room contain the text, or the text is a case number —
+ * "CS-000022", "CS-22", "000022" or "22" all find case 22. (09/12: the list's own "Case code" box was dropped.)
+ */
+function searchMatches(c: CaseSummary, typed: string) {
+  const text = typed.trim().toLowerCase()
+  if (!text) return true
+  const number = /^(cs-?)?0*(\d+)$/.exec(text)?.[2]
+  if (number !== undefined && String(c.id) === number) return true
+  return [c.title, c.code, c.location.buildingName, c.location.roomName].some((t) =>
+    t.toLowerCase().includes(text),
+  )
 }
 
 const urgencyRank = (u: Urgency) => URGENCIES.indexOf(u)
@@ -120,7 +126,7 @@ interface CaseListCardProps {
  * Case list with its filter, shared by the customer, staff, manager and technician screens.
  * The selected filter lives in the URL (?tab=...) so "Back" from a case returns to the same filter.
  * Counts are computed from the rows on every render.
- * Meeting 07/11: every list can also be filtered by status, urgency and the dates it was reported, found by its code,
+ * Meeting 07/11: every list can also be filtered by status, urgency and the dates it was reported, found with the top bar's search,
  * and sorted; those choices live in the URL too. Tab counts ignore them.
  */
 export function CaseListCard({
@@ -153,22 +159,15 @@ export function CaseListCard({
   const urgency = URGENCIES.includes(rawUrgency as Urgency) ? (rawUrgency as Urgency) : ''
   const from = params.get('from') ?? ''
   const to = params.get('to') ?? ''
-  const code = params.get('code') ?? ''
   const more = MORE_FILTERS.map((f) => ({ ...f, value: params.get(f.key) ?? '' }))
   const moreActive = more.filter((f) => f.value !== '').length
   const [showMore, setShowMore] = useState(moreActive > 0)
   const rawSort = params.get('sort')
   const sort: SortKey | '' = isKey(SORTS, rawSort) ? rawSort : ''
   // ui/mercato-style: the top bar's search lands here as ?q= (title, code, building or room).
-  const q = (params.get('q') ?? '').trim().toLowerCase()
+  const q = (params.get('q') ?? '').trim()
   const filtered =
-    status !== '' ||
-    urgency !== '' ||
-    from !== '' ||
-    to !== '' ||
-    code.trim() !== '' ||
-    moreActive > 0 ||
-    q !== ''
+    status !== '' || urgency !== '' || from !== '' || to !== '' || moreActive > 0 || q !== ''
 
   if (cases.isPending) return <ListSkeleton cards={variant === 'cards' ? tabs.length : 0} />
   if (cases.error) {
@@ -193,12 +192,8 @@ export function CaseListCard({
       (urgency === '' || c.urgency === urgency) &&
       (since === null || new Date(c.submittedAt).getTime() >= since) &&
       (until === null || new Date(c.submittedAt).getTime() <= until) &&
-      codeMatches(c, code) &&
       more.every((f) => f.value === '' || String(f.of(c)?.[0]) === f.value) &&
-      (q === '' ||
-        [c.title, c.code, c.location.buildingName, c.location.roomName].some((t) =>
-          t.toLowerCase().includes(q),
-        )),
+      searchMatches(c, q),
   )
   if (sort) rows.sort(SORTS[sort].compare)
   else if (current.sort) rows.sort(current.sort)
@@ -277,12 +272,6 @@ export function CaseListCard({
       {/* One row: the three filters, what they leave, then the order on the right (16/11, was 4 full-width
           selects). On a phone the row scrolls sideways inside itself so the list starts high on the screen. */}
       <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-        <SearchInput
-          label="Find a case by its code"
-          placeholder="Case code"
-          value={code}
-          onChange={(e) => setParam('code', e.target.value)}
-        />
         <FilterSelect
           label="Status"
           value={status}
@@ -347,7 +336,6 @@ export function CaseListCard({
                       'urgency',
                       'from',
                       'to',
-                      'code',
                       'q',
                       ...MORE_FILTERS.map((f) => f.key),
                     ])

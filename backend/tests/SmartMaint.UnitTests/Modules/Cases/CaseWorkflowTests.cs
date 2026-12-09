@@ -72,6 +72,50 @@ public sealed class CaseWorkflowTests : CaseTestBase
         Assert.Contains(Db.Notifications, n => n.UserId == Technician2.Id && n.Details.Contains("assigned to you"));
     }
 
+    // Leader 09/12: a reassign before anyone took the work keeps the status, so it writes an update row of its own.
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Reassign_BeforeAccept_TimelineNamesTheNewAndTheOldTechnician()
+    {
+        var id = await CaseAtAsync(CaseStatus.Approved);
+        As(Staff);
+        var rowsBefore = (await Sut.GetAsync(id, default)).History.Count;
+
+        var result = await Sut.ReassignAsync(id, new ReassignRequest(Technician2.Id), default);
+
+        Assert.Equal(rowsBefore + 1, result.History.Count);
+        var row = Assert.Single(result.History, h => h.Reason == "Reassigned to tech2 (was tech).");
+        Assert.Equal(CaseStatus.Approved, row.From);
+        Assert.Equal(CaseStatus.Approved, row.To);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Reassign_AfterADecline_TimelineNamesOnlyTheNewTechnician()
+    {
+        var id = await CaseAtAsync(CaseStatus.Approved);
+        As(Technician);
+        await Sut.DeclineAsync(id, new ReasonRequest("Fully booked with another job"), default);
+        As(Staff);
+
+        var result = await Sut.ReassignAsync(id, new ReassignRequest(Technician2.Id), default);
+
+        Assert.Contains(result.History, h => h.Reason == "Reassigned to tech2.");
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Reassign_ToTheSameTechnicianBeforeAccept_WritesNoRow()
+    {
+        var id = await CaseAtAsync(CaseStatus.Approved);
+        As(Staff);
+        var rowsBefore = Db.CaseStatusHistory.Count(h => h.CaseId == id);
+
+        Assert.Equal("case.same_technician",
+            await ErrorCodeAsync(() => Sut.ReassignAsync(id, new ReassignRequest(Technician.Id), default)));
+        Assert.Equal(rowsBefore, Db.CaseStatusHistory.Count(h => h.CaseId == id));
+    }
+
     // ----- Accept / Decline -----
 
     [Fact]
@@ -423,6 +467,65 @@ public sealed class CaseWorkflowTests : CaseTestBase
 
         Assert.Equal(SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.Fail, Assert.Single(result.Tasks).Status);
         Assert.Equal(1, Db.Cases.Count());
+    }
+
+    // ----- Leader 09/12: the web form edits a task's result (old note and photos shown, saved ones replace them) -----
+
+    private async Task<(long Id, long TaskId)> TaskWithTwoPhotosAsync()
+    {
+        var id = await CaseAtAsync(CaseStatus.InProgress);
+        As(Technician);
+        var taskId = (await Sut.GetAsync(id, default)).Tasks.Single().Id;
+        await Sut.UpdateTaskAsync(id, taskId, new UpdateTaskRequest(
+            SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.Fail, "Filter torn, replaced",
+            [new TaskPhotoRequest(Photo[0], "Before"), new TaskPhotoRequest(Photo[0], "After")], null, false), default);
+        return (id, taskId);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task UpdateTask_EditAfterReopen_ReplacesTheNoteAndDropsThePhotosNotKept()
+    {
+        var (id, taskId) = await TaskWithTwoPhotosAsync();
+        var before = Assert.Single((await Sut.GetAsync(id, default)).Tasks).Photos;
+
+        var result = await Sut.UpdateTaskAsync(id, taskId, new UpdateTaskRequest(
+            SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.Pass, "Filter replaced again, airflow normal",
+            [new TaskPhotoRequest(Photo[0], "Redone")], null, false, KeepPhotoIds: [before[1].Id]), default);
+
+        var task = Assert.Single(result.Tasks);
+        Assert.Equal("Filter replaced again, airflow normal", Assert.Single(task.Notes).Note);
+        Assert.Equal(["After", "Redone"], task.Photos.Select(p => p.Caption));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task UpdateTask_EditKeepingEverythingWithoutANote_LeavesNoNote()
+    {
+        var (id, taskId) = await TaskWithTwoPhotosAsync();
+        var before = Assert.Single((await Sut.GetAsync(id, default)).Tasks).Photos;
+
+        var result = await Sut.UpdateTaskAsync(id, taskId, new UpdateTaskRequest(
+            SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.Pass, null, null, null, false,
+            KeepPhotoIds: before.Select(p => p.Id).ToList()), default);
+
+        var task = Assert.Single(result.Tasks);
+        Assert.Empty(task.Notes); // the note box was emptied: the old note goes
+        Assert.Equal(2, task.Photos.Count);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task UpdateTask_EditFailedTaskDroppingEveryPhoto_NeedsAPhoto()
+    {
+        var (id, taskId) = await TaskWithTwoPhotosAsync();
+
+        var code = await ErrorCodeAsync(() => Sut.UpdateTaskAsync(id, taskId, new UpdateTaskRequest(
+            SmartMaint.Api.Entities.Maintenance.CaseTaskStatus.Fail, "Filter torn, replaced", null, null, false,
+            KeepPhotoIds: []), default));
+
+        Assert.Equal("case.photo_required", code);
+        Assert.Equal(2, Assert.Single((await Sut.GetAsync(id, default)).Tasks).Photos.Count); // nothing was removed
     }
 
     // ----- Close and reopen: from the staff's Edit (meeting 07/11) -----

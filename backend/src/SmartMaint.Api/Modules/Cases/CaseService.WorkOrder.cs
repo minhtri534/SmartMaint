@@ -15,6 +15,12 @@ internal sealed partial class CaseService
 {
     private const int TaskDescriptionMax = 500;
 
+    /// <summary>
+    /// Leader 09/12: the start of the history line a reassign writes. A reassign before anyone took the work keeps the
+    /// status, so the timers that read "when did the case reach this status" skip these rows.
+    /// </summary>
+    internal const string ReassignedPrefix = "Reassigned to ";
+
     private const int FollowerMatches = 20;
 
     public async Task<FollowerOptionsResponse> GetFollowerOptionsAsync(long id, string? search, CancellationToken cancellationToken)
@@ -65,8 +71,7 @@ internal sealed partial class CaseService
                 return await ContinueInNewCaseAsync(c, request.TechnicianId, input, now, cancellationToken);
             }
 
-            await ChangeTechnicianAsync(c, request.TechnicianId, cancellationToken);
-            return null;
+            return await ChangeTechnicianAsync(c, request.TechnicianId, cancellationToken);
         }, cancellationToken);
 
     public Task<CaseDetailResponse> ApproveAsync(long id, ApproveCaseRequest request, CancellationToken cancellationToken) =>
@@ -382,9 +387,11 @@ internal sealed partial class CaseService
     }
 
     /// <summary>A case nobody has taken yet simply gets the new technician.</summary>
-    private async Task ChangeTechnicianAsync(Case c, long technicianId, CancellationToken cancellationToken)
+    /// <summary>Leader 09/12: returns the history line ("Reassigned to … (was …)"), so the timeline shows the change.</summary>
+    private async Task<string> ChangeTechnicianAsync(Case c, long technicianId, CancellationToken cancellationToken)
     {
         var before = c.AssignedTechnicianId;
+        var beforeName = c.Technician?.FullName;
         var code = Case.CodeOf(c.Id);
         var technician = await ActiveTechnicianAsync(technicianId, cancellationToken);
         c.AssignedTechnicianId = technician.Id;
@@ -396,6 +403,9 @@ internal sealed partial class CaseService
         {
             notifications.Send([old], $"{code} \"{c.Title}\" was given to another technician.", c.Id);
         }
+
+        var line = $"{ReassignedPrefix}{technician.FullName}";
+        return beforeName is null ? $"{line}." : $"{line} (was {beforeName}).";
     }
 
     private async Task<Technician> ActiveTechnicianAsync(long id, CancellationToken cancellationToken) =>

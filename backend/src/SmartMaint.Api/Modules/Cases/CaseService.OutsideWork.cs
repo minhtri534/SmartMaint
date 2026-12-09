@@ -74,9 +74,8 @@ internal sealed partial class CaseService
         var since = now - AssetRepairStats.Window;
         var repairs = await AssetRepairStats.RepairsSinceAsync(db, assetId, since, cancellationToken);
         var reopens = await db.CaseStatusHistory.AsNoTracking()
-            .CountAsync(h => h.Case.AssetId == assetId && h.NewStatus == CaseStatus.Reopened && h.ChangedAt >= since, cancellationToken);
-        // The ERD has no install date: the age counts from when the asset was registered.
-        var age = Math.Round((decimal)(now - asset.CreatedAt).TotalDays / 365.25m, 1);
+            .CountAsync(h => h.Case.AssetId == assetId && h.NewStatus == CaseStatus.Reopened && h.ChangedAt >= since
+                && (h.Reason == null || !h.Reason.StartsWith(ReassignedPrefix)), cancellationToken);
         var today = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime);
         var underWarranty = asset.WarrantyEndDate >= today;
 
@@ -97,7 +96,7 @@ internal sealed partial class CaseService
         }
 
         return new DecisionInfoResponse(
-            repairs, reopens, age, asset.WarrantyEndDate, underWarranty, asset.Manufacturer?.Name, asset.Manufacturer?.PhoneNumber,
+            repairs, reopens, asset.WarrantyEndDate, underWarranty, asset.Manufacturer?.Name, asset.Manufacturer?.PhoneNumber,
             SuggestReplace: !underWarranty && repairs >= AssetRepairStats.FrequentFailureThreshold, reasons);
     }
 }

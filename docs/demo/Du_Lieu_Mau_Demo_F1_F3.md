@@ -135,12 +135,14 @@ Bấm **Review and send** → **Send for approval** để gửi duyệt lại.
 ### Bước 6 – Manager duyệt
 
 Bấm **Approve**. Hệ thống áp dụng cả danh sách một lần:
-- Sunrise Tower xuất hiện ở Buildings; Pham Quang Vinh thành Staff chính của tòa, Hoang Thi Thu Ha phụ trách tòa.
+- Sunrise Tower xuất hiện ở Buildings; Hoang Thi Thu Ha (Manager duyệt) phụ trách tòa. Tòa **chưa có Staff** (từ 09/12
+  hệ thống không tự gán Staff đề xuất): Admin gán ở bước 7. Trước bước 7, Vinh không thấy tòa mới.
 - Mỗi asset mới có mã `AS-0000xx` và mã QR. **Ghi lại mã của `#AC-801`, `#EV-S1`, `#WH-801`** để dùng ở F3.
 - Tower A không còn Floor 1; Riverside B Floor 2 có room 201, 202.
 
-### Bước 7 – Admin gán Staff dự phòng
+### Bước 7 – Admin gán Staff chính và Staff dự phòng
 
+Accounts → `Pham Quang Vinh` → Edit → Buildings: thêm `Sunrise Tower`, tick **Primary**.
 Accounts → `Nguyen Van Tuan` → Edit → Buildings: thêm `Sunrise Tower`, Backup. Tòa có Staff chính và Staff dự phòng
 (dự phòng nhận cảnh báo khi case khẩn chưa ai xác nhận sau 10 phút).
 

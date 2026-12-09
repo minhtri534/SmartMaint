@@ -225,7 +225,7 @@ internal sealed class AssetChangeService(
     /// <summary>
     /// Runs each line through the facility / asset service (same rules as before), in <see cref="ApplyOrder"/>. A line
     /// that fails stops everything with its line number. The new ids are written back on the lines; a new building gets
-    /// the staff member who proposed it (as the primary staff) and the approving manager.
+    /// the approving manager only. Its staff are chosen by the Admin in Accounts (Leader 09/12: no automatic staff).
     /// </summary>
     private async Task ApplyLinesAsync(AssetChangeList list, CancellationToken cancellationToken)
     {
@@ -239,12 +239,11 @@ internal sealed class AssetChangeService(
                 {
                     case AssetChangeKind.AddBuilding:
                         // Made here, not by the facility service: its reply reads the tree of the caller's buildings, and
-                        // the new building is not one of them until the assignments below. The name was checked above.
+                        // the new building is not one of them until the manager's assignment below. The name was checked above.
                         var building = new Building { Name = item.Name!.Trim(), Address = item.Address };
                         db.Buildings.Add(building);
                         await db.SaveChangesAsync(cancellationToken);
                         item.BuildingId = newIds[item.Key] = building.Id;
-                        db.StaffBuildingAssignments.Add(new StaffBuildingAssignment { StaffId = list.StaffId, BuildingId = building.Id, IsPrimary = true });
                         db.ManagerBuildingAssignments.Add(new ManagerBuildingAssignment { ManagerId = currentUser.Id, BuildingId = building.Id });
                         await db.SaveChangesAsync(cancellationToken);
                         break;

@@ -108,7 +108,7 @@ internal static class CaseMapper
                 t.Id, t.Name, t.Description, t.Status,
                 t.Notes.OrderBy(n => n.Id).Select(n => new TaskNoteResponse(n.Note, n.CreatedAt)).ToList(),
                 t.Images.OrderBy(i => i.Id).Where(i => photoUrls.ContainsKey(i.Image))
-                    .Select(i => new TaskPhotoResponse(photoUrls[i.Image], i.Notes)).ToList(),
+                    .Select(i => new TaskPhotoResponse(i.Id, photoUrls[i.Image], i.Notes)).ToList(),
                 t.RepairCaseId, t.RepairCaseId is { } r ? Case.CodeOf(r) : null, t.DoneBy, t.DoneAt)).ToList(),
             extras.MergedCaseIds.Select(ToRef).ToList(),
             showWork && c.IncidentReport is { } report
