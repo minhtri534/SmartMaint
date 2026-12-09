@@ -83,8 +83,8 @@ Officer biến **kế hoạch bảo trì năm** (đã được duyệt ngoài h�
 
 | Ô AI | Ở đâu | AI dùng dữ liệu gì | Ra gì | Ai quyết định |
 |---|---|---|---|---|
-| Gợi ý chu kỳ + mục checklist | Trang 1 ② | Loại thiết bị, tuổi, lịch sử hỏng (F3), quy chuẩn tham chiếu trong mẫu | Chu kỳ đề xuất + mục kiểm tra nên thêm, kèm lý do | Officer |
-| Gợi ý GIỮ hay DỜI kỳ | Trang 2 (G3) | Case sửa gần nhất, ngày sửa, kết quả, tuổi thiết bị, mức ảnh hưởng | "Giữ" / "Dời đến ngày X" kèm lý do | Officer |
+| Gợi ý chu kỳ + mục checklist | Trang 1 ② | Loại thiết bị, lịch sử hỏng (F3), quy chuẩn tham chiếu trong mẫu | Chu kỳ đề xuất + mục kiểm tra nên thêm, kèm lý do | Officer |
+| Gợi ý GIỮ hay DỜI kỳ | Trang 2 (G3) | Case sửa gần nhất, ngày sửa, kết quả, mức ảnh hưởng | "Giữ" / "Dời đến ngày X" kèm lý do | Officer |
 | Gợi ý nguyên nhân / hướng xử lý mục Không đạt | Trang 3 ⑩ | Mục checklist không đạt, ảnh, lịch sử thiết bị | Nguyên nhân có thể + hướng xử lý (định vị sự cố) | Technician |
 
 **Không cho AI:**

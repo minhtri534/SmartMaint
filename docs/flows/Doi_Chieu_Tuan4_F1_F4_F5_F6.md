@@ -162,7 +162,7 @@ Sau đó có 1 vòng phản biện độc lập (vai hội đồng) trên chính
 ### 4.4. Việc cho Hùng
 
 - Đọc lại note thầy dòng 4–6 và 27. Viết 1 đoạn giải thích vì sao không có kho, không có duyệt, để trả lời khi hội đồng hỏi.
-- Tìm nguồn cho R03 (tuổi thọ chuẩn theo loại thiết bị).
+- ~~Tìm nguồn cho R03 (tuổi thọ chuẩn theo loại thiết bị).~~ Bỏ 09/12: tuổi thọ thiết bị nằm ngoài phạm vi.
 
 ---
 
@@ -259,7 +259,7 @@ Sau đó có 1 vòng phản biện độc lập (vai hội đồng) trên chính
 
 - **R01**: Manager có xem danh sách "thiết bị đang chờ thay" không?
 - **R02**: On Hold hay In Progress khi chờ bên thứ 3.
-- **R03**: tuổi thọ chuẩn theo loại thiết bị.
+- ~~**R03**: tuổi thọ chuẩn theo loại thiết bị.~~ Bỏ 09/12: nằm ngoài phạm vi.
 - **R04**: nhánh "khách chịu chi phí" (= O13 của F3).
 
 **F6**
