@@ -438,57 +438,57 @@ DECLARE
     tech    bigint := (SELECT id FROM accounts WHERE username = 'technician');
     first_day date := CURRENT_DATE;
     last_day  date := CURRENT_DATE + 365;
-    plan_id bigint;
+    new_plan bigint;
     det_id  bigint;
 BEGIN
     -- Running plan for one year with two triggers (decision 21, like UpKeep): each has its own checklist, urgency and
     -- hours, and each asset row its own first day, last day and technician. Room 501's AC every month, room 502's AC every
     -- 3 months. Work orders are made 3 days ahead.
-    IF NOT EXISTS (SELECT 1 FROM maintenance_work_order_details d JOIN case_checklists c ON c.id = d.checklist_id
+    IF NOT EXISTS (SELECT 1 FROM maintenance_triggers d JOIN case_checklists c ON c.id = d.checklist_id
                    WHERE c.name = 'Split AC monthly service') THEN
-        INSERT INTO maintenance_triggers (name, description, start_date, end_date, staff_id, approving_manager_id, status_id)
+        INSERT INTO maintenance_plans (name, description, start_date, end_date, staff_id, approving_manager_id, status_id)
         VALUES ('Split AC service · Tower A', 'Ask the tenant before entering the office; bring spare filters.',
                 first_day, last_day, stf, mgr, (SELECT id FROM trigger_statuses WHERE name = 'active'))
-        RETURNING id INTO plan_id;
+        RETURNING id INTO new_plan;
 
-        INSERT INTO maintenance_work_order_details (trigger_id, asset_type_id, checklist_id, estimated_hours, priority_level_id,
-                                                    frequency, frequency_type_id, lead_days)
-        VALUES (plan_id, (SELECT id FROM asset_types WHERE code = 'AC-SPLIT'),
+        INSERT INTO maintenance_triggers (plan_id, asset_type_id, checklist_id, estimated_hours, priority_level_id,
+                                          frequency, frequency_type_id, lead_days)
+        VALUES (new_plan, (SELECT id FROM asset_types WHERE code = 'AC-SPLIT'),
                 (SELECT id FROM case_checklists WHERE name = 'Split AC monthly service'), 1.5,
                 (SELECT id FROM priority_levels WHERE code = 'normal'),
                 1, (SELECT id FROM frequency_types WHERE name = 'month'), 3)
         RETURNING id INTO det_id;
-        INSERT INTO maintenance_work_order_assets (work_order_detail_id, asset_id, technician_id, start_time, end_time)
+        INSERT INTO maintenance_work_order_assets (trigger_id, asset_id, technician_id, start_time, end_time)
         SELECT det_id, a.id, tech, first_day + 2, last_day
         FROM assets a WHERE a.name = 'Split AC Daikin 2HP (#AC-501)' AND a.retired_at IS NULL;
 
-        INSERT INTO maintenance_work_order_details (trigger_id, asset_type_id, checklist_id, estimated_hours, priority_level_id,
-                                                    frequency, frequency_type_id, lead_days)
-        VALUES (plan_id, (SELECT id FROM asset_types WHERE code = 'AC-SPLIT'),
+        INSERT INTO maintenance_triggers (plan_id, asset_type_id, checklist_id, estimated_hours, priority_level_id,
+                                          frequency, frequency_type_id, lead_days)
+        VALUES (new_plan, (SELECT id FROM asset_types WHERE code = 'AC-SPLIT'),
                 (SELECT id FROM case_checklists WHERE name = 'Split AC monthly service'), 1.5,
                 (SELECT id FROM priority_levels WHERE code = 'normal'),
                 3, (SELECT id FROM frequency_types WHERE name = 'month'), 3)
         RETURNING id INTO det_id;
-        INSERT INTO maintenance_work_order_assets (work_order_detail_id, asset_id, technician_id, start_time, end_time)
+        INSERT INTO maintenance_work_order_assets (trigger_id, asset_id, technician_id, start_time, end_time)
         SELECT det_id, a.id, tech, first_day + 10, last_day
         FROM assets a WHERE a.name = 'Split AC Panasonic 1.5HP (#AC-502)' AND a.retired_at IS NULL;
     END IF;
 
     -- Plan waiting for approval: the Restroom G water heater, every 3 months, no default technician.
-    IF NOT EXISTS (SELECT 1 FROM maintenance_work_order_details d JOIN case_checklists c ON c.id = d.checklist_id
+    IF NOT EXISTS (SELECT 1 FROM maintenance_triggers d JOIN case_checklists c ON c.id = d.checklist_id
                    WHERE c.name = 'Water heater quarterly check') THEN
-        INSERT INTO maintenance_triggers (name, start_date, end_date, staff_id, status_id)
+        INSERT INTO maintenance_plans (name, start_date, end_date, staff_id, status_id)
         VALUES ('Water heater check · Restroom G', first_day, last_day, stf,
                 (SELECT id FROM trigger_statuses WHERE name = 'pending_approval'))
-        RETURNING id INTO plan_id;
-        INSERT INTO maintenance_work_order_details (trigger_id, asset_type_id, checklist_id, estimated_hours, priority_level_id,
-                                                    frequency, frequency_type_id, lead_days)
-        VALUES (plan_id, (SELECT id FROM asset_types WHERE code = 'HEATER'),
+        RETURNING id INTO new_plan;
+        INSERT INTO maintenance_triggers (plan_id, asset_type_id, checklist_id, estimated_hours, priority_level_id,
+                                          frequency, frequency_type_id, lead_days)
+        VALUES (new_plan, (SELECT id FROM asset_types WHERE code = 'HEATER'),
                 (SELECT id FROM case_checklists WHERE name = 'Water heater quarterly check'), 1,
                 (SELECT id FROM priority_levels WHERE code = 'normal'),
                 3, (SELECT id FROM frequency_types WHERE name = 'month'), 3)
         RETURNING id INTO det_id;
-        INSERT INTO maintenance_work_order_assets (work_order_detail_id, asset_id, technician_id, start_time, end_time)
+        INSERT INTO maintenance_work_order_assets (trigger_id, asset_id, technician_id, start_time, end_time)
         SELECT det_id, a.id, NULL, first_day + 7, last_day
         FROM assets a WHERE a.name = 'Water heater Ariston 30L (#WH-G1)' AND a.retired_at IS NULL;
     END IF;
