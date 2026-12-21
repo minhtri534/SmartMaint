@@ -57,6 +57,8 @@ const PATHS = {
   area: 'M4 4h16v16H4z M4 9h5 M15 20v-5',
   stairs: 'M4 20h4v-4h4v-4h4V8h4',
   chevron: 'M9 6l6 6-6 6',
+  // Council 21/12: the technicians' calendar.
+  week: 'M4 5h16v15H4z M4 10h16 M8 3v4 M16 3v4 M7.5 13.5h3 M13.5 13.5h3 M7.5 16.5h3',
 } as const
 
 export type IconName = keyof typeof PATHS
