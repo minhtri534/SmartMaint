@@ -3,15 +3,16 @@ import { Link } from 'react-router'
 import { caseDetailPath, paths } from '@/app/paths'
 import { FINAL_STATUSES, isOverdue, type CaseSummary } from '@/features/cases'
 import { useFacilityTree, type BuildingNode } from '@/features/facilities'
-import { Card, CardHeader, ErrorBlock, LoadingBlock, Tabs } from '@/shared/ui'
+import { Card, CardHeader, ErrorBlock, Icon, LoadingBlock, Tabs } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
+import { MoreLink } from './HomeList'
 
 /*
  * SmartMaint's own element on Home (16/11): each building drawn as its floors, top floor first, each floor a row
  * of its rooms — the lit-window idea of the logo work. A room with open cases is tinted (accent), a room with an
  * overdue case is red (its one red mark). Answers "where in my buildings is work open?" at a glance.
  * Meeting note 18/11: only the floors and rooms that have open cases; at most ROOMS_PER_FLOOR rooms a floor (the busiest)
- * and a cell "N other rooms" with their total, and at most FLOORS floors, so a big building stays short.
+ * and a cell "+N" with their total, and at most FLOORS floors then "+N more", so a big building stays short.
  */
 
 const ROOMS_PER_FLOOR = 4
@@ -95,18 +96,22 @@ export function BuildingFloors({ cases }: { cases: CaseSummary[] }) {
       )}
 
       {floors.length === 0 ? (
-        <p className="text-muted py-6 text-center text-sm">No open case in {building.name}.</p>
+        <p className="text-muted flex items-center justify-center gap-2 py-6 text-sm">
+          <Icon name="checkCircle" className="text-positive size-4" />
+          No open case.
+        </p>
       ) : (
         /* Top floor first, like the building itself. */
         <ol className="flex flex-col gap-2">
           {floors.slice(0, FLOORS).map(({ floor, rooms }) => (
             <li key={floor.id} className="flex items-start gap-3">
-              <span className="text-muted w-16 flex-none pt-2 text-right text-xs whitespace-nowrap tabular-nums">
-                {/* level marker of a building section drawing */}
-                <span aria-hidden="true" className="text-accent">
-                  ▽{' '}
-                </span>
-                {floor.floorNumber === 'G' ? 'Ground' : `Floor ${floor.floorNumber}`}
+              <span
+                title={floor.floorNumber === 'G' ? 'Ground floor' : `Floor ${floor.floorNumber}`}
+                className="text-muted flex w-12 flex-none items-center justify-end gap-1 pt-2 text-xs font-semibold whitespace-nowrap tabular-nums"
+              >
+                <Icon name="layers" className="text-accent size-3.5" />
+                <span className="sr-only">Floor</span>
+                {floor.floorNumber}
               </span>
               <div className="border-slab flex min-w-0 flex-1 flex-wrap gap-1.5 border-l-2 pl-3">
                 {rooms.slice(0, ROOMS_PER_FLOOR).map((room) => (
@@ -120,15 +125,7 @@ export function BuildingFloors({ cases }: { cases: CaseSummary[] }) {
           ))}
         </ol>
       )}
-      {floors.length > FLOORS && (
-        <Link
-          to={paths.cases}
-          className="text-muted mt-3 block text-right text-xs underline-offset-2 hover:underline"
-        >
-          {floors.length - FLOORS} more {floors.length - FLOORS === 1 ? 'floor' : 'floors'} with
-          open cases
-        </Link>
-      )}
+      <MoreLink count={floors.length - FLOORS} to={paths.cases} />
     </Card>
   )
 }
@@ -185,9 +182,7 @@ function OtherRooms({ rooms }: { rooms: RoomState[] }) {
         'ease-snap hover:text-ink transition-[transform,color] duration-200 active:scale-[0.97]',
       )}
     >
-      <span>
-        {rooms.length} other {rooms.length === 1 ? 'room' : 'rooms'}
-      </span>
+      <span>+{rooms.length}</span>
       <span
         className={cn('font-semibold tabular-nums', overdue > 0 ? 'text-negative' : 'text-ink')}
       >

@@ -84,9 +84,9 @@ export interface KpiCardProps {
   hue?: ChipHue
   /** Change against the previous period; `good` colours it (null = grey). */
   change?: { text: string; good: boolean | null } | null
-  /** One grey line when there is no change to show. */
+  /** One short grey word or two when there is no change to show (optional). */
   hint?: string
-  /** The list behind the number ("View more"). */
+  /** The list behind the number (a round arrow in the corner). */
   to?: string
   /** Red figure: late or unacknowledged work above zero. */
   alert?: boolean
@@ -136,9 +136,10 @@ export function KpiCard({
         >
           <CountUp value={value} />
         </div>
-        <div className="mt-1 min-h-4 text-xs tabular-nums">
+        <div className="mt-auto flex min-h-8 items-end justify-between gap-2 pt-1 text-xs tabular-nums">
           {change ? (
             <span
+              title="vs previous period"
               className={cn(
                 'font-medium',
                 change.good === null
@@ -149,26 +150,26 @@ export function KpiCard({
               )}
             >
               {change.text}
-              <span className="text-muted font-normal"> vs previous period</span>
+              <span className="sr-only"> vs previous period</span>
             </span>
           ) : (
-            hint && <span className="text-muted">{hint}</span>
+            <span className="text-muted">{hint}</span>
           )}
-        </div>
-        {to && (
-          <div className="mt-auto pt-4">
+          {/* Council 21/12 (comment 9): the list behind the number is a round arrow, no "View more" words. */}
+          {to && (
             <Link
               to={to}
-              className="border-rule text-muted hover:text-ink group flex items-center justify-between border-t pt-3 text-xs font-medium transition-colors duration-150"
+              aria-label={`Open ${label}`}
+              title={`Open ${label}`}
+              className="bump text-muted hover:text-ink group grid size-8 flex-none place-items-center rounded-full transition-colors duration-150"
             >
-              View more
               <Icon
                 name="arrowRight"
                 className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
               />
             </Link>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </Rise>
   )

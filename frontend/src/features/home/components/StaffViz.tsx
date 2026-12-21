@@ -94,29 +94,37 @@ export function CasePipeline({ cases }: { cases: CaseSummary[] }) {
           >
             <Link
               to={s.to}
+              title={s.hint}
               className={cn(
                 'card-soft card-hover rounded-card flex h-full flex-col p-4',
                 hot && 'border-accent/40! shadow-[0_0_0_3px_rgb(47_111_237/0.12)]',
               )}
             >
+              {/* Council 21/12: an icon tile (blue = the staff's own step), the stage, the number, a red pill for late */}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-faint text-[11px] font-semibold tracking-[0.08em] uppercase">
-                  {i + 1} · {s.yours ? 'yours' : 'technician'}
-                </span>
-                <Icon name={s.icon} className={cn('size-4', hot ? 'text-accent' : 'text-faint')} />
-              </div>
-              <div className="mt-2 text-[15px] font-semibold">{s.label}</div>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="text-[32px] leading-9 font-semibold tracking-[-0.03em] tabular-nums">
-                  <CountUp value={count} />
+                <span
+                  className={cn(
+                    'grid size-9 flex-none place-items-center rounded-xl',
+                    s.yours ? 'bg-accent-soft text-accent-ink' : 'bg-active text-muted',
+                  )}
+                >
+                  <Icon name={s.icon} className="size-[18px]" />
                 </span>
                 {late > 0 && (
-                  <span className="text-negative text-xs font-medium tabular-nums">
-                    {late} overdue
+                  <span
+                    title="Overdue"
+                    className="bg-pill-negative-bg text-pill-negative-ink flex h-6 items-center gap-1 rounded-full px-2 text-xs font-semibold tabular-nums"
+                  >
+                    <Icon name="clock" className="size-3.5" />
+                    {late}
+                    <span className="sr-only">overdue</span>
                   </span>
                 )}
               </div>
-              <div className="text-muted text-xs">{s.hint}</div>
+              <div className="mt-3 text-[15px] font-semibold">{s.label}</div>
+              <span className="text-[32px] leading-9 font-semibold tracking-[-0.03em] tabular-nums">
+                <CountUp value={count} />
+              </span>
               {/* how full this stage is, against the fullest one; the overdue share of it in red */}
               <div className="bg-rule mt-3 h-1.5 overflow-hidden rounded-full">
                 <motion.div
@@ -173,11 +181,11 @@ export function UrgencyMix({ cases, now }: { cases: CaseSummary[]; now: number }
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-baseline justify-between">
+      <div className="flex items-baseline gap-2">
         <span className="text-[32px] leading-9 font-semibold tabular-nums">
           <CountUp value={total} />
         </span>
-        <span className="text-muted text-xs">open in your buildings</span>
+        <span className="text-muted text-xs">open</span>
       </div>
       <div className="bg-rule flex h-3.5 overflow-hidden rounded-full">
         {URGENCY_ORDER.map((u, i) => {
@@ -212,14 +220,19 @@ export function UrgencyMix({ cases, now }: { cases: CaseSummary[]; now: number }
           to={`${paths.cases}?tab=all&sort=oldest`}
           className="well hover:text-accent-ink flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-[13px] transition-colors"
         >
-          <span className="min-w-0">
-            <span className="text-muted block text-[11px]">Oldest open</span>
-            <span className="block truncate font-medium">{oldest.title}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <Icon name="clock" className="text-muted size-4" />
+            <span className="sr-only">Oldest open:</span>
+            <span className="truncate font-medium">{oldest.title}</span>
           </span>
           <span
-            className={cn('flex-none tabular-nums', days >= 3 ? 'text-negative' : 'text-muted')}
+            title="Open for"
+            className={cn(
+              'flex-none font-semibold tabular-nums',
+              days >= 3 ? 'text-negative' : 'text-muted',
+            )}
           >
-            {days === 0 ? 'today' : `${days} d`}
+            {days === 0 ? 'Today' : `${days} d`}
           </span>
         </Link>
       )}

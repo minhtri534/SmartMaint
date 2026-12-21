@@ -9,6 +9,7 @@ import {
   EmptyBlock,
   ErrorBlock,
   Icon,
+  type IconName,
   LoadingBlock,
 } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
@@ -20,13 +21,24 @@ import type { AppNotification } from '../types'
 
 /** How many of the newest notifications the dropdown shows; "View all" opens the rest. */
 const LATEST = 6
-const DAY = 24 * 60 * 60 * 1000
 
 /** The case to open. Old rows have no caseId, but their text carries the case code, which is built from the id. */
 function caseIdOf(n: AppNotification) {
   if (n.caseId) return n.caseId
   const code = /\bCS-(\d{6,})\b/.exec(n.details)
   return code ? Number(code[1]) : null
+}
+
+/** Council 21/12 (comment 9): what the notification is about, as an icon tile instead of reading the text. */
+function kindOf(n: AppNotification): { icon: IconName; tile: string } {
+  const text = n.details.toLowerCase()
+  if (text.includes('emergency'))
+    return { icon: 'siren', tile: 'bg-pill-negative-bg text-pill-negative-ink' }
+  if (text.includes('maintenance plan') || text.includes('preventive'))
+    return { icon: 'calendar', tile: 'bg-chip-green/12 text-chip-green' }
+  if (text.includes('setup request')) return { icon: 'swap', tile: 'bg-active text-muted' }
+  if (caseIdOf(n) !== null) return { icon: 'requests', tile: 'bg-accent-soft text-accent-ink' }
+  return { icon: 'bell', tile: 'bg-active text-muted' }
 }
 
 /**
@@ -75,7 +87,7 @@ export function NotificationBell({ className }: { className: string }) {
         onRetry={() => void notifications.refetch()}
       />
     ) : items.length === 0 ? (
-      <EmptyBlock>Nothing yet. Changes to your cases show up here.</EmptyBlock>
+      <EmptyBlock>No notifications yet.</EmptyBlock>
     ) : (
       <ul className="flex flex-col gap-0.5">
         {items.slice(0, limit).map((n) => (
@@ -95,16 +107,15 @@ export function NotificationBell({ className }: { className: string }) {
     <button
       type="button"
       onClick={markAll}
-      className="text-accent-ink flex-none text-[13px] font-medium hover:underline"
+      aria-label="Mark all as read"
+      title="Mark all as read"
+      className="text-accent-ink hover:bg-active grid size-8 flex-none place-items-center rounded-full transition-colors duration-150"
     >
-      Mark all as read
+      <Icon name="checkCircle" className="size-[18px]" />
     </button>
   )
 
   const total = notifications.data?.totalCount ?? 0
-  const today = items.filter(
-    (n) => notifications.dataUpdatedAt - new Date(n.sentAt).getTime() < DAY,
-  ).length
 
   return (
     <>
@@ -139,7 +150,18 @@ export function NotificationBell({ className }: { className: string }) {
               className="card-soft absolute top-full right-0 z-40 mt-2 w-[min(380px,calc(100vw-32px))] rounded-2xl"
             >
               <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">
-                <h2 className="text-sm font-semibold">Notifications</h2>
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  Notifications
+                  {unseen > 0 && (
+                    <span
+                      title="New"
+                      className="bg-accent text-on-accent grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] tabular-nums"
+                    >
+                      {unseen}
+                      <span className="sr-only">new</span>
+                    </span>
+                  )}
+                </h2>
                 {markAllButton}
               </div>
               <div className="max-h-[min(60vh,380px)] overflow-y-auto px-1.5 pb-1.5">
@@ -172,11 +194,7 @@ export function NotificationBell({ className }: { className: string }) {
         onClose={() => setAllOpen(false)}
         wide
         title="Notifications"
-        description={
-          total > items.length
-            ? `The latest ${items.length} of ${total}`
-            : `${today} in the last 24 hours`
-        }
+        description={total > items.length ? `${items.length} / ${total}` : undefined}
       >
         {/* the browser focuses this list when the popup opens: no ring around the whole list */}
         <div className="max-h-[56vh] overflow-y-auto outline-none">
@@ -205,12 +223,15 @@ function Row({
   onOpenCase: () => void
 }) {
   const caseId = caseIdOf(n)
+  const kind = kindOf(n)
   const body = (
     <>
       <span
         aria-hidden="true"
-        className={cn('mt-[7px] size-2 flex-none rounded-full', isNew && 'bg-accent')}
-      />
+        className={cn('grid size-8 flex-none place-items-center rounded-lg', kind.tile)}
+      >
+        <Icon name={kind.icon} className="size-4" />
+      </span>
       <span className="min-w-0 flex-1">
         <span
           className={cn(
@@ -230,6 +251,9 @@ function Row({
           {formatRelative(n.sentAt)}
         </time>
       </span>
+      {isNew && (
+        <span aria-hidden="true" className="bg-accent mt-[7px] size-2 flex-none rounded-full" />
+      )}
     </>
   )
   const row = 'flex gap-2.5 rounded-xl px-2.5 py-2'
