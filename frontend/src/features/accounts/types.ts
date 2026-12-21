@@ -137,3 +137,11 @@ export interface BuildingOption {
   id: number
   name: string
 }
+
+/** Council 21/12: who holds the two staff places of a building (GET /api/accounts/building-staff). */
+export interface BuildingStaff {
+  buildingId: number
+  buildingName: string
+  primary: { id: number; fullName: string } | null
+  backup: { id: number; fullName: string } | null
+}

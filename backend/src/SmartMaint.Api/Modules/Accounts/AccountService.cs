@@ -7,6 +7,7 @@ using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Core;
+using SmartMaint.Api.Entities.Maintenance;
 using SmartMaint.Api.Modules.Accounts.Dtos;
 using SmartMaint.Api.Modules.Audit;
 using SmartMaint.Api.Modules.Audit.Dtos;
@@ -154,6 +155,23 @@ internal sealed class AccountService(
         return await GetAsync(id, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<BuildingStaffResponse>> GetBuildingStaffAsync(CancellationToken cancellationToken)
+    {
+        var rows = await db.StaffBuildingAssignments.AsNoTracking()
+            .Select(a => new { a.BuildingId, a.IsPrimary, a.StaffId, a.Staff.FullName })
+            .ToListAsync(cancellationToken);
+        var buildings = await db.Buildings.AsNoTracking().Where(b => b.DeletedAt == null).OrderBy(b => b.Name)
+            .Select(b => new { b.Id, b.Name }).ToListAsync(cancellationToken);
+        return buildings.Select(b =>
+        {
+            var primary = rows.FirstOrDefault(r => r.BuildingId == b.Id && r.IsPrimary);
+            var backup = rows.FirstOrDefault(r => r.BuildingId == b.Id && !r.IsPrimary);
+            return new BuildingStaffResponse(b.Id, b.Name,
+                primary is null ? null : new StaffRef(primary.StaffId, primary.FullName),
+                backup is null ? null : new StaffRef(backup.StaffId, backup.FullName));
+        }).ToList();
+    }
+
     // ----- DLG-16 actions ---------------------------------------------------------------------------------------
 
     public Task<AccountDetailResponse> DeactivateAsync(long id, CancellationToken cancellationToken) =>
@@ -165,6 +183,40 @@ internal sealed class AccountService(
             {
                 throw AccountErrors.OpenWork(openCases);
             }
+
+            // Council 21/12: nobody leaves work behind. A technician named on a running maintenance plan would still get
+            // its work orders; a primary staff member or the last manager would leave a building without one.
+            var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+            var plan = await db.MaintenanceWorkOrderAssets
+                .Where(a => a.TechnicianId == id && (a.EndTime == null || a.EndTime >= today)
+                            && (a.WorkOrderDetail.Trigger.Status == TriggerStatus.Active
+                                || a.WorkOrderDetail.Trigger.Status == TriggerStatus.Paused
+                                || a.WorkOrderDetail.Trigger.Status == TriggerStatus.PendingApproval))
+                .Select(a => a.WorkOrderDetail.Trigger.Name)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (plan is not null)
+            {
+                throw AccountErrors.InPlan(plan);
+            }
+
+            var primaryOf = await db.StaffBuildingAssignments
+                .Where(a => a.StaffId == id && a.IsPrimary).Select(a => a.Building.Name).FirstOrDefaultAsync(cancellationToken);
+            if (primaryOf is not null)
+            {
+                throw AccountErrors.PrimaryLeaves(primaryOf);
+            }
+
+            var managed = await db.ManagerBuildingAssignments.Where(a => a.ManagerId == id).Select(a => a.BuildingId)
+                .ToListAsync(cancellationToken);
+            var alone = await LastManagerOfAsync(id, managed, cancellationToken);
+            if (alone is not null)
+            {
+                throw AccountErrors.LastManager(alone);
+            }
+
+            // a backup leaves the building with the account: an inactive account handles nothing
+            db.StaffBuildingAssignments.RemoveRange(
+                await db.StaffBuildingAssignments.Where(a => a.StaffId == id).ToListAsync(cancellationToken));
 
             account.Status = UserStatus.Deactivated;
         }, cancellationToken);
@@ -345,17 +397,51 @@ internal sealed class AccountService(
         Staff staff, IReadOnlyList<BuildingAssignmentRequest> wanted, CancellationToken cancellationToken)
     {
         var current = await db.StaffBuildingAssignments.Where(a => a.StaffId == staff.Id).ToListAsync(cancellationToken);
+
+        // Council 21/12: a building has one primary and at most one backup staff member. The primary cannot simply leave a
+        // building: the admin chooses the new primary first (which takes the place), so the building is never left
+        // without one.
+        var leftAsPrimary = current
+            .Where(a => a.IsPrimary && !wanted.Any(w => w.BuildingId == a.BuildingId && w.IsPrimary))
+            .Select(a => a.BuildingId).ToList();
+        if (leftAsPrimary.Count > 0)
+        {
+            var name = await db.Buildings.Where(b => leftAsPrimary.Contains(b.Id)).Select(b => b.Name).FirstAsync(cancellationToken);
+            throw AccountErrors.PrimaryLeaves(name);
+        }
+
         db.StaffBuildingAssignments.RemoveRange(current.Where(a => wanted.All(w => w.BuildingId != a.BuildingId)));
 
-        // One primary staff member per building (E8): the new primary replaces the old one, which is saved first (unique
-        // index; the caller's transaction keeps the two saves together).
-        var primaryOf = wanted.Where(w => w.IsPrimary).Select(w => w.BuildingId).ToList();
-        var replaced = await db.StaffBuildingAssignments
-            .Where(a => primaryOf.Contains(a.BuildingId) && a.IsPrimary && a.StaffId != staff.Id)
+        // Who already holds the places this staff member takes. A new primary replaces the old one, who becomes the backup
+        // when that place is free (or is the one this staff member leaves), else leaves the building. A new backup
+        // replaces the old backup, who leaves the building. Saved first (unique index; the caller's transaction keeps the
+        // saves together).
+        var buildingIds = wanted.Select(w => w.BuildingId).ToList();
+        var others = await db.StaffBuildingAssignments
+            .Where(a => buildingIds.Contains(a.BuildingId) && a.StaffId != staff.Id)
             .ToListAsync(cancellationToken);
-        if (replaced.Count > 0)
+        var changed = false;
+        foreach (var w in wanted)
         {
-            replaced.ForEach(a => a.IsPrimary = false);
+            var oldPrimary = others.SingleOrDefault(a => a.BuildingId == w.BuildingId && a.IsPrimary);
+            var oldBackup = others.SingleOrDefault(a => a.BuildingId == w.BuildingId && !a.IsPrimary);
+            if (w.IsPrimary)
+            {
+                if (oldPrimary is null) continue;
+                // the old primary moves to the backup place, which this staff member frees if they held it
+                if (oldBackup is not null) db.StaffBuildingAssignments.Remove(oldBackup);
+                oldPrimary.IsPrimary = false;
+                changed = true;
+            }
+            else if (oldBackup is not null)
+            {
+                db.StaffBuildingAssignments.Remove(oldBackup);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
             await db.SaveChangesAsync(cancellationToken);
         }
 
@@ -377,11 +463,30 @@ internal sealed class AccountService(
         Manager manager, IReadOnlyList<BuildingAssignmentRequest> wanted, CancellationToken cancellationToken)
     {
         var current = await db.ManagerBuildingAssignments.Where(a => a.ManagerId == manager.Id).ToListAsync(cancellationToken);
-        db.ManagerBuildingAssignments.RemoveRange(current.Where(a => wanted.All(w => w.BuildingId != a.BuildingId)));
+        var leaving = current.Where(a => wanted.All(w => w.BuildingId != a.BuildingId)).ToList();
+        // Council 21/12: a building that has a manager keeps at least one active manager (approvals stop otherwise).
+        var alone = await LastManagerOfAsync(manager.Id, leaving.Select(a => a.BuildingId).ToList(), cancellationToken);
+        if (alone is not null)
+        {
+            throw AccountErrors.LastManager(alone);
+        }
+
+        db.ManagerBuildingAssignments.RemoveRange(leaving);
         foreach (var w in wanted.Where(w => current.All(a => a.BuildingId != w.BuildingId)))
         {
             db.ManagerBuildingAssignments.Add(new ManagerBuildingAssignment { Manager = manager, BuildingId = w.BuildingId });
         }
+    }
+
+    /// <summary>The name of a building (of <paramref name="buildingIds"/>) that would have no active manager left.</summary>
+    private async Task<string?> LastManagerOfAsync(long managerId, IReadOnlyList<long> buildingIds, CancellationToken cancellationToken)
+    {
+        if (buildingIds.Count == 0) return null;
+        return await db.Buildings
+            .Where(b => buildingIds.Contains(b.Id) && b.DeletedAt == null && !db.ManagerBuildingAssignments.Any(
+                a => a.BuildingId == b.Id && a.ManagerId != managerId && a.Manager.Status == UserStatus.Active))
+            .Select(b => b.Name)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     private async Task<IReadOnlyList<BuildingAssignmentRequest>> EnsureBuildingsAsync(

@@ -447,4 +447,133 @@ public sealed class AccountServiceTests : IDisposable
         Assert.Equal("duc.new@test.local", _db.Accounts.Single(a => a.Id == id).Email);
         Assert.Equal(id, _db.AuditLogs.Single(a => a.Operation == AuditOperation.Update).TargetId);
     }
+
+    // ----- Council 21/12: one primary + at most one backup per building, nobody leaves work behind -----
+
+    private async Task<long> StaffAsync(string name, bool? primary) => await CreateAsync(new(name,
+        $"{name.Replace(" ", "").ToLowerInvariant()}@test.local", null, UserRole.Staff, null, null,
+        primary is { } p ? [new BuildingAssignmentRequest(_towerA.Id, p)] : []));
+
+    private Task<AccountDetailResponse> PlaceAsync(long id, string name, bool? primary) => _sut.UpdateAsync(id,
+        new UpdateAccountRequest(name, $"{name.Replace(" ", "").ToLowerInvariant()}@test.local", null, null, null,
+            primary is { } p ? [new BuildingAssignmentRequest(_towerA.Id, p)] : []), default);
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Update_NewBackup_ReplacesTheOldBackupWhoLeavesTheBuilding()
+    {
+        await StaffAsync("Staff One", true);
+        var oldBackup = await StaffAsync("Staff Two", false);
+        var newcomer = await StaffAsync("Staff Three", null);
+
+        await PlaceAsync(newcomer, "Staff Three", false);
+
+        Assert.Empty((await _sut.GetAsync(oldBackup, default)).Buildings);
+        var place = Assert.Single(await _sut.GetBuildingStaffAsync(default));
+        Assert.Equal("Staff One", place.Primary!.FullName);
+        Assert.Equal("Staff Three", place.Backup!.FullName);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Update_NewPrimaryFromOutside_OldPrimaryBecomesBackupAndOldBackupLeaves()
+    {
+        var oldPrimary = await StaffAsync("Staff One", true);
+        var oldBackup = await StaffAsync("Staff Two", false);
+        var newcomer = await StaffAsync("Staff Three", null);
+
+        await PlaceAsync(newcomer, "Staff Three", true);
+
+        var place = Assert.Single(await _sut.GetBuildingStaffAsync(default));
+        Assert.Equal(newcomer, place.Primary!.Id);
+        Assert.Equal(oldPrimary, place.Backup!.Id);
+        Assert.Empty((await _sut.GetAsync(oldBackup, default)).Buildings);
+        Assert.Equal(2, _db.StaffBuildingAssignments.Count());
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Update_PrimaryLeavesTheBuildingOrStepsDown_Throws()
+    {
+        var primary = await StaffAsync("Staff One", true);
+
+        Assert.Equal("account.primary_leaves", await ErrorCodeAsync(() => PlaceAsync(primary, "Staff One", null)));
+        Assert.Equal("account.primary_leaves", await ErrorCodeAsync(() => PlaceAsync(primary, "Staff One", false)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Deactivate_PrimaryStaff_Throws()
+    {
+        var primary = await StaffAsync("Staff One", true);
+
+        Assert.Equal("account.primary_leaves", await ErrorCodeAsync(() => _sut.DeactivateAsync(primary, default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Deactivate_BackupStaff_LeavesTheBuilding()
+    {
+        await StaffAsync("Staff One", true);
+        var backup = await StaffAsync("Staff Two", false);
+
+        Assert.Equal(UserStatus.Deactivated, (await _sut.DeactivateAsync(backup, default)).Status);
+        Assert.Null(Assert.Single(await _sut.GetBuildingStaffAsync(default)).Backup);
+    }
+
+    private Task<long> ManagerAsync(string email) => CreateAsync(new("Manager " + email[..2], email, null, UserRole.Manager, null, null,
+        [new BuildingAssignmentRequest(_towerA.Id, false)]));
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Deactivate_OnlyManagerOfABuilding_Throws()
+    {
+        var manager = await ManagerAsync("m1@test.local");
+
+        Assert.Equal("account.last_manager", await ErrorCodeAsync(() => _sut.DeactivateAsync(manager, default)));
+        Assert.Equal("account.last_manager", await ErrorCodeAsync(() => _sut.UpdateAsync(manager,
+            new UpdateAccountRequest("Manager m1", "m1@test.local", null, null, null, []), default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Deactivate_ManagerWithASecondActiveManager_Works()
+    {
+        var first = await ManagerAsync("m1@test.local");
+        await ManagerAsync("m2@test.local");
+
+        Assert.Equal(UserStatus.Deactivated, (await _sut.DeactivateAsync(first, default)).Status);
+    }
+
+    private async Task NameOnPlanAsync(long technicianId, TriggerStatus status, DateOnly? end)
+    {
+        var trigger = new MaintenanceTrigger { Name = "Quarterly AC service", Status = status, StartDate = new DateOnly(2026, 11, 1) };
+        var detail = new MaintenanceWorkOrderDetail { Trigger = trigger };
+        _db.AddRange(trigger, detail, new MaintenanceWorkOrderAsset
+        {
+            WorkOrderDetail = detail, AssetId = 1, TechnicianId = technicianId, StartTime = new DateOnly(2026, 11, 1), EndTime = end,
+        });
+        await _db.SaveChangesAsync();
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Deactivate_TechnicianOnARunningPlan_Throws()
+    {
+        var id = await CreateAsync(NewTechnician());
+        await NameOnPlanAsync(id, TriggerStatus.Active, null);
+
+        Assert.Equal("account.in_plan", await ErrorCodeAsync(() => _sut.DeactivateAsync(id, default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Deactivate_TechnicianOnAPlanThatEndedYesterdayOrWasArchived_Works()
+    {
+        var id = await CreateAsync(NewTechnician());
+        await NameOnPlanAsync(id, TriggerStatus.Active, new DateOnly(2026, 11, 1));
+        await NameOnPlanAsync(id, TriggerStatus.Archived, null);
+
+        Assert.Equal(UserStatus.Deactivated, (await _sut.DeactivateAsync(id, default)).Status);
+    }
 }

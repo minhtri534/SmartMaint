@@ -155,8 +155,11 @@ public abstract class CaseTestBase : IDisposable
     }
 
     /// <summary>Approve (the work order form) giving the case to <paramref name="technician"/> (default: Technician).</summary>
+    // Council 21/12: a technician cannot have two jobs at the same time, so each approval gets its own two-hour slot.
+    private int _slots;
+
     protected ApproveCaseRequest Approval(CasePriority urgency = CasePriority.Normal, Account? technician = null) =>
-        new(urgency, (technician ?? Technician).Id, PlannedStartAt: Clock.GetUtcNow().AddHours(1));
+        new(urgency, (technician ?? Technician).Id, PlannedStartAt: Clock.GetUtcNow().AddHours(1 + 2 * _slots++));
 
     /// <summary>The Edit form filled in with the case as it is (tests change what they need with "with").</summary>
     protected static EditCaseRequest EditOf(CaseDetailResponse c) => new(

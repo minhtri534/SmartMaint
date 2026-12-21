@@ -24,7 +24,11 @@ public interface IAccountService
     /// <summary>ADM-03 edit.</summary>
     Task<AccountDetailResponse> UpdateAsync(long id, UpdateAccountRequest request, CancellationToken cancellationToken);
 
-    /// <summary>DLG-16. Blocked for yourself, for the last active admin and for a technician holding open cases.</summary>
+    /// <summary>Council 21/12: every building with its primary and backup staff member (for the account form).</summary>
+    Task<IReadOnlyList<BuildingStaffResponse>> GetBuildingStaffAsync(CancellationToken cancellationToken);
+
+    /// <summary>DLG-16. Blocked for yourself, the last active admin, a technician holding open cases or named on a running plan, a
+    /// primary staff member and the last active manager of a building.</summary>
     Task<AccountDetailResponse> DeactivateAsync(long id, CancellationToken cancellationToken);
 
     Task<AccountDetailResponse> ReactivateAsync(long id, CancellationToken cancellationToken);

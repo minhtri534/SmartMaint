@@ -73,3 +73,8 @@ public sealed record AdminOverviewResponse(
     int LockedNow,
     int MustChangePassword,
     IReadOnlyList<AuditLogResponse> RecentActivity);
+
+/// <summary>Council 21/12: who holds the two staff places of a building.</summary>
+public sealed record BuildingStaffResponse(long BuildingId, string BuildingName, StaffRef? Primary, StaffRef? Backup);
+
+public sealed record StaffRef(long Id, string FullName);

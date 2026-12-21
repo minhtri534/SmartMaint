@@ -19,13 +19,20 @@ import {
   LinkButton,
   LoadingBlock,
   PageHeader,
+  Segmented,
   Select,
   TextField,
 } from '@/shared/ui'
 import { applyFieldErrors } from '@/shared/utils/apply-field-errors'
 import { accountsApi } from '../api'
 import { TemporaryPasswordDialog } from '../components/TemporaryPasswordDialog'
-import { useAccount, useAccountMutation, useBuildingOptions, useSpecialties } from '../hooks'
+import {
+  useAccount,
+  useAccountMutation,
+  useBuildingOptions,
+  useBuildingStaff,
+  useSpecialties,
+} from '../hooks'
 import {
   accountSchema,
   blank,
@@ -33,7 +40,7 @@ import {
   toRoleDetails,
   type AccountFormValues,
 } from '../schemas'
-import type { AccountDetail, BuildingOption, SpecialtyRef } from '../types'
+import type { AccountDetail, BuildingOption, BuildingStaff, SpecialtyRef } from '../types'
 
 type Mode = 'create' | 'edit'
 
@@ -47,18 +54,33 @@ export function AccountFormPage({ mode }: { mode: Mode }) {
   const needsAccount = mode !== 'create'
   const account = useAccount(Number(id), needsAccount)
   const buildings = useBuildingOptions()
+  const buildingStaff = useBuildingStaff()
   const specialties = useSpecialties()
 
-  if ((needsAccount && account.isPending) || buildings.isPending || specialties.isPending)
+  if (
+    (needsAccount && account.isPending) ||
+    buildings.isPending ||
+    buildingStaff.isPending ||
+    specialties.isPending
+  )
     return <LoadingBlock rows={6} />
-  const error = (needsAccount ? account.error : null) ?? buildings.error ?? specialties.error
+  const error =
+    (needsAccount ? account.error : null) ??
+    buildings.error ??
+    buildingStaff.error ??
+    specialties.error
   if (error) {
     return (
       <ErrorBlock
         what="the form"
         message={error.message}
         onRetry={() =>
-          void Promise.all([account.refetch(), buildings.refetch(), specialties.refetch()])
+          void Promise.all([
+            account.refetch(),
+            buildings.refetch(),
+            buildingStaff.refetch(),
+            specialties.refetch(),
+          ])
         }
       />
     )
@@ -69,6 +91,7 @@ export function AccountFormPage({ mode }: { mode: Mode }) {
       mode={mode}
       account={needsAccount ? account.data! : null}
       buildings={buildings.data!}
+      buildingStaff={buildingStaff.data!}
       specialties={specialties.data!}
     />
   )
@@ -97,11 +120,13 @@ function AccountForm({
   mode,
   account,
   buildings,
+  buildingStaff,
   specialties,
 }: {
   mode: Mode
   account: AccountDetail | null
   buildings: BuildingOption[]
+  buildingStaff: BuildingStaff[]
   specialties: SpecialtyRef[]
 }) {
   const navigate = useNavigate()
@@ -225,6 +250,8 @@ function AccountForm({
           control={control}
           errors={errors}
           buildings={buildings}
+          buildingStaff={buildingStaff}
+          accountId={account?.id ?? null}
           specialties={[
             ...specialties,
             ...(account?.specialties.filter((s) => !specialties.some((o) => o.id === s.id)) ?? []),
@@ -259,6 +286,8 @@ interface RoleDetailsProps {
   control: ReturnType<typeof useForm<AccountFormValues>>['control']
   errors: ReturnType<typeof useForm<AccountFormValues>>['formState']['errors']
   buildings: BuildingOption[]
+  buildingStaff: BuildingStaff[]
+  accountId: number | null
   specialties: SpecialtyRef[]
 }
 
@@ -269,9 +298,12 @@ function RoleDetailsCard({
   control,
   errors,
   buildings,
+  buildingStaff,
+  accountId,
   specialties,
 }: RoleDetailsProps) {
   const chosenBuildings = useWatch({ control, name: 'buildingIds' })
+  const { field: primaryField } = useController({ control, name: 'primaryBuildingIds' })
 
   if (role === 'admin' || role === 'customer') return null
 
@@ -302,7 +334,7 @@ function RoleDetailsCard({
       title="Buildings"
       description={
         role === 'staff'
-          ? 'Staff handle the cases of these buildings. One primary staff member per building: choosing one here replaces the current one.'
+          ? 'Each building has one primary and at most one backup staff member. Taking a place that is held replaces that person.'
           : 'The manager sees the cases and plans of these buildings.'
       }
     >
@@ -313,7 +345,7 @@ function RoleDetailsCard({
           return (
             <li
               key={b.id}
-              className="border-rule flex items-center justify-between gap-3 border-b py-2.5 last:border-0"
+              className="border-rule flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-2.5 last:border-0"
             >
               <label className="flex items-center gap-2 text-sm">
                 <input
@@ -324,16 +356,27 @@ function RoleDetailsCard({
                 />
                 {b.name}
               </label>
+              {role === 'staff' && chosen && (
+                <Segmented
+                  label={`Place in ${b.name}`}
+                  options={STAFF_PLACES}
+                  value={primaryField.value.includes(id) ? 'primary' : 'backup'}
+                  onChange={(place) =>
+                    primaryField.onChange(
+                      place === 'primary'
+                        ? [...primaryField.value.filter((x) => x !== id), id]
+                        : primaryField.value.filter((x) => x !== id),
+                    )
+                  }
+                />
+              )}
               {role === 'staff' && (
-                <label className={`flex items-center gap-2 text-sm ${chosen ? '' : 'text-muted'}`}>
-                  <input
-                    type="checkbox"
-                    value={id}
-                    className="accent-primary size-4"
-                    {...register('primaryBuildingIds')}
-                  />
-                  Primary
-                </label>
+                <PlaceNote
+                  staff={buildingStaff.find((x) => x.buildingId === b.id)}
+                  accountId={accountId}
+                  chosen={chosen}
+                  primary={chosen && primaryField.value.includes(id)}
+                />
               )}
             </li>
           )
@@ -397,5 +440,50 @@ function SpecialtyPicker({
         </Select>
       )}
     </div>
+  )
+}
+
+const STAFF_PLACES = [
+  { value: 'primary', label: 'Primary' },
+  { value: 'backup', label: 'Backup' },
+] as const
+
+/**
+ * Council 21/12: who holds the building's two places now, and what saving this form does to them (who is replaced,
+ * who leaves). The rules are checked again on the server.
+ */
+function PlaceNote({
+  staff,
+  accountId,
+  chosen,
+  primary,
+}: {
+  staff: BuildingStaff | undefined
+  accountId: number | null
+  chosen: boolean
+  primary: boolean
+}) {
+  if (!staff) return null
+  const holder = (p: BuildingStaff['primary']) => (p && p.id !== accountId ? p : null)
+  const oldPrimary = holder(staff.primary)
+  const oldBackup = holder(staff.backup)
+  const wasPrimary = staff.primary?.id === accountId && accountId !== null
+
+  let warning: string | null = null
+  if (wasPrimary && (!chosen || !primary)) {
+    warning = 'This person is the primary here: choose another primary for this building first.'
+  } else if (chosen && primary && oldPrimary) {
+    warning = `Replaces ${oldPrimary.fullName} as primary; ${oldPrimary.fullName} becomes the backup${
+      oldBackup ? ` and ${oldBackup.fullName} leaves this building` : ''
+    }.`
+  } else if (chosen && !primary && oldBackup) {
+    warning = `Replaces ${oldBackup.fullName} as backup; ${oldBackup.fullName} leaves this building.`
+  }
+
+  return (
+    <p className="text-muted basis-full pl-6 text-xs">
+      Primary: {staff.primary?.fullName ?? 'none'} · Backup: {staff.backup?.fullName ?? 'none'}
+      {warning && <span className="text-warning block pt-0.5">{warning}</span>}
+    </p>
   )
 }
