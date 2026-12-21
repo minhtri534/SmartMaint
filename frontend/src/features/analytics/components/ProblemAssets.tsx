@@ -1,7 +1,8 @@
 import { Link } from 'react-router'
 import { assetDetailPath } from '@/app/paths'
 import { TreeTile } from '@/features/facilities/components/TreeLook'
-import { EmptyBlock } from '@/shared/ui'
+import { assetTypeIcon } from '@/features/maintenance/look'
+import { EmptyBlock, Icon } from '@/shared/ui'
 import type { Failures } from '../types'
 import { KpiPill } from './KpiPill'
 
@@ -12,9 +13,12 @@ import { KpiPill } from './KpiPill'
 export function ProblemAssets({
   assets,
   limit,
+  moreTo,
 }: {
   assets: Failures['problemAssets']
   limit?: number
+  /** Where "+N more" leads (the full list). */
+  moreTo?: string
 }) {
   if (assets.length === 0) return <EmptyBlock>No asset was repaired.</EmptyBlock>
   const shown = limit ? assets.slice(0, limit) : assets
@@ -26,7 +30,7 @@ export function ProblemAssets({
           key={a.id}
           className="border-rule flex items-center gap-3 border-b py-2.5 first:pt-0 last:border-0 last:pb-0"
         >
-          <TreeTile icon="box" />
+          <TreeTile icon={assetTypeIcon(a.typeName)} />
           <Link
             to={assetDetailPath(a.id)}
             title={`${a.typeName} · ${a.location}`}
@@ -52,7 +56,20 @@ export function ProblemAssets({
           </span>
         </li>
       ))}
-      {more > 0 && <li className="text-muted pt-2.5 text-xs">+{more} more</li>}
+      {more > 0 && (
+        <li className="pt-2.5 text-xs">
+          {moreTo ? (
+            <Link
+              to={moreTo}
+              className="text-muted hover:text-ink flex items-center gap-1 font-medium tabular-nums"
+            >
+              +{more} more <Icon name="arrowRight" className="size-3.5" />
+            </Link>
+          ) : (
+            <span className="text-muted">+{more} more</span>
+          )}
+        </li>
+      )}
     </ul>
   )
 }

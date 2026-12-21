@@ -63,7 +63,7 @@ export function WeekGrid({
       {technicians.length > SHOWN_ROWS && (
         <div>
           <Button variant="ghost" className="-ml-3" onClick={() => setAll(!all)}>
-            {all ? 'Show less' : `+${technicians.length - SHOWN_ROWS} more`}
+            {all ? 'Less' : `+${technicians.length - SHOWN_ROWS} more`}
           </Button>
         </div>
       )}
