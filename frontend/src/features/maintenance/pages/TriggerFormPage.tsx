@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Link, useNavigate, useParams } from 'react-router'
 import { planDetailPath, planTriggerPath } from '@/app/paths'
+import { TreePill } from '@/features/facilities'
 import {
   Alert,
   Button,
@@ -172,19 +173,20 @@ function TriggerForm({
           </Link>
         }
         title={t ? `Edit trigger ${index}` : 'New trigger'}
-        description={`Saving sends the plan back to the building manager. The plan runs from ${formatDate(p.startDate)}${p.endDate ? ` to ${formatDate(p.endDate)}` : ', no end'}.`}
+        description={
+          <span className="flex flex-wrap items-center gap-1.5">
+            <TreePill
+              icon="calendar"
+              value={`${formatDate(p.startDate)} – ${p.endDate ? formatDate(p.endDate) : 'no end'}`}
+              label="Plan runs"
+            />
+          </span>
+        }
       />
-      <FormSection
-        title={`Trigger ${index}`}
-        description="The maintenance of one asset type: its checklist, how often and which assets. One work order per asset at each due day."
-      >
+      <FormSection title={`Trigger ${index}`}>
         <TriggerFields form={form} types={types} checklists={checklists} />
       </FormSection>
-      <FormSection
-        wide
-        title="Assets and locations"
-        description="Choose the location, then its asset, and the dates. The technician opens once the row is complete; empty means you assign each work order."
-      >
+      <FormSection wide title="Assets">
         <TriggerAssetRows
           form={form}
           technicians={technicians}
@@ -200,7 +202,7 @@ function TriggerForm({
           Back
         </LinkButton>
         <Button type="submit" variant="primary" loading={save.isPending}>
-          Save and send for approval
+          Send for approval
         </Button>
       </FormActions>
     </form>

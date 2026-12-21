@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { caseDetailPath } from '@/app/paths'
+import { caseDetailPath, paths } from '@/app/paths'
 import { useAuth } from '@/features/auth'
 import {
   Alert,
@@ -245,7 +245,11 @@ function OverviewView({
           <Card>
             <PanelHeader title="Problem assets" />
             {failures.data ? (
-              <ProblemAssets assets={failures.data.problemAssets} limit={5} />
+              <ProblemAssets
+                assets={failures.data.problemAssets}
+                limit={5}
+                moreTo={`${paths.analytics}?tab=failures`}
+              />
             ) : failures.error ? (
               <ErrorBlock
                 what="the assets"
@@ -455,7 +459,6 @@ function DeclinesDialog({ row, onClose }: { row: TechnicianRow | null; onClose: 
       open={row !== null}
       onClose={onClose}
       title={row ? `Declines · ${row.technician.fullName} (${row.declines})` : 'Declines'}
-      description="Newest first, in the chosen period."
     >
       <ul className="divide-rule flex flex-col divide-y">
         {row?.declineList.map((d) => (
@@ -505,7 +508,7 @@ function TechniciansTab({
         onRetry={() => void q.refetch()}
       />
     )
-  if (q.data.length === 0) return <EmptyBlock>No technician worked in this period.</EmptyBlock>
+  if (q.data.length === 0) return <EmptyBlock>No technicians in this period.</EmptyBlock>
   const rows = sortRows(q.data, sort, TECHNICIAN_VALUES)
   const head = (key: TechnicianKey, label: string, align: 'left' | 'right' = 'right') => (
     <SortHeader sortKey={key} sort={sort} onSort={onSort} align={align} className="h-10">

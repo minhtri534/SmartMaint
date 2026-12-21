@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { paths, planDetailPath } from '@/app/paths'
 import { useAuth } from '@/features/auth'
+import { TreePill, TreeTile } from '@/features/facilities'
 import {
   EmptyBlock,
   ErrorBlock,
@@ -17,20 +18,20 @@ import {
 import { formatDate } from '@/shared/utils/format'
 import { PlanStatusBadge } from '../components/PlanStatusBadge'
 import { usePlans } from '../hooks'
-import { everyListText, type PlanStatus, type PlanSummary } from '../types'
+import { everyListText, everyShort, type PlanStatus, type PlanSummary } from '../types'
 
 /** Meeting note 18/11: an expired plan (every end day passed) has its own tab, apart from the archived ones. */
 const TABS = [
   { value: 'running', label: 'Running', statuses: ['active'], expired: false },
   {
     value: 'waiting',
-    label: 'Waiting for approval',
+    label: 'Waiting',
     statuses: ['pending_approval'],
     expired: false,
   },
   {
     value: 'stopped',
-    label: 'Paused or rejected',
+    label: 'Stopped',
     statuses: ['paused', 'rejected'],
     expired: false,
   },
@@ -45,7 +46,8 @@ const TABS = [
 
 /**
  * PM-01 Preventive maintenance plans of the caller's buildings, each with one or more triggers (like UpKeep). Staff make and run them; the Manager of the building
- * approves (E10). The list opens on what needs a look: the Manager on "Waiting for approval".
+ * approves (E10). The list opens on what needs a look: the Manager on "Waiting". Council 21/12 (look E): an icon tile,
+ * the name and icon + number pills, no line of text under the name.
  */
 export function PlansPage() {
   const { user } = useAuth()
@@ -71,16 +73,11 @@ export function PlansPage() {
     sort,
     { name: (p) => p.name, staff: (p) => p.staff.fullName, next: (p) => p.nextDueDate },
   )
-  const waiting = plans.data?.filter((p) => p.status === 'pending_approval').length ?? 0
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Maintenance plans"
-        description={
-          plans.data &&
-          `${plans.data.filter((p) => p.status === 'active' && !p.expired).length} running, ${waiting} waiting for approval.`
-        }
         actions={
           user?.role === 'staff' && (
             <LinkButton variant="primary" to={paths.planNew}>
@@ -100,7 +97,7 @@ export function PlansPage() {
       />
       <SearchInput
         label="Search plans"
-        placeholder="Plan or staff member"
+        placeholder="Plan or staff"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
@@ -121,6 +118,9 @@ export function PlansPage() {
               <SortHeader sortKey="name" sort={sort} onSort={toggle}>
                 Plan
               </SortHeader>
+              <th className="h-9 pr-4 font-normal">
+                <span className="sr-only">Schedule and assets</span>
+              </th>
               <SortHeader
                 sortKey="staff"
                 sort={sort}
@@ -138,30 +138,44 @@ export function PlansPage() {
           <tbody>
             {rows.map((p) => (
               <tr key={p.id} className="border-rule border-b align-top last:border-0">
-                <td className="max-w-[380px] py-3 pr-4">
+                <td className="max-w-[420px] py-2 pr-4">
                   <Link
                     to={planDetailPath(p.id)}
-                    className="text-ink block truncate font-medium underline-offset-2 hover:underline"
+                    className="group flex min-h-12 min-w-0 items-center gap-3"
                   >
-                    {p.name}
+                    <TreeTile icon="calendar" />
+                    <span className="text-ink min-w-0 flex-1 truncate font-medium underline-offset-2 group-hover:underline">
+                      {p.name}
+                    </span>
                   </Link>
-                  <div className="text-muted mt-0.5 text-[13px]">
-                    {everyListText(p.every)} · {p.assetCount}{' '}
-                    {p.assetCount === 1 ? 'asset' : 'assets'}
-                  </div>
                 </td>
-                <td className="hidden py-3 pr-4 whitespace-nowrap md:table-cell">
+                <td className="py-2 pr-4">
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <TreePill
+                      icon="clock"
+                      value={everyShort(p.every)}
+                      label={everyListText(p.every)}
+                    />
+                    <TreePill icon="box" value={p.assetCount} label="Assets" />
+                    {p.autoAddAssets && (
+                      <TreePill icon="auto" value="On" label="Auto-add new assets" />
+                    )}
+                  </span>
+                </td>
+                <td
+                  className="hidden py-2 pr-4 whitespace-nowrap md:table-cell"
+                  title={
+                    p.approvingManager
+                      ? `${p.status === 'rejected' ? 'Rejected' : 'Approved'} by ${p.approvingManager.fullName}`
+                      : undefined
+                  }
+                >
                   {p.staff.fullName}
-                  {p.approvingManager && (
-                    <div className="text-muted mt-0.5 text-[13px]">
-                      {p.status === 'rejected' ? 'rejected' : 'approved'} by {p.approvingManager.fullName}
-                    </div>
-                  )}
                 </td>
-                <td className="py-3 pr-4">
+                <td className="py-2 pr-4">
                   <PlanStatusBadge status={p.status} expired={p.expired} />
                 </td>
-                <td className="py-3 text-right whitespace-nowrap tabular-nums">
+                <td className="py-2 text-right whitespace-nowrap tabular-nums">
                   {p.nextDueDate ? (
                     formatDate(p.nextDueDate)
                   ) : (

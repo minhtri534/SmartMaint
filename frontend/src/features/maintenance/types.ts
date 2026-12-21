@@ -201,3 +201,10 @@ export function everyListText(every: PlanEvery[]) {
     })
     .join(', ')
 }
+
+const UNIT_SHORT: Record<FrequencyUnit, string> = { day: 'd', week: 'w', month: 'mo', year: 'y' }
+
+/** "1mo", "3mo · 1y": how often, short enough for a pill. */
+export function everyShort(every: PlanEvery[]) {
+  return every.map((e) => `${e.frequency}${UNIT_SHORT[e.frequencyType]}`).join(' · ')
+}
