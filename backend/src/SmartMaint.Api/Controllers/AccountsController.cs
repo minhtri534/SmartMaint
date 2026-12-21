@@ -27,6 +27,11 @@ public sealed class AccountsController(IAccountService accounts) : ControllerBas
     public Task<PagedResult<AccountSummaryResponse>> List([FromQuery] AccountListQuery query, CancellationToken cancellationToken) =>
         accounts.ListAsync(query, cancellationToken);
 
+    /// <summary>Council 21/12: the primary and backup staff member of every building.</summary>
+    [HttpGet("building-staff")]
+    public Task<IReadOnlyList<BuildingStaffResponse>> BuildingStaff(CancellationToken cancellationToken) =>
+        accounts.GetBuildingStaffAsync(cancellationToken);
+
     /// <summary>ADM-04.</summary>
     [HttpGet("{id:long}")]
     public Task<AccountDetailResponse> Get(long id, CancellationToken cancellationToken) =>

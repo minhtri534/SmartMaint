@@ -56,6 +56,8 @@ public sealed class ChangeListRequestValidator : AbstractValidator<ChangeListReq
             i.RuleFor(x => x.Name).Must(n => n!.Trim().Length >= 2).WithMessage("At least 2 characters.").MaximumLength(150)
                 .When(x => AssetValues.Contains(x.Kind) && !string.IsNullOrEmpty(x.Name));
             i.RuleFor(x => x.TypeId).NotNull().WithMessage("Choose the asset type.").When(x => AssetValues.Contains(x.Kind));
+            i.RuleFor(x => x.WarrantyEndDate).Must(Assets.Validators.AssetRules.ValidWarranty)
+                .WithMessage(Assets.Validators.AssetRules.WarrantyMessage);
         });
     }
 }

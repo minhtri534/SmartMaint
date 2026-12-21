@@ -6,6 +6,7 @@ import type {
   AccountWithPassword,
   AdminOverview,
   BuildingOption,
+  BuildingStaff,
   CreateAccountRequest,
   SpecialtyRef,
   TemporaryPasswordResult,
@@ -48,6 +49,9 @@ export const accountsApi = {
 
   /** GET /api/buildings (with floors and rooms) */
   buildings: () => apiClient.get<BuildingOption[]>('/buildings').then((r) => r.data),
+  /** GET /api/accounts/building-staff — the primary and backup staff member of each building */
+  buildingStaff: () =>
+    apiClient.get<BuildingStaff[]>('/accounts/building-staff').then((r) => r.data),
   /** GET /api/specialties */
   specialties: () => apiClient.get<SpecialtyRef[]>('/specialties').then((r) => r.data),
 }
@@ -58,5 +62,6 @@ export const accountKeys = {
   list: (filters: AccountListFilters) => [...accountKeys.all, 'list', filters] as const,
   detail: (id: number) => [...accountKeys.all, 'detail', id] as const,
   buildings: ['accounts', 'ref', 'buildings'] as const,
+  buildingStaff: ['accounts', 'building-staff'] as const,
   specialties: ['accounts', 'ref', 'specialties'] as const,
 }

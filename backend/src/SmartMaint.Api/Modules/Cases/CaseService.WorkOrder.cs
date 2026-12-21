@@ -86,6 +86,7 @@ internal sealed partial class CaseService
                 now,
                 cancellationToken);
             var technician = await ActiveTechnicianAsync(request.TechnicianId, cancellationToken);
+            await EnsureTechnicianFreeAsync(c, technician, cancellationToken);
             c.AssignedTechnicianId = technician.Id;
             c.Technician = technician;
             c.ForgetAlerts(CaseAlertKind.AcceptReminder);
@@ -124,7 +125,12 @@ internal sealed partial class CaseService
                 request.Urgency, request.ServiceTypeId, request.Title, request.Description,
                 request.PlannedStartAt, request.PlannedEndAt, request.Tasks);
 
+            var windowBefore = (c.PlannedStartAt, c.PlannedEndAt);
             var notes = await ApplyWorkOrderAsync(c, input, now, cancellationToken);
+            if (c.Technician is { } assigned && windowBefore != (c.PlannedStartAt, c.PlannedEndAt))
+            {
+                await EnsureTechnicianFreeAsync(c, assigned, cancellationToken);
+            }
 
             string? reason = null;
             switch (request.StatusChange)
@@ -267,6 +273,12 @@ internal sealed partial class CaseService
         }
 
         notes.AddRange(await ApplyUrgencyAsync(c, input.Urgency, now, cancellationToken));
+        // Council 21/12: a new planned start cannot be in the past (a few minutes of slack for filling in the form).
+        if (input.PlannedStartAt is { } start && start != c.PlannedStartAt && start < now - PlannedStartSlack)
+        {
+            throw CaseErrors.PlannedStartPast();
+        }
+
         c.PlannedStartAt = input.PlannedStartAt?.ToUniversalTime();
         c.PlannedEndAt = input.PlannedEndAt?.ToUniversalTime();
         SyncTasks(c, input.Tasks, keepFinishedOf: null);
@@ -401,6 +413,7 @@ internal sealed partial class CaseService
         var beforeName = c.Technician?.FullName;
         var code = Case.CodeOf(c.Id);
         var technician = await ActiveTechnicianAsync(technicianId, cancellationToken);
+        await EnsureTechnicianFreeAsync(c, technician, cancellationToken);
         c.AssignedTechnicianId = technician.Id;
         c.Technician = technician;
         c.ForgetAlerts(CaseAlertKind.AcceptReminder);
@@ -413,6 +426,37 @@ internal sealed partial class CaseService
 
         var line = $"{ReassignedPrefix}{technician.FullName}";
         return beforeName is null ? $"{line}." : $"{line} (was {beforeName}).";
+    }
+
+    /// <summary>How far in the past a new planned start may be: the time it takes to fill in the form.</summary>
+    internal static readonly TimeSpan PlannedStartSlack = TimeSpan.FromMinutes(15);
+
+    /// <summary>The planned length of a job without a planned end, for the double-booking check.</summary>
+    internal static readonly TimeSpan DefaultJobLength = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Council 21/12: a technician is not booked on two jobs at the same time. Only planned jobs count (an emergency has
+    /// no planned window); the other job is one the technician still has to do.
+    /// </summary>
+    private async Task EnsureTechnicianFreeAsync(Case c, Technician technician, CancellationToken cancellationToken)
+    {
+        if (c.PlannedStartAt is not { } start)
+        {
+            return;
+        }
+
+        var end = c.PlannedEndAt ?? start + DefaultJobLength;
+        var clash = await db.Cases.AsNoTracking()
+            .Where(x => x.Id != c.Id && x.AssignedTechnicianId == technician.Id && CaseTransitions.Handling.Contains(x.Status)
+                        && x.PlannedStartAt != null && x.PlannedStartAt < end
+                        && (x.PlannedEndAt ?? x.PlannedStartAt.Value.AddHours(1)) > start)
+            .OrderBy(x => x.PlannedStartAt)
+            .Select(x => new { x.Id, x.PlannedStartAt, x.PlannedEndAt })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (clash is not null)
+        {
+            throw CaseErrors.TechnicianBusy(technician.FullName, Case.CodeOf(clash.Id));
+        }
     }
 
     private async Task<Technician> ActiveTechnicianAsync(long id, CancellationToken cancellationToken) =>

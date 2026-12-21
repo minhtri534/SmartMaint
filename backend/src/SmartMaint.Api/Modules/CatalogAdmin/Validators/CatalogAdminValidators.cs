@@ -50,7 +50,9 @@ public sealed class ManufacturerRequestValidator : AbstractValidator<Manufacture
     public ManufacturerRequestValidator()
     {
         RuleFor(x => x.Name).ValidName(100);
-        RuleFor(x => x.PhoneNumber).MaximumLength(20);
+        RuleFor(x => x.PhoneNumber).MaximumLength(20)
+            .Must(p => string.IsNullOrWhiteSpace(p) || System.Text.RegularExpressions.Regex.IsMatch(p.Trim(), @"^\+?[0-9 ]{8,20}$"))
+            .WithMessage("8 to 20 digits, may start with +.");
         RuleFor(x => x.Email).MaximumLength(254)
             .Must(e => string.IsNullOrWhiteSpace(e) || System.Net.Mail.MailAddress.TryCreate(e.Trim(), out _))
             .WithMessage("Enter a valid e-mail address.");

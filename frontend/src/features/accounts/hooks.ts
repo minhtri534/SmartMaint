@@ -26,6 +26,10 @@ export function useBuildingOptions() {
   })
 }
 
+export function useBuildingStaff() {
+  return useQuery({ queryKey: accountKeys.buildingStaff, queryFn: accountsApi.buildingStaff })
+}
+
 export function useSpecialties() {
   return useQuery({
     queryKey: accountKeys.specialties,

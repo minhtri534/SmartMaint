@@ -22,6 +22,13 @@ internal static class CaseErrors
     public static AppException FaultNotForAsset() =>
         new(ErrorKind.BadRequest, "case.fault_not_for_asset", "This fault category does not apply to the chosen asset.");
 
+    public static AppException PlannedStartPast() =>
+        new(ErrorKind.BadRequest, "case.planned_start_past", "The planned start cannot be in the past.");
+
+    public static AppException TechnicianBusy(string technician, string otherCase) =>
+        new(ErrorKind.Conflict, "case.technician_busy",
+            $"{technician} already has {otherCase} planned at that time. Choose another time or technician.");
+
     public static AppException PlannedStartRequired() =>
         new(ErrorKind.BadRequest, "case.planned_start_required", "Choose the planned start.");
 

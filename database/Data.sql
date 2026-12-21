@@ -677,3 +677,11 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Dates: a case is created before anything happens to it. The seed backdates history, plans and deadlines but inserts
+-- the case at now(), so move created_at back to the earliest moment the case already has.
+UPDATE cases c SET created_at = x.t
+FROM (SELECT c.id, LEAST(c.created_at, (SELECT min(h.changed_at) FROM case_status_history h WHERE h.case_id = c.id),
+             c.planned_start_at - interval '1 hour', c.due_at - interval '1 hour', c.started_at, c.completed_at, c.closed_at) AS t
+      FROM cases c) x
+WHERE x.id = c.id AND x.t < c.created_at;

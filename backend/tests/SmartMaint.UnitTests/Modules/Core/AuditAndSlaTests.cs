@@ -178,4 +178,47 @@ public sealed class AuditAndSlaTests : IDisposable
 
         Assert.Equal(status, context.Response.StatusCode);
     }
+
+    // ----- Council 21/12: a more urgent level never gets more time -----
+
+    private async Task AddLevelsAsync()
+    {
+        _db.AddRange(
+            new PriorityLevel { Code = CasePriority.Emergency, Name = "Emergency", SlaHours = 4 },
+            new PriorityLevel { Code = CasePriority.High, Name = "High", SlaHours = 8 },
+            new PriorityLevel { Code = CasePriority.Low, Name = "Low", SlaHours = 72 });
+        await _db.SaveChangesAsync();
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task UpdateSla_MoreTimeThanALessUrgentLevel_Throws()
+    {
+        await AddLevelsAsync();
+
+        var error = await Assert.ThrowsAsync<AppException>(() => _levels.UpdateSlaAsync(_normal.Id, new UpdateSlaRequest(100), default));
+
+        Assert.Equal("priority_level.out_of_order", error.Code);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task UpdateSla_LessTimeThanAMoreUrgentLevel_Throws()
+    {
+        await AddLevelsAsync();
+
+        var error = await Assert.ThrowsAsync<AppException>(() => _levels.UpdateSlaAsync(_normal.Id, new UpdateSlaRequest(6), default));
+
+        Assert.Equal("priority_level.out_of_order", error.Code);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task UpdateSla_EqualToTheNeighbours_IsAccepted()
+    {
+        await AddLevelsAsync();
+
+        Assert.Equal(8, (await _levels.UpdateSlaAsync(_normal.Id, new UpdateSlaRequest(8), default)).SlaHours);
+        Assert.Equal(72, (await _levels.UpdateSlaAsync(_normal.Id, new UpdateSlaRequest(72), default)).SlaHours);
+    }
 }

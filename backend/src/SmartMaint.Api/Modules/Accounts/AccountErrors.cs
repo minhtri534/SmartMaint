@@ -31,6 +31,18 @@ internal static class AccountErrors
         new(ErrorKind.Conflict, "account.open_work",
             $"This technician still holds {count} open case(s). Reassign them first.");
 
+    public static AppException PrimaryLeaves(string building) =>
+        new(ErrorKind.Conflict, "account.primary_leaves",
+            $"This staff member is the primary of {building}. Choose another primary staff member for {building} first.");
+
+    public static AppException LastManager(string building) =>
+        new(ErrorKind.Conflict, "account.last_manager",
+            $"This is the only active manager of {building}. Assign another manager to {building} first.");
+
+    public static AppException InPlan(string plan) =>
+        new(ErrorKind.Conflict, "account.in_plan",
+            $"This technician is named on the maintenance plan \"{plan}\". Change the technician on that plan first.");
+
     public static AppException LastAdmin() =>
         new(ErrorKind.Conflict, "account.last_admin", "The system must keep at least one active Administrator.");
 }
