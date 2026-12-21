@@ -2,14 +2,18 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useState, type ReactNode } from 'react'
 import { useForm, type FieldValues, type Resolver } from 'react-hook-form'
 import { useSearchParams } from 'react-router'
+import { TreePill } from '@/features/facilities'
 import {
   Alert,
+  Badge,
   Button,
   ConfirmDialog,
   Dialog,
   DialogActions,
   EmptyBlock,
   ErrorBlock,
+  Icon,
+  type IconName,
   LoadingBlock,
   PageHeader,
   SearchInput,
@@ -62,16 +66,14 @@ export function CatalogPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader
-        title="Catalog"
-        description="The lists people pick from when they report, add assets or create accounts."
-      />
+      <PageHeader title="Catalog" />
       <Tabs items={TABS} value={tab} onChange={(v) => setParams({ list: v }, { replace: true })} />
       {tab === 'case-categories' && (
         <ListSection<CaseCategory>
           list={tab}
           noun="fault category"
-          countLabel="number of cases"
+          countLabel="Cases"
+          countIcon="requests"
           archive="when-used"
           nameOf={(c) => c.name}
           columns={['Fault category', 'Asset type']}
@@ -79,7 +81,11 @@ export function CatalogPage() {
             <span key="name" className="font-medium">
               {c.name}
             </span>,
-            c.assetTypeName ?? 'All asset types',
+            c.assetTypeName ?? (
+              <span key="all" className="text-muted">
+                All
+              </span>
+            ),
           ]}
           form={(item, done) => <CaseCategoryForm item={item} onDone={done} />}
         />
@@ -88,7 +94,8 @@ export function CatalogPage() {
         <ListSection<AssetCategory>
           list={tab}
           noun="asset category"
-          countLabel="number of assets"
+          countLabel="Assets"
+          countIcon="box"
           countOf={(c) => c.assetCount}
           nameOf={(c) => c.categoryName}
           columns={['Category', 'Code']}
@@ -105,18 +112,21 @@ export function CatalogPage() {
         <ListSection<AssetType>
           list={tab}
           noun="asset type"
-          countLabel="number of assets"
+          countLabel="Assets"
+          countIcon="box"
           countOf={(t) => t.assetCount}
           nameOf={(t) => t.name}
           columns={['Type', 'Code']}
           cells={(t) => [
-            <>
-              <div className="font-medium">{t.name}</div>
-              <div className="text-muted text-[13px]">
-                {t.categoryName}
-                {t.tracking === 'bulk' && ' · counted as lots'}
-              </div>
-            </>,
+            <span key="name" className="flex items-center gap-2">
+              <span className="min-w-0">
+                <span className="block font-medium">{t.name}</span>
+                <span className="text-muted block text-[13px]">{t.categoryName}</span>
+              </span>
+              {t.tracking === 'bulk' && (
+                <TreePill icon="layers" value="Lot" label="Counted as lots" />
+              )}
+            </span>,
             <span key="code" className="font-mono text-xs">
               {t.code}
             </span>,
@@ -128,7 +138,8 @@ export function CatalogPage() {
         <ListSection<Manufacturer>
           list={tab}
           noun="manufacturer"
-          countLabel="number of assets"
+          countLabel="Assets"
+          countIcon="box"
           nameOf={(m) => m.name}
           columns={['Manufacturer', 'Contact']}
           cells={(m) => [m.name, [m.phoneNumber, m.email].filter(Boolean).join(' · ') || '—']}
@@ -139,7 +150,8 @@ export function CatalogPage() {
         <ListSection<Specialty>
           list={tab}
           noun="specialty"
-          countLabel="number of technicians"
+          countLabel="Technicians"
+          countIcon="wrench"
           archive="always"
           nameOf={(x) => x.name}
           columns={['Specialty']}
@@ -157,6 +169,7 @@ function ListSection<T extends { id: number; usedBy: number; archivedAt?: string
   list,
   noun,
   countLabel,
+  countIcon,
   countOf = (item) => item.usedBy,
   archive,
   nameOf,
@@ -166,8 +179,9 @@ function ListSection<T extends { id: number; usedBy: number; archivedAt?: string
 }: {
   list: CatalogList
   noun: string
-  /** What the number column counts. */
+  /** What the number column counts, one word, and its icon. */
   countLabel: string
+  countIcon: IconName
   countOf?: (item: T) => number
   /** Which rows offer Archive; left out = the list cannot be archived. */
   archive?: 'when-used' | 'always'
@@ -208,18 +222,22 @@ function ListSection<T extends { id: number; usedBy: number; archivedAt?: string
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SearchInput
           label={`Search ${noun}`}
-          placeholder="Search by name"
+          placeholder="Search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <Button variant="primary" onClick={() => setEditing({ item: null })}>
-          New {noun}
+        <Button
+          variant="primary"
+          aria-label={`New ${noun}`}
+          onClick={() => setEditing({ item: null })}
+        >
+          <Icon name="plus" /> New
         </Button>
       </div>
       {items.data.length === 0 ? (
         <EmptyBlock>{`No ${noun} yet.`}</EmptyBlock>
       ) : rows.length === 0 ? (
-        <EmptyBlock>{`No ${noun} matches “${search}”.`}</EmptyBlock>
+        <EmptyBlock>{`No match for “${search}”.`}</EmptyBlock>
       ) : (
         <table className="w-full text-left text-sm">
           <thead>
@@ -254,44 +272,48 @@ function ListSection<T extends { id: number; usedBy: number; archivedAt?: string
                   <td key={i} className="py-3 pr-4">
                     {cell}
                     {i === 0 && item.archivedAt && (
-                      <span className="text-muted ml-2 text-xs">Archived</span>
+                      <span className="ml-2 inline-block align-middle">
+                        <Badge>Archived</Badge>
+                      </span>
                     )}
                   </td>
                 ))}
-                <td className="text-muted py-3 pr-4 text-right tabular-nums">{countOf(item)}</td>
+                <td className="py-3 pr-4 text-right">
+                  <span className="inline-flex">
+                    <TreePill icon={countIcon} value={countOf(item)} label={countLabel} />
+                  </span>
+                </td>
                 {/* Delete and Archive sit before Edit, so every Edit lands on the same right edge. */}
-                <td className="py-2 text-right whitespace-nowrap">
+                <td className="py-1.5 text-right whitespace-nowrap">
                   {item.usedBy === 0 && (
-                    <Button
-                      variant="ghost"
-                      className="text-muted! hover:text-negative!"
+                    <RowAction
+                      icon="close"
+                      danger
+                      label={`Delete ${nameOf(item)}`}
                       onClick={() => (remove.reset(), setDeleting(item))}
-                    >
-                      Delete
-                    </Button>
+                    />
                   )}
                   {item.archivedAt ? (
-                    <Button
-                      variant="ghost"
+                    <RowAction
+                      icon="back"
+                      label={`Restore ${nameOf(item)}`}
                       loading={setArchived.isPending && setArchived.variables?.id === item.id}
                       onClick={() => setArchived.mutate({ id: item.id, archived: false })}
-                    >
-                      Restore
-                    </Button>
+                    />
                   ) : (
                     <>
                       {(archive === 'always' || (archive === 'when-used' && item.usedBy > 0)) && (
-                        <Button
-                          variant="ghost"
-                          className="text-muted! hover:text-ink!"
+                        <RowAction
+                          icon="box"
+                          label={`Archive ${nameOf(item)}`}
                           onClick={() => (setArchived.reset(), setArchiving(item))}
-                        >
-                          Archive
-                        </Button>
+                        />
                       )}
-                      <Button variant="ghost" onClick={() => setEditing({ item })}>
-                        Edit
-                      </Button>
+                      <RowAction
+                        icon="compose"
+                        label={`Edit ${nameOf(item)}`}
+                        onClick={() => setEditing({ item })}
+                      />
                     </>
                   )}
                 </td>
@@ -315,7 +337,7 @@ function ListSection<T extends { id: number; usedBy: number; archivedAt?: string
           open
           onClose={() => setDeleting(null)}
           title={`Delete ${noun}`}
-          description="Nothing uses it, so it can go."
+          description="Nothing uses it."
           confirmLabel="Delete"
           onConfirm={() => remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
           loading={remove.isPending}
@@ -327,7 +349,7 @@ function ListSection<T extends { id: number; usedBy: number; archivedAt?: string
           open
           onClose={() => setArchiving(null)}
           title={`Archive ${noun}`}
-          description="It leaves the pick lists. Records that already use it keep it, and you can restore it later."
+          description="Hidden from pick lists; old records keep it. You can restore it."
           confirmLabel="Archive"
           onConfirm={() =>
             setArchived.mutate(
@@ -443,12 +465,8 @@ function CaseCategoryFields({
         error={e.name?.message}
         {...register('name')}
       />
-      <Select
-        label="Asset type"
-        hint="Customers see this fault only for assets of this type."
-        {...register('assetTypeId')}
-      >
-        <option value="">All asset types</option>
+      <Select label="Asset type" {...register('assetTypeId')}>
+        <option value="">All</option>
         {types.map((t) => (
           <option key={t.id} value={t.id}>
             {t.name}
@@ -572,13 +590,9 @@ function AssetTypeFields({
       />
       <TextField label="Name" error={formState.errors.name?.message} {...register('name')} />
       <TextField label="Description" hint="Optional" {...register('description')} />
-      <Select
-        label="Counted as"
-        hint="Lots: one code for many of the same thing (lights, sockets); they are not in maintenance plans and a case says how many broke."
-        {...register('tracking')}
-      >
-        <option value="item">Single items (own code and QR)</option>
-        <option value="bulk">Lots with a quantity</option>
+      <Select label="Counted as" {...register('tracking')}>
+        <option value="item">Single items (own QR)</option>
+        <option value="bulk">Lots (lights, sockets…)</option>
       </Select>
     </FormShell>
   )
@@ -652,5 +666,33 @@ function SpecialtyForm({ item, onDone }: { item: Specialty | null; onDone: () =>
         {...register('name')}
       />
     </FormShell>
+  )
+}
+
+/** An icon button at the end of a row (council 21/12): the words are in its label and tooltip. */
+function RowAction({
+  icon,
+  label,
+  onClick,
+  danger,
+  loading,
+}: {
+  icon: IconName
+  label: string
+  onClick: () => void
+  danger?: boolean
+  loading?: boolean
+}) {
+  return (
+    <Button
+      variant="ghost"
+      aria-label={label}
+      title={label}
+      loading={loading}
+      onClick={onClick}
+      className={cn('text-muted! w-8 px-0', danger ? 'hover:text-negative!' : 'hover:text-ink!')}
+    >
+      {!loading && <Icon name={icon} />}
+    </Button>
   )
 }

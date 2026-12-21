@@ -1,16 +1,19 @@
 import { Link } from 'react-router'
 import { paths } from '@/app/paths'
-import { ROLE_LABELS } from '@/shared/types/role'
+import { TreePill } from '@/features/facilities'
 import {
   Card,
   CardHeader,
   EmptyBlock,
   ErrorBlock,
+  Icon,
+  type IconName,
   LinkButton,
   LoadingBlock,
   PageHeader,
 } from '@/shared/ui'
 import { formatRelative } from '@/shared/utils/format'
+import { RoleMark } from '../components/AccountBadges'
 import { useAdminOverview } from '../hooks'
 
 const OPERATION_WORDS: Record<string, string> = {
@@ -25,6 +28,18 @@ const OPERATION_WORDS: Record<string, string> = {
   retire: 'retired',
   // 01/12: every role is audited; a workflow step (approve, accept, complete...)
   action: 'worked on',
+}
+const OPERATION_ICONS: Record<string, IconName> = {
+  sign_in: 'key',
+  create: 'plus',
+  update: 'compose',
+  deactivate: 'close',
+  reactivate: 'back',
+  reset_password: 'shield',
+  unlock: 'key',
+  delete: 'close',
+  retire: 'close',
+  action: 'wrench',
 }
 const TARGET_WORDS: Record<string, string> = {
   account: 'an account',
@@ -55,22 +70,26 @@ export function AdminHomePage() {
 
   const o = overview.data
   const active = o.accounts.reduce((n, r) => n + r.active, 0)
-  const finding = [
-    `${active} active ${active === 1 ? 'account' : 'accounts'}`,
-    o.lockedNow > 0 ? `${o.lockedNow} locked after wrong passwords` : 'none locked',
-    o.mustChangePassword > 0 ? `${o.mustChangePassword} still on a temporary password` : null,
-  ]
-    .filter(Boolean)
-    .join(', ')
-
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Administration"
-        description={finding}
+        description={
+          <span className="flex flex-wrap items-center gap-1.5">
+            <TreePill icon="users" value={active} label="Active accounts" />
+            <TreePill icon="key" value={o.lockedNow} label="Locked after wrong passwords" />
+            {o.mustChangePassword > 0 && (
+              <TreePill
+                icon="shield"
+                value={o.mustChangePassword}
+                label="Still on a temporary password"
+              />
+            )}
+          </span>
+        }
         actions={
           <LinkButton variant="primary" to={paths.accountNew}>
-            New account
+            <Icon name="plus" /> New account
           </LinkButton>
         }
       />
@@ -88,15 +107,17 @@ export function AdminHomePage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-border text-muted border-b text-xs">
-                <th className="h-8 text-left font-normal">role</th>
-                <th className="h-8 text-right font-normal">active</th>
-                <th className="h-8 text-right font-normal">deactivated</th>
+                <th className="h-8 text-left font-normal">Role</th>
+                <th className="h-8 text-right font-normal">Active</th>
+                <th className="h-8 text-right font-normal">Deactivated</th>
               </tr>
             </thead>
             <tbody>
               {o.accounts.map((r) => (
                 <tr key={r.role} className="border-rule border-b last:border-0">
-                  <td className="py-2">{ROLE_LABELS[r.role]}</td>
+                  <td className="py-2">
+                    <RoleMark role={r.role} />
+                  </td>
                   <td className="py-2 text-right tabular-nums">{r.active}</td>
                   <td className="text-muted py-2 text-right tabular-nums">
                     {r.deactivated || '—'}
@@ -125,11 +146,14 @@ export function AdminHomePage() {
                   key={a.id}
                   className="border-rule flex justify-between gap-3 border-b py-2 first:pt-0 last:border-0"
                 >
-                  <span>
-                    {a.actorName} {OPERATION_WORDS[a.operation] ?? a.operation}
-                    {a.operation !== 'sign_in' && (
-                      <> {TARGET_WORDS[a.targetType] ?? a.targetType}</>
-                    )}
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Icon name={OPERATION_ICONS[a.operation] ?? 'log'} className="text-muted" />
+                    <span className="min-w-0 truncate">
+                      {a.actorName} {OPERATION_WORDS[a.operation] ?? a.operation}
+                      {a.operation !== 'sign_in' && (
+                        <> {TARGET_WORDS[a.targetType] ?? a.targetType}</>
+                      )}
+                    </span>
                   </span>
                   <span className="text-muted flex-none tabular-nums">
                     {formatRelative(a.occurredAt)}

@@ -1,20 +1,25 @@
 import { useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { accountEditPath, paths } from '@/app/paths'
+import { TreePill } from '@/features/facilities'
 import { ROLE_LABELS } from '@/shared/types/role'
 import {
+  Badge,
   Button,
   Card,
   CardHeader,
   ConfirmDialog,
   ErrorBlock,
+  Icon,
+  type IconName,
   LinkButton,
   LoadingBlock,
   PageHeader,
 } from '@/shared/ui'
-import { formatDateTime } from '@/shared/utils/format'
+import { formatDateTime, formatRelative } from '@/shared/utils/format'
 import { accountsApi } from '../api'
-import { AccountStatusBadge } from '../components/AccountBadges'
+import { AccountStatusBadge, RoleMark } from '../components/AccountBadges'
+import { ROLE_ICONS } from '../role-icon'
 import { TemporaryPasswordDialog } from '../components/TemporaryPasswordDialog'
 import { useAccount, useAccountMutation } from '../hooks'
 import type { AccountAction, AccountDetail } from '../types'
@@ -44,27 +49,27 @@ type Confirm = Extract<
 const CONFIRMS: Record<Confirm, { title: string; text: string; label: string }> = {
   deactivate: {
     title: 'Deactivate account',
-    text: 'The user can no longer sign in. History stays. You can reactivate it later.',
+    text: 'They can no longer sign in. History stays.',
     label: 'Deactivate',
   },
   reactivate: {
     title: 'Reactivate account',
-    text: 'The user can sign in again.',
+    text: 'They can sign in again.',
     label: 'Reactivate',
   },
   reset_password: {
     title: 'Reset password',
-    text: 'A new temporary password replaces the current one; the user must change it at the next sign-in.',
+    text: 'A new temporary password, changed at the next sign-in.',
     label: 'Reset password',
   },
   unlock: {
     title: 'Unlock account',
-    text: 'Ends the lock after too many wrong passwords, so the user can try again now.',
+    text: 'They can try to sign in again now.',
     label: 'Unlock',
   },
   delete: {
     title: 'Delete account',
-    text: 'The account has no data yet (no case, cost, plan or chat), so it can go for good, e.g. one made by mistake.',
+    text: 'It has no data yet, so it goes for good.',
     label: 'Delete',
   },
 }
@@ -102,12 +107,6 @@ function AccountView({ a }: { a: AccountDetail }) {
     setConfirm(action)
   }
 
-  const facts = [
-    a.isLocked && a.lockedUntil ? `locked until ${formatDateTime(a.lockedUntil)}` : null,
-    a.mustChangePassword ? 'has not changed the temporary password yet' : null,
-    a.lastLoginAt ? `last signed in ${formatDateTime(a.lastLoginAt)}` : 'never signed in',
-  ].filter(Boolean)
-
   return (
     <div className="flex max-w-[860px] flex-col gap-5">
       <PageHeader
@@ -117,17 +116,30 @@ function AccountView({ a }: { a: AccountDetail }) {
           </LinkButton>
         }
         title={a.fullName}
-        description={`${ROLE_LABELS[a.role]}, ${facts.join(', ')}.`}
+        description={
+          <span className="flex flex-wrap items-center gap-1.5">
+            <TreePill icon={ROLE_ICONS[a.role]} value={ROLE_LABELS[a.role]} label="Role" />
+            <TreePill
+              icon="clock"
+              value={a.lastLoginAt ? formatRelative(a.lastLoginAt) : 'Never'}
+              label="Last sign-in"
+            />
+            {a.isLocked && a.lockedUntil && (
+              <TreePill icon="key" value={formatDateTime(a.lockedUntil)} label="Locked until" />
+            )}
+            {a.mustChangePassword && <Badge tone="warning">Temporary password</Badge>}
+          </span>
+        }
         actions={
           <>
             {can('unlock') && (
               <Button variant="secondary" onClick={() => open('unlock')}>
-                Unlock
+                <Icon name="key" /> Unlock
               </Button>
             )}
             {can('reset_password') && (
               <Button variant="secondary" onClick={() => open('reset_password')}>
-                Reset password
+                <Icon name="shield" /> Reset password
               </Button>
             )}
             {can('reactivate') && (
@@ -147,7 +159,7 @@ function AccountView({ a }: { a: AccountDetail }) {
             )}
             {can('edit') && (
               <LinkButton variant="primary" to={accountEditPath(a.id)}>
-                Edit
+                <Icon name="compose" /> Edit
               </LinkButton>
             )}
           </>
@@ -156,17 +168,25 @@ function AccountView({ a }: { a: AccountDetail }) {
 
       <div className="grid gap-5 md:grid-cols-2">
         <Card>
-          <CardHeader title="Account" aside={<AccountStatusBadge account={a} />} />
+          <CardHeader title="Account" aside={<AccountStatusBadge account={a} words />} />
           <dl className="flex flex-col gap-3 text-sm">
             {/* The e-mail signs in (out-of-scope item 24); the phone is contact information. */}
-            <Row label="E-mail">{a.email ?? <Dash />}</Row>
-            <Row label="Phone">{a.phoneNumber ?? <Dash />}</Row>
-            <Row label="Created">{formatDateTime(a.createdAt)}</Row>
+            <Row icon="send" label="E-mail">
+              {a.email ?? <Dash />}
+            </Row>
+            <Row icon="chat" label="Phone">
+              {a.phoneNumber ?? <Dash />}
+            </Row>
+            <Row icon="clock" label="Created">
+              {formatDateTime(a.createdAt)}
+            </Row>
           </dl>
         </Card>
 
         <Card>
-          <CardHeader title={ROLE_LABELS[a.role]} />
+          <div className="text-section mb-4 font-semibold">
+            <RoleMark role={a.role} />
+          </div>
           <RoleFacts a={a} />
         </Card>
       </div>
@@ -198,47 +218,72 @@ function AccountView({ a }: { a: AccountDetail }) {
 function RoleFacts({ a }: { a: AccountDetail }) {
   if (a.role === 'admin')
     return (
-      <p className="text-muted text-sm">Manages accounts and settings. Never sees case content.</p>
+      <p className="text-muted flex items-center gap-2 text-sm">
+        <Icon name="shield" /> No case content.
+      </p>
     )
   if (a.role === 'customer')
-    return <p className="text-muted text-sm">Reports problems with any asset, in any building.</p>
+    return (
+      <p className="text-muted flex items-center gap-2 text-sm">
+        <Icon name="building" /> Any building.
+      </p>
+    )
   if (a.role === 'technician') {
     return (
       <dl className="flex flex-col gap-3 text-sm">
-        <Row label="Hourly rate">
+        <Row icon="money" label="Hourly rate">
           {a.hourlyRate !== null ? (
             <span className="tabular-nums">{a.hourlyRate.toLocaleString('en-US')} VND</span>
           ) : (
             <Dash />
           )}
         </Row>
-        <Row label="Specialties">
-          {a.specialties.length > 0 ? a.specialties.map((s) => s.name).join(', ') : <Dash />}
+        <Row icon="wrench" label="Specialties">
+          {a.specialties.length > 0 ? (
+            <span className="flex flex-wrap justify-end gap-1">
+              {a.specialties.map((s) => (
+                <Badge key={s.id} tone="accent">
+                  {s.name}
+                </Badge>
+              ))}
+            </span>
+          ) : (
+            <Dash />
+          )}
         </Row>
       </dl>
     )
   }
-  if (a.buildings.length === 0)
-    return <p className="text-muted text-sm">No building assigned yet.</p>
+  if (a.buildings.length === 0) return <p className="text-muted text-sm">No building yet.</p>
   return (
     <ul className="flex flex-col text-sm">
       {a.buildings.map((b) => (
         <li
           key={b.buildingId}
-          className="border-rule flex justify-between border-b py-2 first:pt-0 last:border-0"
+          className="border-rule flex items-center justify-between gap-3 border-b py-2 first:pt-0 last:border-0"
         >
-          {b.buildingName}
-          {b.isPrimary && <span className="text-muted">Primary</span>}
+          <span className="flex items-center gap-2">
+            <Icon name="building" className="text-muted" />
+            {b.buildingName}
+          </span>
+          {a.role === 'staff' && (
+            <Badge tone={b.isPrimary ? 'accent' : 'neutral'}>
+              {b.isPrimary ? 'Primary' : 'Backup'}
+            </Badge>
+          )}
         </li>
       ))}
     </ul>
   )
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function Row({ icon, label, children }: { icon?: IconName; label: string; children: ReactNode }) {
   return (
     <div className="flex justify-between gap-4">
-      <dt className="text-muted">{label}</dt>
+      <dt className="text-muted flex items-center gap-2">
+        {icon && <Icon name={icon} className="size-3.5" />}
+        {label}
+      </dt>
       <dd className="text-right">{children}</dd>
     </div>
   )

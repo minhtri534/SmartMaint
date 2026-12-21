@@ -10,7 +10,7 @@ import {
 } from '@/app/paths'
 import { useAuth } from '@/features/auth'
 import { StatusBadge } from '@/features/cases'
-import { TreePill } from '@/features/facilities'
+import { TreeDot, TreePill, TreeTile } from '@/features/facilities'
 import { AutoAddedMark } from '@/features/maintenance'
 import {
   Badge,
@@ -19,12 +19,14 @@ import {
   EmptyBlock,
   ErrorBlock,
   Icon,
+  type IconName,
   LinkButton,
   LoadingBlock,
   PageHeader,
 } from '@/shared/ui'
 import { formatAssetCode } from '@/shared/utils/asset-code'
 import { formatDate, formatDateTime } from '@/shared/utils/format'
+import { assetIcon } from '../asset-icon'
 import { QrCode } from '../components/QrCode'
 import { qrUrl } from '../qr-url'
 import { useAsset } from '../hooks'
@@ -57,19 +59,6 @@ function AssetView({ a }: { a: AssetDetail }) {
   // The staff have no asset list (meeting 07/11): their way back is the room's floor on the Buildings page.
   const isStaff = user?.role === 'staff'
 
-  const repairs = a.caseCount
-  const finding = [
-    a.retiredAt ? `retired on ${formatDate(a.retiredAt)}` : null,
-    `${repairs} ${repairs === 1 ? 'case' : 'cases'} so far`,
-    a.openCases > 0 ? `${a.openCases} still open` : null,
-    a.frequentFailure ? `${a.repairsLast12Months} repairs in 12 months` : null,
-    a.warrantyEndDate
-      ? a.underWarranty
-        ? `under warranty until ${formatDate(a.warrantyEndDate)}`
-        : 'warranty ended'
-      : null,
-  ].filter(Boolean)
-
   return (
     <div className="flex max-w-[960px] flex-col gap-5">
       <PageHeader
@@ -90,10 +79,29 @@ function AssetView({ a }: { a: AssetDetail }) {
         }
         title={a.name}
         description={
-          <>
-            <span className="font-mono">{formatAssetCode(a.id)}</span> · {a.typeName}:{' '}
-            {finding.join(', ')}.
-          </>
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="text-ink font-mono text-xs">{formatAssetCode(a.id)}</span>
+            <TreePill icon="wrench" value={a.caseCount} label="Cases so far" />
+            {a.openCases > 0 && (
+              <span className="flex items-center gap-1" title={`${a.openCases} open`}>
+                <TreeDot tone="alert" label="Open cases" />
+                <span className="text-negative text-xs font-semibold tabular-nums">
+                  {a.openCases}
+                </span>
+              </span>
+            )}
+            {a.frequentFailure && (
+              <TreePill icon="trendUp" value={a.repairsLast12Months} label="Repairs in 12 months" />
+            )}
+            {a.warrantyEndDate && (
+              <TreePill
+                icon="shieldCheck"
+                value={a.underWarranty ? formatDate(a.warrantyEndDate) : 'Ended'}
+                label={a.underWarranty ? 'Under warranty until' : 'Warranty ended'}
+              />
+            )}
+            {a.retiredAt && <Badge>Retired {formatDate(a.retiredAt)}</Badge>}
+          </span>
         }
         actions={
           can('propose_change') && (
@@ -104,7 +112,7 @@ function AssetView({ a }: { a: AssetDetail }) {
                 roomId: a.location.roomId,
               })}
             >
-              Propose a change
+              <Icon name="compose" /> Propose a change
             </LinkButton>
           )
         }
@@ -112,31 +120,40 @@ function AssetView({ a }: { a: AssetDetail }) {
 
       <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_220px]">
         <Card>
-          <CardHeader title="Asset" aside={<AssetStatus a={a} />} />
+          <div className="mb-4 flex items-center gap-3">
+            <TreeTile icon={assetIcon(`${a.categoryName} ${a.typeName}`)} />
+            <h2 className="text-section min-w-0 flex-1 truncate font-semibold">{a.typeName}</h2>
+            <AssetStatus a={a} />
+          </div>
           <dl className="flex flex-col gap-3 text-sm">
-            <Row label="Type">
-              {a.categoryName} · {a.typeName}
-            </Row>
-            <Row label="Manufacturer">{a.manufacturerName ?? <Dash />}</Row>
-            <Row label="Serviced by">
-              {a.hasCopyright ? 'The manufacturer only' : 'Our technicians'}
-            </Row>
-            <Row label="Warranty until">
-              {a.warrantyEndDate ? formatDate(a.warrantyEndDate) : <Dash />}
-            </Row>
-            {a.quantity > 1 && <Row label="Quantity">{a.quantity} (one lot, one code)</Row>}
-            {a.info?.model && <Row label="Model">{a.info.model}</Row>}
-            {a.info?.serialNumber && <Row label="Serial number">{a.info.serialNumber}</Row>}
-            {a.info?.yearMade && <Row label="Year made">{a.info.yearMade}</Row>}
-            {a.info?.installDate && (
-              <Row label="Installed on">{formatDate(a.info.installDate)}</Row>
-            )}
-            <Row label="Building">{a.location.buildingName}</Row>
-            <Row label="Room">
-              {a.location.floorName} · {a.location.roomName}
+            <Row icon="pin" label="Place">
+              {a.location.buildingName} · {a.location.floorName} · {a.location.roomName}
               <span className="text-muted"> ({ROOM_KIND_LABELS[a.location.roomKind]})</span>
             </Row>
-            <Row label="Added">{formatDateTime(a.createdAt)}</Row>
+            <Row icon="box" label="Category">
+              {a.categoryName}
+            </Row>
+            <Row icon="truck" label="Manufacturer">
+              {a.manufacturerName ?? <Dash />}
+            </Row>
+            <Row icon="wrench" label="Serviced by">
+              {a.hasCopyright ? 'Manufacturer only' : 'Our team'}
+            </Row>
+            <Row icon="shield" label="Warranty">
+              {a.warrantyEndDate ? formatDate(a.warrantyEndDate) : <Dash />}
+            </Row>
+            {a.quantity > 1 && (
+              <Row icon="layers" label="Lot">
+                ×{a.quantity}
+              </Row>
+            )}
+            {a.info?.model && <Row label="Model">{a.info.model}</Row>}
+            {a.info?.serialNumber && <Row label="Serial">{a.info.serialNumber}</Row>}
+            {a.info?.yearMade && <Row label="Made">{a.info.yearMade}</Row>}
+            {a.info?.installDate && <Row label="Installed">{formatDate(a.info.installDate)}</Row>}
+            <Row icon="clock" label="Added">
+              {formatDateTime(a.createdAt)}
+            </Row>
           </dl>
           {a.info && a.info.specs.length > 0 && (
             <>
@@ -161,16 +178,13 @@ function AssetView({ a }: { a: AssetDetail }) {
         <Card>
           <CardHeader title="QR label" />
           {a.retiredAt ? (
-            <p className="text-muted text-sm">A retired asset has no working label.</p>
+            <p className="text-muted text-sm">Retired: no label.</p>
           ) : (
             <div className="flex flex-col items-center gap-2">
               <QrCode text={qrUrl(qrLandingPath(a.id))} label={`QR code for ${a.name}`} />
-              <Link
-                to={`${paths.qrLabels}?assetId=${a.id}`}
-                className="text-sm underline-offset-2 hover:underline"
-              >
-                Print label
-              </Link>
+              <LinkButton variant="ghost" to={`${paths.qrLabels}?assetId=${a.id}`}>
+                <Icon name="qr" /> Print
+              </LinkButton>
             </div>
           )}
         </Card>
@@ -182,17 +196,18 @@ function AssetView({ a }: { a: AssetDetail }) {
         <CardHeader
           title="Repair history"
           aside={
-            a.frequentFailure ? (
-              <Badge tone="warning">Fails often</Badge>
-            ) : (
-              `${a.caseCount} in total`
-            )
+            <span className="flex items-center gap-1.5">
+              {a.frequentFailure && <Badge tone="warning">Fails often</Badge>}
+              <TreePill icon="wrench" value={a.caseCount} label="Cases in total" />
+            </span>
           }
         />
         {a.history === null ? (
-          <p className="text-muted text-sm">Case content is not shown to the Administrator.</p>
+          <p className="text-muted flex items-center gap-2 text-sm">
+            <Icon name="shield" /> Hidden from the Administrator.
+          </p>
         ) : a.history.length === 0 ? (
-          <EmptyBlock>No case for this asset yet.</EmptyBlock>
+          <EmptyBlock>No case yet.</EmptyBlock>
         ) : (
           <ul className="flex flex-col">
             {a.history.map((c) => (
@@ -226,7 +241,10 @@ function AssetView({ a }: { a: AssetDetail }) {
 function PlansCard({ plans }: { plans: AssetPlan[] }) {
   return (
     <Card>
-      <CardHeader title="Maintenance plans" aside={`${plans.length}`} />
+      <CardHeader
+        title="Maintenance plans"
+        aside={<TreePill icon="calendar" value={plans.length} label="Plans" />}
+      />
       {plans.length === 0 ? (
         <EmptyBlock>No plan yet.</EmptyBlock>
       ) : (
@@ -271,10 +289,13 @@ function PlansCard({ plans }: { plans: AssetPlan[] }) {
   )
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function Row({ icon, label, children }: { icon?: IconName; label: string; children: ReactNode }) {
   return (
     <div className="flex justify-between gap-4">
-      <dt className="text-muted">{label}</dt>
+      <dt className="text-muted flex items-center gap-2">
+        {icon && <Icon name={icon} className="size-3.5" />}
+        {label}
+      </dt>
       <dd className="text-right">{children}</dd>
     </div>
   )

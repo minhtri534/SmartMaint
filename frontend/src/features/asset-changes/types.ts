@@ -7,7 +7,7 @@
 export type ChangeListStatus = 'draft' | 'pending' | 'approved' | 'rejected'
 export const CHANGE_LIST_STATUS_LABELS: Record<ChangeListStatus, string> = {
   draft: 'Draft',
-  pending: 'Waiting for approval',
+  pending: 'Waiting',
   approved: 'Approved',
   rejected: 'Rejected',
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { assetChangeDetailPath, paths } from '@/app/paths'
-import { useFacilityTree } from '@/features/facilities'
+import { TreeDot, TreePill, useFacilityTree } from '@/features/facilities'
 import {
   Alert,
   Button,
@@ -9,6 +9,7 @@ import {
   CardHeader,
   ConfirmDialog,
   ErrorBlock,
+  Icon,
   LinkButton,
   LoadingBlock,
   PageHeader,
@@ -181,20 +182,27 @@ function Editor({
             Setup requests
           </LinkButton>
         }
-        title="Edit buildings and assets"
+        title="Edit setup"
         description={
-          <>
-            {code && <span className="font-mono">{code}</span>}
-            {code && ' · '}
-            {lines.length} {lines.length === 1 ? 'change' : 'changes'} · {status}. Nothing changes
-            until a manager approves the list.
-          </>
+          <span className="flex flex-wrap items-center gap-1.5">
+            {code && <span className="text-ink font-mono text-xs">{code}</span>}
+            <TreePill icon="swap" value={lines.length} label="Changes" />
+            <span className="flex items-center gap-1.5 text-xs">
+              <TreeDot
+                tone={
+                  save.status === 'error' ? 'alert' : save.status === 'saving' ? 'change' : 'ok'
+                }
+                label={status}
+              />
+              {status}
+            </span>
+          </span>
         }
         actions={
           <>
             {savedId && (
               <Button variant="danger" onClick={() => (remove.reset(), setDiscarding(true))}>
-                Discard draft
+                <Icon name="close" /> Discard
               </Button>
             )}
             <Button
@@ -202,20 +210,20 @@ function Editor({
               disabled={lines.length === 0 || save.status !== 'saved' || !savedId}
               onClick={() => void navigate(assetChangeDetailPath(savedId!))}
             >
-              Review and send
+              <Icon name="send" /> Review and send
             </Button>
           </>
         }
       />
 
       {list?.status === 'rejected' && list.rejectReason && (
-        <Alert tone="notice">Rejected: {list.rejectReason} Fix it here, then send it again.</Alert>
+        <Alert tone="notice">Rejected: {list.rejectReason}</Alert>
       )}
       {save.status === 'error' && <Alert>{save.message}</Alert>}
       {problems > 0 && (
         <Alert tone="notice">
-          {problems} {problems === 1 ? 'change cannot' : 'changes cannot'} be made as the buildings
-          are now: see the red notes on the tree and the list below it.
+          {problems} {problems === 1 ? 'change cannot' : 'changes cannot'} be made now: see the red
+          notes.
         </Alert>
       )}
 
@@ -224,7 +232,10 @@ function Editor({
       {/* Every line that cannot be made, also one the tree cannot show (its place is gone). */}
       {problems > 0 && (
         <Card>
-          <CardHeader title="Changes that cannot be made" aside={`${problems}`} />
+          <CardHeader
+            title="Cannot be made"
+            aside={<TreePill icon="info" value={problems} label="Changes that cannot be made" />}
+          />
           <ul className="flex flex-col text-sm">
             {lines
               .filter((l) => l.problem)
@@ -238,8 +249,14 @@ function Editor({
                     {l.name ?? l.targetLabel ?? ''}
                     <p className="text-negative text-[13px]">{l.problem}</p>
                   </div>
-                  <Button variant="ghost" onClick={() => change(withoutLine(lines, l.key))}>
-                    Remove
+                  <Button
+                    variant="ghost"
+                    aria-label={`Remove ${CHANGE_KIND_LABELS[l.kind]} ${l.name ?? l.targetLabel ?? ''}`}
+                    title="Remove"
+                    className="text-muted! hover:text-negative! w-8 px-0"
+                    onClick={() => change(withoutLine(lines, l.key))}
+                  >
+                    <Icon name="close" />
                   </Button>
                 </li>
               ))}
@@ -252,7 +269,7 @@ function Editor({
           open
           onClose={() => setDiscarding(false)}
           title="Discard draft"
-          description="Every change of this draft is dropped. Nothing in the buildings changes."
+          description="All its changes are dropped."
           confirmLabel="Discard"
           loading={remove.isPending}
           error={remove.error?.message}
