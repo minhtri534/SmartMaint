@@ -88,7 +88,7 @@ function NewPlanForm({
   const create = useMaintenanceMutation(maintenanceApi.createPlan)
   const plan = useForm<PlanFormValues>({
     resolver: zodResolver(planSchema),
-    defaultValues: { name: '', description: '', startDate: '', endDate: '' },
+    defaultValues: { name: '', description: '', startDate: '', endDate: '', autoAddAssets: true },
   })
   const trigger = useForm<TriggerFormValues>({
     resolver: zodResolver(triggerSchema),
@@ -190,6 +190,7 @@ function EditPlanForm({ plan: p }: { plan: PlanDetail }) {
       description: p.description ?? '',
       startDate: p.startDate,
       endDate: p.endDate ?? '',
+      autoAddAssets: p.autoAddAssets,
     },
   })
 
@@ -270,6 +271,12 @@ function PlanSection({
             {...register('endDate')}
           />
         </div>
+        {/* Council 21/12 (comment 6): new assets of the plan's types join it on their own. */}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="accent-primary size-4" {...register('autoAddAssets')} />
+          <Icon name="auto" className="text-accent size-4" />
+          Auto-add new assets
+        </label>
       </div>
     </FormSection>
   )
@@ -291,5 +298,6 @@ function toPlanRequest(v: PlanFormValues): PlanRequest {
     description: v.description.trim() === '' ? null : v.description.trim(),
     startDate: v.startDate,
     endDate: v.endDate === '' ? null : v.endDate,
+    autoAddAssets: v.autoAddAssets,
   }
 }

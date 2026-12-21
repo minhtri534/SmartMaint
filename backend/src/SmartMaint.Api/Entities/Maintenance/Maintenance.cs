@@ -120,6 +120,12 @@ public class MaintenanceTrigger : AuditableEntity
     /// <summary>NOT IN ERD v5 (ERD review #10): why the manager rejected it, shown to the staff member.</summary>
     public string? RejectReason { get; set; }
 
+    /// <summary>
+    /// NOT IN ERD v5 (council 21/12): a new asset of a type this plan already services, approved in the plan's building,
+    /// joins the plan by itself (no edit, no new approval). On by default.
+    /// </summary>
+    public bool AutoAddAssets { get; set; } = true;
+
     public List<MaintenanceWorkOrderDetail> Details { get; set; } = [];
 }
 
@@ -180,6 +186,9 @@ public class MaintenanceWorkOrderAsset
 
     /// <summary>NOT IN ERD v5 (ERD review #3): the due day of the last work order made for this asset.</summary>
     public DateOnly? LastDueDate { get; set; }
+
+    /// <summary>NOT IN ERD v5 (council 21/12): the row was added by the plan itself when the new asset was approved.</summary>
+    public bool AutoAdded { get; set; }
 }
 
 /// <summary>ERD: CaseTasks(ID, Name, Description, Status, Case) — one checklist item of a generated work order.</summary>

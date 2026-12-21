@@ -2460,6 +2460,12 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("archived_at");
 
+                    b.Property<bool>("AutoAddAssets")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("auto_add_assets");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -2539,6 +2545,10 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Property<long>("AssetId")
                         .HasColumnType("bigint")
                         .HasColumnName("asset_id");
+
+                    b.Property<bool>("AutoAdded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("auto_added");
 
                     b.Property<DateOnly?>("EndTime")
                         .HasColumnType("date")

@@ -37,7 +37,7 @@ public sealed class AssetDetailTests : F1TestBase
     private FacilityService Facilities => new(Db, Scope, Audit, Clock);
 
     private AssetChangeService Changes => new(
-        Db, Me, Scope, Assets, Facilities, new NotificationService(Db, Me, Clock), Audit, _storage, Clock);
+        Db, Me, Scope, Assets, Facilities, new NotificationService(Db, Me, Clock), Audit, _storage, PlanAutoAdd, Clock);
 
     private static ChangeItemRequest Line(AssetChangeKind kind, string key) =>
         new(kind, key, null, null, null, null, null, null, null, null, null, null, null);

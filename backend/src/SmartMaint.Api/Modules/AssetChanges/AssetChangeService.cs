@@ -11,6 +11,7 @@ using SmartMaint.Api.Modules.Assets;
 using SmartMaint.Api.Modules.Assets.Dtos;
 using SmartMaint.Api.Modules.Facilities;
 using SmartMaint.Api.Modules.Facilities.Dtos;
+using SmartMaint.Api.Modules.Maintenance;
 using SmartMaint.Api.Modules.Notifications;
 using SmartMaint.Api.Entities.Core;
 using SmartMaint.Api.Entities.Maintenance;
@@ -60,6 +61,7 @@ internal sealed class AssetChangeService(
     INotificationService notifications,
     IAuditService audit,
     IFileStorage storage,
+    IPlanAutoAdd planAutoAdd,
     TimeProvider clock) : IAssetChangeService
 {
     private static readonly CaseStatus[] Finished = [CaseStatus.Closed, CaseStatus.Rejected, CaseStatus.Cancelled];
@@ -198,6 +200,11 @@ internal sealed class AssetChangeService(
             ? await db.Database.BeginTransactionAsync(cancellationToken)
             : null;
         await ApplyLinesAsync(list, cancellationToken);
+
+        // Council 21/12 (comment 6): each new asset joins the running plans of its building that service its type.
+        var newAssets = list.Items.Where(i => i.Kind == AssetChangeKind.AddAsset && i.AssetId is not null)
+            .Select(i => i.AssetId!.Value).ToList();
+        var plans = await planAutoAdd.AddNewAssetsAsync(newAssets, cancellationToken);
         list.Status = AssetChangeListStatus.Approved;
         list.ReviewerId = currentUser.Id;
         list.ReviewedAt = clock.GetUtcNow();
@@ -210,6 +217,7 @@ internal sealed class AssetChangeService(
             await transaction.CommitAsync(cancellationToken);
         }
 
+        await planAutoAdd.MakeDueWorkOrdersAsync(plans, cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
 

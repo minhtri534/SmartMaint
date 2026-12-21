@@ -59,6 +59,7 @@ internal static class ModuleRegistration
         services.AddScoped<ISlaReminder, SlaReminder>();
         services.AddHostedService<SlaReminderJob>();
         services.AddScoped<IMaintenanceGenerator, MaintenanceGenerator>();
+        services.AddScoped<IPlanAutoAdd, PlanAutoAdd>();
         services.AddHostedService<MaintenanceGeneratorJob>();
         services.AddScoped<IEmergencyWatch, EmergencyWatch>();
         services.AddHostedService<EmergencyWatchJob>();

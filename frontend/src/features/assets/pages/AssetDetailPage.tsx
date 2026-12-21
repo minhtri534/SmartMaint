@@ -5,16 +5,20 @@ import {
   caseDetailPath,
   facilityPath,
   paths,
+  planDetailPath,
   qrLandingPath,
 } from '@/app/paths'
 import { useAuth } from '@/features/auth'
 import { StatusBadge } from '@/features/cases'
+import { TreePill } from '@/features/facilities'
+import { AutoAddedMark } from '@/features/maintenance'
 import {
   Badge,
   Card,
   CardHeader,
   EmptyBlock,
   ErrorBlock,
+  Icon,
   LinkButton,
   LoadingBlock,
   PageHeader,
@@ -24,7 +28,7 @@ import { formatDate, formatDateTime } from '@/shared/utils/format'
 import { QrCode } from '../components/QrCode'
 import { qrUrl } from '../qr-url'
 import { useAsset } from '../hooks'
-import type { AssetDetail } from '../types'
+import type { AssetDetail, AssetPlan } from '../types'
 import { AssetStatus } from '../components/AssetStatus'
 import { ROOM_KIND_LABELS } from '@/features/asset-changes/types'
 
@@ -172,6 +176,8 @@ function AssetView({ a }: { a: AssetDetail }) {
         </Card>
       </div>
 
+      {a.plans && a.tracking === 'item' && <PlansCard plans={a.plans} />}
+
       <Card>
         <CardHeader
           title="Repair history"
@@ -213,6 +219,55 @@ function AssetView({ a }: { a: AssetDetail }) {
         )}
       </Card>
     </div>
+  )
+}
+
+/** Council 21/12 (comment 6): the plans the asset is on, one compact icon row each. */
+function PlansCard({ plans }: { plans: AssetPlan[] }) {
+  return (
+    <Card>
+      <CardHeader title="Maintenance plans" aside={`${plans.length}`} />
+      {plans.length === 0 ? (
+        <EmptyBlock>No plan yet.</EmptyBlock>
+      ) : (
+        <ul className="flex flex-col">
+          {plans.map((p) => (
+            <li
+              key={p.planId}
+              className="border-rule flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b py-2.5 first:pt-0 last:border-0"
+            >
+              <span className="flex min-w-0 items-center gap-2 text-sm">
+                <Icon name="calendar" className="text-muted size-4" />
+                <Link
+                  to={planDetailPath(p.planId)}
+                  className="truncate font-medium underline-offset-2 hover:underline"
+                >
+                  {p.planName}
+                </Link>
+                {p.autoAdded && <AutoAddedMark />}
+                {p.status === 'paused' && <Badge tone="neutral">Paused</Badge>}
+                {p.status === 'pending_approval' && <Badge tone="warning">Waiting</Badge>}
+              </span>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <TreePill
+                  icon="clock"
+                  value={p.frequency === 1 ? p.frequencyType : `${p.frequency} ${p.frequencyType}s`}
+                  label="Repeats every"
+                />
+                <TreePill
+                  icon="calendar"
+                  value={p.nextDueDate ? formatDate(p.nextDueDate) : '—'}
+                  label="Next due"
+                />
+                {p.technicianName && (
+                  <TreePill icon="wrench" value={p.technicianName} label="Technician" />
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   )
 }
 
