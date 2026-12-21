@@ -22,6 +22,9 @@ internal static class CaseErrors
     public static AppException FaultNotForAsset() =>
         new(ErrorKind.BadRequest, "case.fault_not_for_asset", "This fault category does not apply to the chosen asset.");
 
+    public static AppException AffectedQuantityOutOfRange(int quantity) =>
+        new(ErrorKind.BadRequest, "case.affected_quantity", $"The number of broken items must be between 1 and {quantity}.");
+
     public static AppException PlannedStartPast() =>
         new(ErrorKind.BadRequest, "case.planned_start_past", "The planned start cannot be in the past.");
 

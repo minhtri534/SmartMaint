@@ -26,6 +26,7 @@ export const assetTypeSchema = z.object({
   code,
   name: name(100),
   description,
+  tracking: z.enum(['item', 'bulk']),
 })
 export type AssetTypeValues = z.infer<typeof assetTypeSchema>
 

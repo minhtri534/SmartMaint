@@ -7,7 +7,7 @@ internal static class AssetChangeErrors
 {
     // Also returned for another staff member's list, or one that touches none of a manager's buildings.
     public static AppException NotFound() =>
-        new(ErrorKind.NotFound, "asset_change.not_found", "Change list not found.");
+        new(ErrorKind.NotFound, "asset_change.not_found", "Setup request not found.");
 
     public static AppException Empty() =>
         new(ErrorKind.BadRequest, "asset_change.empty", "Make at least one change before sending the list.");

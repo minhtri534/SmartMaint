@@ -178,7 +178,7 @@ function Editor({
       <PageHeader
         above={
           <LinkButton variant="ghost" to={paths.assetChanges} className="-ml-3">
-            Asset changes
+            Setup requests
           </LinkButton>
         }
         title="Edit buildings and assets"

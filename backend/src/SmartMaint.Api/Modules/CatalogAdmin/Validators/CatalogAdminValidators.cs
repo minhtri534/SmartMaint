@@ -42,6 +42,7 @@ public sealed class AssetTypeRequestValidator : AbstractValidator<AssetTypeReque
         RuleFor(x => x.Code).ValidCode();
         RuleFor(x => x.Name).ValidName(100);
         RuleFor(x => x.Description).MaximumLength(300);
+        RuleFor(x => x.Tracking).IsInEnum();
     }
 }
 

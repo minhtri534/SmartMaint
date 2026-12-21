@@ -22,7 +22,8 @@ public sealed record CreateCaseRequest(
     long RoomId,
     long? AssetId,
     IReadOnlyList<string>? Photos,
-    CasePriority? Urgency = null);
+    CasePriority? Urgency = null,
+    int? AffectedQuantity = null);
 
 /// <summary>One task of the work order form. Id empty = a new task; an existing task left out of the list is removed.</summary>
 public sealed record TaskLineRequest(long? Id, string Name, string? Description);

@@ -112,7 +112,10 @@ export function CatalogPage() {
           cells={(t) => [
             <>
               <div className="font-medium">{t.name}</div>
-              <div className="text-muted text-[13px]">{t.categoryName}</div>
+              <div className="text-muted text-[13px]">
+                {t.categoryName}
+                {t.tracking === 'bulk' && ' · counted as lots'}
+              </div>
             </>,
             <span key="code" className="font-mono text-xs">
               {t.code}
@@ -526,6 +529,7 @@ function AssetTypeFields({
       code: item?.code ?? '',
       name: item?.name ?? '',
       description: item?.description ?? '',
+      tracking: item?.tracking ?? 'item',
     },
   )
   const { register, handleSubmit, formState } = form
@@ -568,6 +572,14 @@ function AssetTypeFields({
       />
       <TextField label="Name" error={formState.errors.name?.message} {...register('name')} />
       <TextField label="Description" hint="Optional" {...register('description')} />
+      <Select
+        label="Counted as"
+        hint="Lots: one code for many of the same thing (lights, sockets); they are not in maintenance plans and a case says how many broke."
+        {...register('tracking')}
+      >
+        <option value="item">Single items (own code and QR)</option>
+        <option value="bulk">Lots with a quantity</option>
+      </Select>
     </FormShell>
   )
 }

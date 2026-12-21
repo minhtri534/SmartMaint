@@ -39,6 +39,7 @@ const EMPTY: NewRequestFormValues = {
   floorId: '',
   roomId: '',
   assetId: '',
+  affectedQuantity: '',
   title: '',
   description: '',
   photos: [],
@@ -104,6 +105,7 @@ export function NewRequestPage() {
       floorId: place ? String(place.floorId) : '',
       roomId: String(c.location.roomId),
       assetId: c.asset ? String(c.asset.id) : '',
+      affectedQuantity: c.asset?.affectedQuantity ? String(c.asset.affectedQuantity) : '',
       title: c.title,
       description: c.description,
     })
@@ -250,7 +252,18 @@ export function NewRequestPage() {
     setFound(null)
   }
 
+  // Council 21/12: a lot (24 corridor lights under one code) asks how many are broken.
+  const lotSize = assets.data?.find((a) => String(a.id) === assetId)?.quantity ?? 1
+
   const onSubmit = handleSubmit((values) => {
+    const broken = Number(values.affectedQuantity)
+    if (
+      lotSize > 1 &&
+      (!/^\d+$/.test(values.affectedQuantity.trim()) || broken < 1 || broken > lotSize)
+    ) {
+      setError('affectedQuantity', { message: `A whole number from 1 to ${lotSize}.` })
+      return
+    }
     create.mutate(
       {
         title: values.title,
@@ -259,6 +272,7 @@ export function NewRequestPage() {
         urgency: values.urgency as Urgency,
         roomId: Number(values.roomId),
         assetId: Number(values.assetId),
+        affectedQuantity: lotSize > 1 ? broken : null,
         photos: values.photos,
       },
       {
@@ -387,6 +401,15 @@ export function NewRequestPage() {
                   keepFaultFor(assets.data?.find((a) => String(a.id) === id)?.typeId)
                 }}
               />
+              {lotSize > 1 && (
+                <TextField
+                  label="How many are broken?"
+                  inputMode="numeric"
+                  hint={`This asset is a lot of ${lotSize}.`}
+                  error={errors.affectedQuantity?.message}
+                  {...register('affectedQuantity')}
+                />
+              )}
             </div>
           </section>
 

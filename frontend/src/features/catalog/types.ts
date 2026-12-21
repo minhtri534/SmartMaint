@@ -31,6 +31,8 @@ export interface AssetType {
   code: string
   name: string
   description: string | null
+  /** Council 21/12: item = own code + QR, in maintenance plans; bulk = lots with a quantity. */
+  tracking: 'item' | 'bulk'
   /** Its assets + the faults linked to it (either blocks a delete). */
   usedBy: number
   assetCount: number

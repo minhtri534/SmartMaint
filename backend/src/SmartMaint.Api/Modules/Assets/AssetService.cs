@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SmartMaint.Api.Common.Models;
 using SmartMaint.Api.Common.Security;
+using SmartMaint.Api.Common.Storage;
 using SmartMaint.Api.Data;
 using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Buildings;
@@ -33,10 +34,11 @@ internal sealed class AssetService(
     ICurrentUser currentUser,
     IBuildingScope scope,
     IAuditService audit,
+    IFileStorage storage,
     TimeProvider clock) : IAssetService
 {
     /// <summary>A case that is not finished yet (anything but closed, rejected, cancelled).</summary>
-    private static readonly CaseStatus[] FinishedStatuses = [CaseStatus.Closed, CaseStatus.Rejected, CaseStatus.Cancelled];
+    internal static readonly CaseStatus[] FinishedStatuses = [CaseStatus.Closed, CaseStatus.Rejected, CaseStatus.Cancelled];
 
     // ----- reads ------------------------------------------------------------------------------------------------
 
@@ -99,12 +101,19 @@ internal sealed class AssetService(
         var repairs = await AssetRepairStats.RepairsSinceAsync(db, id, clock.GetUtcNow() - AssetRepairStats.Window, cancellationToken);
         var frequent = repairs >= AssetRepairStats.FrequentFailureThreshold;
 
+        var photoUrl = asset.PhotoPath is { } path
+            ? (await storage.GetUrlsAsync([path], cancellationToken)).GetValueOrDefault(path)
+            : null;
+        var info = new AssetInfoResponse(
+            asset.SerialNumber, asset.Model, asset.YearMade, asset.InstallDate, asset.PhotoPath, photoUrl,
+            (asset.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList());
+
         var summary = ToSummary(asset, openCases);
         return new AssetDetailResponse(
             summary.Id, summary.Name, summary.TypeId, summary.TypeName, summary.CategoryName, summary.ManufacturerName,
             summary.Location, summary.WarrantyEndDate, summary.UnderWarranty, summary.HasCopyright, summary.RetiredAt,
             openCases, asset.ManufacturerId, asset.CreatedAt, caseCount, history,
-            repairs, frequent, AllowedActions());
+            repairs, frequent, AllowedActions(), asset.Type.Tracking, asset.Quantity, info);
     }
 
     public async Task<QrTargetResponse> GetQrTargetAsync(long id, CancellationToken cancellationToken)
@@ -218,7 +227,12 @@ internal sealed class AssetService(
     private async Task EnsureReferencesAsync(AssetRequest request, long? exceptId, CancellationToken cancellationToken)
     {
         if (!await db.Rooms.AnyAsync(r => r.Id == request.RoomId && r.DeletedAt == null, cancellationToken)) throw AssetErrors.UnknownRoom();
-        if (!await db.AssetTypes.AnyAsync(t => t.Id == request.TypeId, cancellationToken)) throw AssetErrors.UnknownType();
+        var type = await db.AssetTypes.AsNoTracking().SingleOrDefaultAsync(t => t.Id == request.TypeId, cancellationToken)
+            ?? throw AssetErrors.UnknownType();
+        // Council 21/12: an item is one thing with its own code; only a lot has a quantity.
+        if (type.Tracking == AssetTracking.Item && request.Quantity != 1) throw AssetErrors.ItemQuantity();
+        if (request.PhotoPath is { } photo && !photo.StartsWith(AssetPhotos.Folder + "/", StringComparison.Ordinal))
+            throw AssetErrors.UnknownPhoto();
         if (request.ManufacturerId is { } makerId && !await db.Manufacturers.AnyAsync(m => m.Id == makerId, cancellationToken))
             throw AssetErrors.UnknownManufacturer();
 
@@ -235,7 +249,19 @@ internal sealed class AssetService(
         asset.ManufacturerId = request.ManufacturerId;
         asset.HasCopyright = request.HasCopyright;
         asset.WarrantyEndDate = request.WarrantyEndDate;
+        asset.Quantity = request.Quantity;
+        asset.SerialNumber = Blank(request.SerialNumber);
+        asset.Model = Blank(request.Model);
+        asset.YearMade = request.YearMade;
+        asset.InstallDate = request.InstallDate;
+        asset.PhotoPath = Blank(request.PhotoPath);
+        asset.Specs = (request.Specs ?? [])
+            .Where(s => !string.IsNullOrWhiteSpace(s.Name))
+            .Select(s => new AssetSpec { Name = s.Name.Trim(), Value = s.Value.Trim() })
+            .ToList();
     }
+
+    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     /// <summary>
     /// Meeting note 18/11: nobody changes an asset directly any more. The staff of its building put it in a change list,
@@ -249,12 +275,38 @@ internal sealed class AssetService(
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         return new AssetSummaryResponse(
             a.Id, a.Name, a.TypeId, a.Type.Name, a.Type.Category.CategoryName, a.Manufacturer?.Name, ToLocation(a.Room),
-            a.WarrantyEndDate, a.WarrantyEndDate >= today, a.HasCopyright, a.RetiredAt, openCases);
+            a.WarrantyEndDate, a.WarrantyEndDate >= today, a.HasCopyright, a.RetiredAt, openCases, a.Type.Tracking, a.Quantity,
+            // The list sends the details too (the tree's Edit starts from them); only the detail signs a photo URL.
+            new AssetInfoResponse(a.SerialNumber, a.Model, a.YearMade, a.InstallDate, a.PhotoPath, null,
+                (a.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList()));
     }
 
     private static AssetLocationResponse ToLocation(Room r) =>
-        new(r.Floor.BuildingId, r.Floor.Building.Name, r.Floor.DisplayName, r.Id, r.RoomNumber, r.FloorId);
+        new(r.Floor.BuildingId, r.Floor.Building.Name, r.Floor.DisplayName, r.Id, r.RoomNumber, r.FloorId, r.Kind);
 
     private static object Snapshot(Asset a) =>
-        new { a.Id, a.Name, a.RoomId, a.TypeId, a.ManufacturerId, a.HasCopyright, a.WarrantyEndDate, a.RetiredAt };
+        new
+        {
+            a.Id, a.Name, a.RoomId, a.TypeId, a.ManufacturerId, a.HasCopyright, a.WarrantyEndDate, a.RetiredAt, a.Quantity,
+            a.SerialNumber, a.Model, a.YearMade, a.InstallDate, a.PhotoPath,
+            Specs = (a.Specs ?? []).Select(s => $"{s.Name}: {s.Value}").ToList(),
+        };
+}
+
+/// <summary>Council 21/12: where asset photos are stored, and how a photo sent by the web becomes a path.</summary>
+public static class AssetPhotos
+{
+    public const string Folder = "assets";
+
+    /// <summary>
+    /// A data URL is saved and its new path returned; a path already in the assets folder is kept; anything else is
+    /// refused (a line cannot point at another module's files).
+    /// </summary>
+    public static async Task<string?> ResolveAsync(IFileStorage storage, string? photo, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(photo)) return null;
+        if (photo.StartsWith(Folder + "/", StringComparison.Ordinal) && photo.Length <= 300) return photo;
+        if (DataUrl.TryParseImage(photo, out var file)) return await storage.SaveAsync(Folder, file, cancellationToken);
+        throw AssetErrors.UnknownPhoto();
+    }
 }

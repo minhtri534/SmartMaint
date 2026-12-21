@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SmartMaint.Api.Common.Errors;
 using SmartMaint.Api.Common.Security;
+using SmartMaint.Api.Common.Storage;
 using SmartMaint.Api.Data;
 using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Buildings;
@@ -58,6 +59,7 @@ internal sealed class AssetChangeService(
     IFacilityService facilities,
     INotificationService notifications,
     IAuditService audit,
+    IFileStorage storage,
     TimeProvider clock) : IAssetChangeService
 {
     private static readonly CaseStatus[] Finished = [CaseStatus.Closed, CaseStatus.Rejected, CaseStatus.Cancelled];
@@ -94,12 +96,17 @@ internal sealed class AssetChangeService(
         var makers = await db.Manufacturers.AsNoTracking().ToDictionaryAsync(m => m.Id, m => m.Name, cancellationToken);
         var names = await BuildingNamesAsync([list], cancellationToken);
         var at = await PlacesAsync(list, cancellationToken);
+        var photos = list.Items.Where(i => i.PhotoPath is not null).Select(i => i.PhotoPath!).Distinct().ToList();
+        var photoUrls = photos.Count == 0 ? new Dictionary<string, string>() : await storage.GetUrlsAsync(photos, cancellationToken);
 
         var items = list.Items.OrderBy(i => i.Position).Select(i => new ChangeItemResponse(
             i.Id, i.Position, i.Kind, i.Key, i.ParentKey, i.BuildingId, i.FloorId, i.RoomId, i.AssetId, i.Name, i.Address,
             i.TypeId, i.TypeId is { } t ? types.GetValueOrDefault(t) : null,
             i.ManufacturerId, i.ManufacturerId is { } m ? makers.GetValueOrDefault(m) : null,
-            i.HasCopyright, i.WarrantyEndDate, i.TargetLabel, at.GetValueOrDefault(i.Id), problems.GetValueOrDefault(i.Position))).ToList();
+            i.HasCopyright, i.WarrantyEndDate, i.TargetLabel, at.GetValueOrDefault(i.Id), problems.GetValueOrDefault(i.Position),
+            i.AreaM2, i.BasementFloors, i.StairCount, i.YearInUse, i.RoomKind, i.Quantity, i.SerialNumber, i.Model,
+            i.YearMade, i.InstallDate, i.PhotoPath, i.PhotoPath is { } p ? photoUrls.GetValueOrDefault(p) : null,
+            (i.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList())).ToList();
         var s = Summary(list, names[list.Id]);
         return new ChangeListDetailResponse(
             s.Id, s.Code, s.Title, s.Status, s.BuildingNames, s.ItemCount, s.Staff, s.Reviewer, s.UpdatedAt,
@@ -151,7 +158,7 @@ internal sealed class AssetChangeService(
         var managers = await db.ManagerBuildingAssignments
             .Where(a => (result.Touched.Count == 0 || result.Touched.Contains(a.BuildingId)) && a.Manager.Status == UserStatus.Active)
             .Select(a => a.ManagerId).Distinct().ToListAsync(cancellationToken);
-        notifications.Send(managers, $"Change list {CodeOf(list.Id)} \"{list.Title}\" ({list.Items.Count} changes) waits for your approval.");
+        notifications.Send(managers, $"Setup request {CodeOf(list.Id)} \"{list.Title}\" ({list.Items.Count} changes) waits for your approval.");
         audit.Record(AuditTarget.AssetChangeList, list.Id, AuditOperation.Action, null,
             new { Code = CodeOf(list.Id), list.Title, Action = "submit", Changes = list.Items.Count });
         await db.SaveChangesAsync(cancellationToken);
@@ -172,7 +179,7 @@ internal sealed class AssetChangeService(
         var managers = await db.ManagerBuildingAssignments
             .Where(a => (touched.Count == 0 || touched.Contains(a.BuildingId)) && a.Manager.Status == UserStatus.Active)
             .Select(a => a.ManagerId).Distinct().ToListAsync(cancellationToken);
-        notifications.Send(managers, $"Change list {CodeOf(list.Id)} \"{list.Title}\" was taken back by its writer: nothing to approve.");
+        notifications.Send(managers, $"Setup request {CodeOf(list.Id)} \"{list.Title}\" was taken back by its writer: nothing to approve.");
         audit.Record(AuditTarget.AssetChangeList, list.Id, AuditOperation.Action, null,
             new { Code = CodeOf(list.Id), list.Title, Action = "withdraw" });
         await db.SaveChangesAsync(cancellationToken);
@@ -194,7 +201,7 @@ internal sealed class AssetChangeService(
         list.Status = AssetChangeListStatus.Approved;
         list.ReviewerId = currentUser.Id;
         list.ReviewedAt = clock.GetUtcNow();
-        notifications.Send([list.StaffId], $"Change list {CodeOf(list.Id)} \"{list.Title}\" was approved: the changes are in place.");
+        notifications.Send([list.StaffId], $"Setup request {CodeOf(list.Id)} \"{list.Title}\" was approved: the changes are in place.");
         audit.Record(AuditTarget.AssetChangeList, list.Id, AuditOperation.Action, null,
             new { Code = CodeOf(list.Id), list.Title, Action = "approve", Changes = list.Items.Count });
         await db.SaveChangesAsync(cancellationToken);
@@ -213,7 +220,7 @@ internal sealed class AssetChangeService(
         list.ReviewerId = currentUser.Id;
         list.ReviewedAt = clock.GetUtcNow();
         list.RejectReason = request.Reason.Trim();
-        notifications.Send([list.StaffId], $"Change list {CodeOf(list.Id)} \"{list.Title}\" was rejected: {list.RejectReason}");
+        notifications.Send([list.StaffId], $"Setup request {CodeOf(list.Id)} \"{list.Title}\" was rejected: {list.RejectReason}");
         audit.Record(AuditTarget.AssetChangeList, list.Id, AuditOperation.Action, null,
             new { Code = CodeOf(list.Id), list.Title, Action = "reject", Reason = list.RejectReason });
         await db.SaveChangesAsync(cancellationToken);
@@ -241,6 +248,7 @@ internal sealed class AssetChangeService(
                         // Made here, not by the facility service: its reply reads the tree of the caller's buildings, and
                         // the new building is not one of them until the manager's assignment below. The name was checked above.
                         var building = new Building { Name = item.Name!.Trim(), Address = item.Address };
+                        FacilityService.ApplySpecs(building, BuildingRequestOf(item));
                         db.Buildings.Add(building);
                         await db.SaveChangesAsync(cancellationToken);
                         item.BuildingId = newIds[item.Key] = building.Id;
@@ -248,7 +256,7 @@ internal sealed class AssetChangeService(
                         await db.SaveChangesAsync(cancellationToken);
                         break;
                     case AssetChangeKind.EditBuilding:
-                        await facilities.UpdateBuildingAsync(item.BuildingId!.Value, new BuildingRequest(item.Name!, item.Address), cancellationToken);
+                        await facilities.UpdateBuildingAsync(item.BuildingId!.Value, BuildingRequestOf(item), cancellationToken);
                         break;
                     case AssetChangeKind.AddFloor:
                         var buildingId = Parent(item.BuildingId, item.ParentKey);
@@ -262,13 +270,16 @@ internal sealed class AssetChangeService(
                         break;
                     case AssetChangeKind.AddRoom:
                         var floorId = Parent(item.FloorId, item.ParentKey);
-                        var room = await facilities.CreateRoomAsync(new RoomRequest(floorId, item.Name!), cancellationToken);
+                        var room = await facilities.CreateRoomAsync(
+                            new RoomRequest(floorId, item.Name!, item.RoomKind ?? RoomKind.Leased), cancellationToken);
                         item.FloorId = floorId;
                         item.RoomId = newIds[item.Key] = room.Id;
                         break;
                     case AssetChangeKind.RenameRoom:
-                        var roomFloor = await db.Rooms.Where(r => r.Id == item.RoomId).Select(r => r.FloorId).SingleAsync(cancellationToken);
-                        await facilities.UpdateRoomAsync(item.RoomId!.Value, new RoomRequest(roomFloor, item.Name!), cancellationToken);
+                        var current = await db.Rooms.Where(r => r.Id == item.RoomId).Select(r => new { r.FloorId, r.Kind })
+                            .SingleAsync(cancellationToken);
+                        await facilities.UpdateRoomAsync(item.RoomId!.Value,
+                            new RoomRequest(current.FloorId, item.Name!, item.RoomKind ?? current.Kind), cancellationToken);
                         break;
                     case AssetChangeKind.AddAsset:
                         item.RoomId = Parent(item.RoomId, item.ParentKey);
@@ -306,7 +317,12 @@ internal sealed class AssetChangeService(
         items.OrderBy(i => Array.IndexOf(ApplyOrder, i.Kind)).ThenBy(i => i.Position);
 
     private static AssetRequest AssetRequestOf(AssetChangeItem i) =>
-        new(i.Name!.Trim(), i.RoomId!.Value, i.TypeId!.Value, i.ManufacturerId, i.HasCopyright ?? false, i.WarrantyEndDate);
+        new(i.Name!.Trim(), i.RoomId!.Value, i.TypeId!.Value, i.ManufacturerId, i.HasCopyright ?? false, i.WarrantyEndDate,
+            i.Quantity ?? 1, i.SerialNumber, i.Model, i.YearMade, i.InstallDate, i.PhotoPath,
+            (i.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList());
+
+    private static BuildingRequest BuildingRequestOf(AssetChangeItem i) =>
+        new(i.Name!, i.Address, i.AreaM2, i.BasementFloors, i.StairCount, i.YearInUse);
 
     // ----- checks -----------------------------------------------------------------------------------------------
 
@@ -368,7 +384,8 @@ internal sealed class AssetChangeService(
                 .Select(c => new { c.RoomId, c.Room.Floor.BuildingId }).ToListAsync(cancellationToken));
         var openRoomKeys = openRooms.Select(r => $"r{r.RoomId}").ToHashSet();
         var openBuildingKeys = openRooms.Select(r => $"b{r.BuildingId}").ToHashSet();
-        var typeIds = (await db.AssetTypes.AsNoTracking().Select(t => t.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var typeTracking = await db.AssetTypes.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Tracking, cancellationToken);
+        var typeIds = typeTracking.Keys.ToHashSet();
         var makerIds = (await db.Manufacturers.AsNoTracking().Select(m => m.Id).ToListAsync(cancellationToken)).ToHashSet();
 
         var problems = new Dictionary<int, string>();
@@ -480,6 +497,11 @@ internal sealed class AssetChangeService(
                     problem = (item.Kind == AssetChangeKind.EditAsset ? Target(assetNodes, assetKey, "asset") : null)
                               ?? Parent(rooms, assetRoom, "room of the asset")
                               ?? (!typeIds.Contains(item.TypeId ?? 0) ? "Choose the asset type."
+                                  : typeTracking[item.TypeId!.Value] == AssetTracking.Item && (item.Quantity ?? 1) != 1
+                                      ? AssetErrors.ItemQuantity().Message
+                                  : item.Kind == AssetChangeKind.EditAsset && typeTracking[item.TypeId!.Value] == AssetTracking.Bulk
+                                    && planned.Any(p => p.AssetId == item.AssetId && !p.Archived)
+                                      ? AssetErrors.BulkInPlan().Message
                                   : item.ManufacturerId is { } maker && !makerIds.Contains(maker) ? "This manufacturer does not exist."
                                   : Taken(assetNodes, assetRoom, name, assetKey) ? $"The room already has an asset \"{name}\"."
                                   : item.Kind == AssetChangeKind.EditAsset
@@ -649,8 +671,27 @@ internal sealed class AssetChangeService(
                 .ToListAsync(cancellationToken))
             .ToDictionary(a => a.Id, a => $"{a.Name} ({a.Building} · Floor {a.FloorNumber} · {a.RoomNumber})");
 
+        var photos = new Dictionary<int, string?>();
+        for (var index = 0; index < request.Items.Count; index++)
+        {
+            photos[index] = await AssetPhotos.ResolveAsync(storage, request.Items[index].Photo, cancellationToken);
+        }
+
         list.Items = request.Items.Select((r, index) => new AssetChangeItem
         {
+            AreaM2 = r.AreaM2,
+            BasementFloors = r.BasementFloors,
+            StairCount = r.StairCount,
+            YearInUse = r.YearInUse,
+            RoomKind = r.RoomKind,
+            Quantity = r.Quantity,
+            SerialNumber = string.IsNullOrWhiteSpace(r.SerialNumber) ? null : r.SerialNumber.Trim(),
+            Model = string.IsNullOrWhiteSpace(r.Model) ? null : r.Model.Trim(),
+            YearMade = r.YearMade,
+            InstallDate = r.InstallDate,
+            PhotoPath = photos[index],
+            Specs = (r.Specs ?? []).Where(s => !string.IsNullOrWhiteSpace(s.Name))
+                .Select(s => new AssetSpec { Name = s.Name.Trim(), Value = s.Value.Trim() }).ToList(),
             Position = index + 1,
             Kind = r.Kind,
             Key = r.Key,

@@ -1,3 +1,5 @@
+import type { AssetInfo, AssetTracking, RoomKind } from '@/features/asset-changes/types'
+
 /** Mirrors backend Modules/Assets/Dtos. ERD: Assets (+ NOT IN ERD v5 RetiredAt). */
 
 export interface AssetLocation {
@@ -7,6 +9,7 @@ export interface AssetLocation {
   roomId: number
   roomName: string
   floorId: number
+  roomKind: RoomKind
 }
 
 export interface AssetSummary {
@@ -24,6 +27,10 @@ export interface AssetSummary {
   hasCopyright: boolean
   retiredAt: string | null
   openCases: number
+  /** Council 21/12: a bulk type is kept as lots; quantity is 1 for an item. */
+  tracking: AssetTracking
+  quantity: number
+  info: AssetInfo | null
 }
 
 /** 'propose_change': staff of the building, put the asset in a change list (meeting note 18/11). */

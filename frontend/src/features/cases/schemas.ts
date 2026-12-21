@@ -22,6 +22,8 @@ export const newRequestSchema = z.object({
   floorId: requiredId('Choose a floor.'),
   roomId: requiredId('Choose a room.'),
   assetId: requiredId('Choose the asset that has the problem.'),
+  /** Only asked for a lot; checked against its quantity on submit. */
+  affectedQuantity: z.string(),
   title: z.string().trim().min(5, 'At least 5 characters.').max(120, 'At most 120 characters.'),
   description: z
     .string()

@@ -10,13 +10,11 @@ import {
   LoadingBlock,
   PageHeader,
   SearchInput,
-  SortHeader,
   sortRows,
-  useTableSort,
-  type SortState,
 } from '@/shared/ui'
 import { useFacilityTree } from '../hooks'
 import type { BuildingNode, RoomNode } from '../types'
+import { RoomKindLegend, TreeDot, TreePill, TreeTile } from '../components/TreeLook'
 
 const roomsOf = (b: BuildingNode) => b.floors.flatMap((f) => f.rooms)
 const assetsIn = (rooms: RoomNode[]) => rooms.reduce((n, r) => n + r.assetCount, 0)
@@ -33,7 +31,6 @@ export function FacilityTreePage() {
   const tree = useFacilityTree()
   const [params] = useSearchParams()
   const [search, setSearch] = useState('')
-  const { sort, toggle } = useTableSort<'name'>()
   const isStaff = user?.role === 'staff'
 
   const buildings = tree.data ?? []
@@ -51,14 +48,13 @@ export function FacilityTreePage() {
   const pick = <T,>(rows: readonly T[], name: (row: T) => string) =>
     sortRows(
       rows.filter((r) => !words || name(r).toLowerCase().includes(words)),
-      sort,
+      null,
       { name },
     )
   const shownRooms = pick(floor?.rooms ?? [], (r) => r.roomNumber)
   const shownFloors = pick(building?.floors ?? [], (f) => f.name)
   const shownBuildings = pick(buildings, (b) => b.name)
   const noMatch = <EmptyBlock>{`Nothing matches “${search}”.`}</EmptyBlock>
-  const tableSort = { sort, onSort: toggle }
 
   const crumbs = building && (
     <nav aria-label="Location" className="flex flex-wrap items-center gap-1">
@@ -127,6 +123,8 @@ export function FacilityTreePage() {
     <div className="flex flex-col gap-5">
       {header}
 
+      {building && !floor && <BuildingSpecs building={building} />}
+
       {tree.data && buildings.length > 0 && (
         <SearchInput
           label={`Search ${floor ? 'rooms' : building ? 'floors' : 'buildings'}`}
@@ -150,26 +148,21 @@ export function FacilityTreePage() {
         ) : shownRooms.length === 0 ? (
           noMatch
         ) : (
-          <LevelTable heads={['Room', 'Assets']} actions={false} {...tableSort}>
-            {shownRooms.map((r) => (
-              <tr key={r.id} className="border-rule border-b last:border-0">
-                <td className="py-3 pr-4 font-medium">{r.roomNumber}</td>
-                <td className="py-3 pr-4 text-right tabular-nums">
-                  {isStaff ? (
-                    // The staff have no asset list (meeting 07/11), so the count is plain text for them.
-                    <span className="text-muted">{count(r.assetCount, 'asset')}</span>
-                  ) : (
-                    <Link
-                      to={`${paths.assets}?roomId=${r.id}`}
-                      className="text-muted underline-offset-2 hover:underline"
-                    >
-                      {count(r.assetCount, 'asset')}
-                    </Link>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </LevelTable>
+          <div className="flex flex-col gap-3">
+            <TreeList>
+              {shownRooms.map((r) => (
+                <TreeItem
+                  key={r.id}
+                  to={isStaff ? undefined : `${paths.assets}?roomId=${r.id}`}
+                  tile={<TreeTile kind={r.kind} />}
+                  name={r.roomNumber}
+                  alert={r.openCases > 0}
+                  pills={[<TreePill key="a" icon="box" value={r.assetCount} label="Assets" />]}
+                />
+              ))}
+            </TreeList>
+            <RoomKindLegend />
+          </div>
         )
       ) : building ? (
         building.floors.length === 0 ? (
@@ -177,83 +170,118 @@ export function FacilityTreePage() {
         ) : shownFloors.length === 0 ? (
           noMatch
         ) : (
-          <LevelTable heads={['Floor', 'Rooms and assets']} actions={false} {...tableSort}>
+          <TreeList>
             {shownFloors.map((f) => (
-              <tr key={f.id} className="border-rule border-b last:border-0">
-                <td className="py-3 pr-4">
-                  <Link
-                    to={`${paths.facilities}?building=${building.id}&floor=${f.id}`}
-                    className="text-ink font-medium underline-offset-2 hover:underline"
-                  >
-                    {f.name}
-                  </Link>
-                </td>
-                <td className="text-muted py-3 pr-4 text-right tabular-nums">
-                  {count(f.rooms.length, 'room')}, {count(assetsIn(f.rooms), 'asset')}
-                </td>
-              </tr>
+              <TreeItem
+                key={f.id}
+                to={`${paths.facilities}?building=${building.id}&floor=${f.id}`}
+                tile={<TreeTile level="floor" />}
+                name={f.name}
+                alert={f.rooms.some((r) => r.openCases > 0)}
+                pills={[
+                  <TreePill key="r" icon="door" value={f.rooms.length} label="Rooms" />,
+                  <TreePill key="a" icon="box" value={assetsIn(f.rooms)} label="Assets" />,
+                ]}
+              />
             ))}
-          </LevelTable>
+          </TreeList>
         )
       ) : buildings.length === 0 ? (
         <EmptyBlock>
           {user?.role === 'admin'
-            ? 'No building yet: the staff add them in a change list.'
+            ? 'No building yet: the staff add them in a setup request.'
             : 'No building is assigned to you.'}
         </EmptyBlock>
       ) : shownBuildings.length === 0 ? (
         noMatch
       ) : (
-        <LevelTable heads={['Building', 'Floors, rooms and assets']} actions={false} {...tableSort}>
+        <TreeList>
           {shownBuildings.map((b) => (
-            <tr key={b.id} className="border-rule border-b last:border-0">
-              <td className="py-3 pr-4">
-                <Link
-                  to={`${paths.facilities}?building=${b.id}`}
-                  className="text-ink font-medium underline-offset-2 hover:underline"
-                >
-                  {b.name}
-                </Link>
-                <div className="text-muted mt-0.5 text-[13px]">{b.address ?? 'No address'}</div>
-              </td>
-              <td className="text-muted py-3 pr-4 text-right tabular-nums">
-                {count(b.floors.length, 'floor')}, {count(roomsOf(b).length, 'room')},{' '}
-                {count(assetsIn(roomsOf(b)), 'asset')}
-              </td>
-            </tr>
+            <TreeItem
+              key={b.id}
+              to={`${paths.facilities}?building=${b.id}`}
+              tile={<TreeTile level="building" />}
+              name={b.name}
+              alert={roomsOf(b).some((r) => r.openCases > 0)}
+              pills={[
+                <TreePill key="f" icon="layers" value={b.floors.length} label="Floors" />,
+                <TreePill key="r" icon="door" value={roomsOf(b).length} label="Rooms" />,
+                <TreePill key="a" icon="box" value={assetsIn(roomsOf(b))} label="Assets" />,
+              ]}
+            />
           ))}
-        </LevelTable>
+        </TreeList>
       )}
     </div>
   )
 }
 
 /** The same table at each of the three levels: a name, what it holds, the Administrator's building actions. */
-function LevelTable({
-  heads,
-  actions,
-  sort,
-  onSort,
-  children,
-}: {
-  heads: [string, string]
-  actions: boolean
-  sort: SortState<'name'> | null
-  onSort: (key: 'name') => void
-  children: ReactNode
-}) {
+function TreeList({ children }: { children: ReactNode }) {
   return (
-    <table className="w-full text-left text-sm">
-      <thead>
-        <tr className="border-border text-muted border-b text-xs">
-          <SortHeader sortKey="name" sort={sort} onSort={onSort}>
-            {heads[0]}
-          </SortHeader>
-          <th className="h-9 pr-4 text-right font-normal">{heads[1]}</th>
-          {actions && <th className="h-9" />}
-        </tr>
-      </thead>
-      <tbody>{children}</tbody>
-    </table>
+    <ul className="border-border bg-surface rounded-card flex flex-col overflow-hidden border">
+      {children}
+    </ul>
+  )
+}
+
+/** One row of the tree (council 21/12, look E): icon tile, name, icon + number pills, a red dot for an open case. */
+function TreeItem({
+  to,
+  tile,
+  name,
+  alert,
+  pills,
+}: {
+  to?: string
+  tile: ReactNode
+  name: string
+  alert: boolean
+  pills: ReactNode[]
+}) {
+  const body = (
+    <>
+      {tile}
+      <span className="text-ink min-w-0 flex-1 truncate font-medium underline-offset-2 group-hover:underline">
+        {name}
+      </span>
+      {alert && <TreeDot tone="alert" label="Open case inside" />}
+      {pills}
+      {to && <Icon name="chevron" className="text-muted size-4" />}
+    </>
+  )
+  return (
+    <li className="border-rule border-b last:border-0">
+      {to ? (
+        <Link to={to} className="group flex min-h-16 items-center gap-3 px-4 py-2">
+          {body}
+        </Link>
+      ) : (
+        <div className="flex min-h-16 items-center gap-3 px-4 py-2">{body}</div>
+      )}
+    </li>
+  )
+}
+
+/** Council 21/12: the building's specs; floors, rooms and lifts are counted by the server. */
+function BuildingSpecs({ building: b }: { building: BuildingNode }) {
+  const items: [string, string][] = [
+    ['Area', b.areaM2 != null ? `${b.areaM2.toLocaleString('en-US')} m²` : '—'],
+    ['In use since', b.yearInUse != null ? String(b.yearInUse) : '—'],
+    ['Floors', String(b.floorCount)],
+    ['Basements', b.basementFloors != null ? String(b.basementFloors) : '—'],
+    ['Rooms', String(b.roomCount)],
+    ['Lifts', String(b.liftCount)],
+    ['Stairs', b.stairCount != null ? String(b.stairCount) : '—'],
+  ]
+  return (
+    <dl className="border-rule grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border p-4 sm:grid-cols-4 lg:grid-cols-7">
+      {items.map(([label, value]) => (
+        <div key={label}>
+          <dt className="text-muted text-xs">{label}</dt>
+          <dd className="text-ink text-lg font-semibold tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }

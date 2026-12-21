@@ -1,3 +1,4 @@
+using SmartMaint.Api.Entities.Buildings;
 using Microsoft.EntityFrameworkCore;
 using SmartMaint.Api.Common.Security;
 using SmartMaint.Api.Data;
@@ -392,11 +393,17 @@ internal sealed class MaintenancePlanService(
         var assetIds = request.Assets.Select(a => a.AssetId).Distinct().ToList();
         var assets = await db.Assets.AsNoTracking()
             .Where(a => assetIds.Contains(a.Id) && a.RetiredAt == null)
-            .Select(a => new { a.Id, a.TypeId, a.Room.Floor.BuildingId })
+            .Select(a => new { a.Id, a.TypeId, a.Room.Floor.BuildingId, a.Type.Tracking })
             .ToListAsync(cancellationToken);
         if (assets.Count != assetIds.Count)
         {
             throw MaintenanceErrors.UnknownAsset();
+        }
+
+        // Council 21/12: only assets tracked one by one are serviced on a plan; a lot (bulk) is repaired on a case.
+        if (assets.Any(a => a.Tracking == AssetTracking.Bulk))
+        {
+            throw Assets.AssetErrors.BulkInPlan();
         }
 
         var typeId = request.AssetTypeId ?? assets[0].TypeId;

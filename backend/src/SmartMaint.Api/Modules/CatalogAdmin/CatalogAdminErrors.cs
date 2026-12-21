@@ -19,4 +19,12 @@ internal static class CatalogAdminErrors
 
     public static AppException UnknownCategory() =>
         new(ErrorKind.BadRequest, "catalog.unknown_category", "Choose an asset category.");
+
+    public static AppException TrackingHasLots() =>
+        new(ErrorKind.Conflict, "catalog.tracking_has_lots",
+            "Some assets of this type are lots with a quantity above 1: split or change them before tracking the type one by one.");
+
+    public static AppException TrackingInPlan() =>
+        new(ErrorKind.Conflict, "catalog.tracking_in_plan",
+            "Assets of this type are in a maintenance plan: a type tracked as lots cannot be planned. Take them out of the plan first.");
 }

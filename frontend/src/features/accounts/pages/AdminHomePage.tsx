@@ -31,7 +31,7 @@ const TARGET_WORDS: Record<string, string> = {
   priority_level: 'an SLA level',
   case: 'a case',
   maintenance_plan: 'a maintenance plan',
-  asset_change_list: 'a change list',
+  asset_change_list: 'a setup request',
   checklist: 'a checklist',
   building: 'a building',
   floor: 'a floor',

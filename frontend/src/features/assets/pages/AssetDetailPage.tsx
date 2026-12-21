@@ -26,6 +26,7 @@ import { qrUrl } from '../qr-url'
 import { useAsset } from '../hooks'
 import type { AssetDetail } from '../types'
 import { AssetStatus } from '../components/AssetStatus'
+import { ROOM_KIND_LABELS } from '@/features/asset-changes/types'
 
 /**
  * AST-03 Asset detail: what it is, where, its warranty and its repair history (G5). Nobody edits it here (meeting note
@@ -119,12 +120,39 @@ function AssetView({ a }: { a: AssetDetail }) {
             <Row label="Warranty until">
               {a.warrantyEndDate ? formatDate(a.warrantyEndDate) : <Dash />}
             </Row>
+            {a.quantity > 1 && <Row label="Quantity">{a.quantity} (one lot, one code)</Row>}
+            {a.info?.model && <Row label="Model">{a.info.model}</Row>}
+            {a.info?.serialNumber && <Row label="Serial number">{a.info.serialNumber}</Row>}
+            {a.info?.yearMade && <Row label="Year made">{a.info.yearMade}</Row>}
+            {a.info?.installDate && (
+              <Row label="Installed on">{formatDate(a.info.installDate)}</Row>
+            )}
             <Row label="Building">{a.location.buildingName}</Row>
             <Row label="Room">
               {a.location.floorName} · {a.location.roomName}
+              <span className="text-muted"> ({ROOM_KIND_LABELS[a.location.roomKind]})</span>
             </Row>
             <Row label="Added">{formatDateTime(a.createdAt)}</Row>
           </dl>
+          {a.info && a.info.specs.length > 0 && (
+            <>
+              <h3 className="text-muted mt-5 mb-2 text-xs font-semibold">Specs</h3>
+              <dl className="flex flex-col gap-3 text-sm">
+                {a.info.specs.map((s) => (
+                  <Row key={s.name} label={s.name}>
+                    {s.value}
+                  </Row>
+                ))}
+              </dl>
+            </>
+          )}
+          {a.info?.photoUrl && (
+            <img
+              src={a.info.photoUrl}
+              alt={`Photo of ${a.name}`}
+              className="border-rule mt-5 max-h-60 rounded-lg border object-cover"
+            />
+          )}
         </Card>
         <Card>
           <CardHeader title="QR label" />

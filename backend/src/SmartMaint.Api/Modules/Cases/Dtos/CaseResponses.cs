@@ -15,7 +15,10 @@ public sealed record FollowerOptionsResponse(IReadOnlyList<FollowerOptionRespons
 /// <summary>FloorName is "Floor 5" (from Floors.FloorNumber), RoomName is Rooms.RoomNumber.</summary>
 public sealed record LocationResponse(long BuildingId, string BuildingName, string FloorName, long RoomId, string RoomName);
 
-public sealed record AssetResponse(long Id, string Name, long RoomId, long TypeId, string TypeName, string CategoryName);
+/// <summary><see cref="Quantity"/> &gt; 1 = a lot; <see cref="AffectedQuantity"/> = how many of it the case is about (council 21/12).</summary>
+public sealed record AssetResponse(
+    long Id, string Name, long RoomId, long TypeId, string TypeName, string CategoryName, int Quantity = 1,
+    int? AffectedQuantity = null);
 
 /// <summary>Url is short-lived (signed for 1 hour): never store it on the web side.</summary>
 public sealed record PhotoResponse(long Id, string Url, CaseImageKind Kind);

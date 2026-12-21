@@ -1,4 +1,5 @@
 using SmartMaint.Api.Common.Models;
+using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Cases;
 
 namespace SmartMaint.Api.Modules.Assets.Dtos;
@@ -35,7 +36,8 @@ public enum AssetListStatus
 /// <summary>Where an asset is. <see cref="FloorId"/> came last (03/12) so the web can link the staff to the room's floor on
 /// the Buildings page.</summary>
 public sealed record AssetLocationResponse(
-    long BuildingId, string BuildingName, string FloorName, long RoomId, string RoomName, long FloorId);
+    long BuildingId, string BuildingName, string FloorName, long RoomId, string RoomName, long FloorId,
+    RoomKind RoomKind = RoomKind.Leased);
 
 /// <summary>One row of AST-02.</summary>
 public record AssetSummaryResponse(
@@ -50,7 +52,10 @@ public record AssetSummaryResponse(
     bool UnderWarranty,
     bool HasCopyright,
     DateTimeOffset? RetiredAt,
-    int OpenCases);
+    int OpenCases,
+    AssetTracking Tracking = AssetTracking.Item,
+    int Quantity = 1,
+    AssetInfoResponse? Info = null);
 
 public enum AssetAction
 {
@@ -90,10 +95,29 @@ public sealed record AssetDetailResponse(
     IReadOnlyList<AssetCaseResponse>? History,
     int RepairsLast12Months,
     bool FrequentFailure,
-    IReadOnlyList<AssetAction> AllowedActions)
+    IReadOnlyList<AssetAction> AllowedActions,
+    AssetTracking Tracking,
+    int Quantity,
+    AssetInfoResponse Info)
     : AssetSummaryResponse(
         Id, Name, TypeId, TypeName, CategoryName, ManufacturerName, Location, WarrantyEndDate, UnderWarranty,
-        HasCopyright, RetiredAt, OpenCases);
+        HasCopyright, RetiredAt, OpenCases, Tracking, Quantity, Info);
+
+/// <summary>One row of an asset's specs, e.g. "Capacity" / "18,000 BTU".</summary>
+public sealed record AssetSpecDto(string Name, string Value);
+
+/// <summary>
+/// Council 21/12: the asset's own details. <see cref="PhotoPath"/> is sent back unchanged to keep the photo;
+/// <see cref="PhotoUrl"/> shows it (signed for an hour).
+/// </summary>
+public sealed record AssetInfoResponse(
+    string? SerialNumber,
+    string? Model,
+    int? YearMade,
+    DateOnly? InstallDate,
+    string? PhotoPath,
+    string? PhotoUrl,
+    IReadOnlyList<AssetSpecDto> Specs);
 
 /// <summary>AST-04. ERD: Assets(Name, RoomID, TypeID, ManufacturerID, HasCopyright, WarrantyEndDate).</summary>
 public sealed record AssetRequest(
@@ -102,7 +126,14 @@ public sealed record AssetRequest(
     long TypeId,
     long? ManufacturerId,
     bool HasCopyright,
-    DateOnly? WarrantyEndDate);
+    DateOnly? WarrantyEndDate,
+    int Quantity = 1,
+    string? SerialNumber = null,
+    string? Model = null,
+    int? YearMade = null,
+    DateOnly? InstallDate = null,
+    string? PhotoPath = null,
+    IReadOnlyList<AssetSpecDto>? Specs = null);
 
 /// <summary>AST-07: where a scanned QR label should send the caller.</summary>
 public sealed record QrTargetResponse(

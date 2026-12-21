@@ -37,7 +37,7 @@ export function ChangeListDetailPage() {
   if (list.error)
     return (
       <ErrorBlock
-        what="the change list"
+        what="the setup request"
         message={list.error.message}
         onRetry={() => void list.refetch()}
       />
@@ -54,17 +54,17 @@ const CONFIRMS: Record<Confirm, { title: string; text: string; label: string }> 
     label: 'Send',
   },
   withdraw: {
-    title: 'Take back change list',
+    title: 'Take back setup request',
     text: 'The list goes back to Draft and the managers are told. You can change it, split it or send it again.',
     label: 'Take back',
   },
   approve: {
-    title: 'Approve change list',
+    title: 'Approve setup request',
     text: 'Every change is made now, all together. If one cannot be made, none is.',
     label: 'Approve',
   },
   delete: {
-    title: 'Delete change list',
+    title: 'Delete setup request',
     text: 'The list and its lines are deleted. Nothing in the building changes.',
     label: 'Delete',
   },
@@ -94,7 +94,7 @@ function ListView({ l }: { l: ChangeListDetail }) {
       <PageHeader
         above={
           <LinkButton variant="ghost" to={paths.assetChanges} className="-ml-3">
-            Asset changes
+            Setup requests
           </LinkButton>
         }
         title={l.title}
@@ -236,7 +236,7 @@ function ListView({ l }: { l: ChangeListDetail }) {
         <Dialog
           open
           onClose={() => setRejecting(false)}
-          title="Reject change list"
+          title="Reject setup request"
           description="The staff member reads your reason, fixes the list and sends it again."
         >
           <RejectForm listId={l.id} onDone={() => setRejecting(false)} />

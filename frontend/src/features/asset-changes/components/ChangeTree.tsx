@@ -10,9 +10,9 @@ import {
   EmptyBlock,
   ErrorBlock,
   Icon,
+  type IconName,
   LoadingBlock,
   SearchInput,
-  SearchSelect,
   Select,
   TextField,
 } from '@/shared/ui'
@@ -20,6 +20,13 @@ import { formatAssetCode } from '@/shared/utils/asset-code'
 import { cn } from '@/shared/utils/cn'
 import { formatDate } from '@/shared/utils/format'
 import { useRoomAssets } from '../hooks'
+import {
+  RoomKindLegend,
+  TreeDot,
+  TreePill,
+  TreeTile,
+} from '@/features/facilities/components/TreeLook'
+import { AssetDialog } from './AssetDialog'
 import {
   assetRows,
   buildingRows,
@@ -37,7 +44,16 @@ import {
   type Row,
   type TreeIndex,
 } from '../tree'
-import type { AssetTypeOption, ManufacturerOption, RoomAsset } from '../types'
+import {
+  ROOM_KIND_LABELS,
+  type AssetInfo,
+  type AssetTypeOption,
+  type ManufacturerOption,
+  type RoomAsset,
+  type RoomKind,
+} from '../types'
+
+const THIS_YEAR = new Date().getFullYear()
 
 type Level = 'building' | 'floor' | 'room' | 'asset'
 const NOUN: Record<Level, string> = {
@@ -172,6 +188,8 @@ export function ChangeTree({
         )}
       </div>
 
+      {level === 'room' && <RoomKindLegend />}
+
       {level === 'asset' && roomAssets.isPending && roomId !== null ? (
         <LoadingBlock rows={3} />
       ) : level === 'asset' && roomAssets.error ? (
@@ -185,38 +203,49 @@ export function ChangeTree({
           {rows.length === 0 ? `No ${NOUN[level]} here yet.` : 'Nothing matches.'}
         </EmptyBlock>
       ) : (
-        <ul className="border-border bg-surface rounded-card flex flex-col border">
-          {shown.map((row) => (
-            <TreeRow
-              key={row.ref}
-              row={row}
-              onOpen={
-                level === 'asset'
-                  ? () => setInfo(row)
-                  : () =>
-                      go(
-                        level === 'building'
-                          ? { building: row.ref }
-                          : level === 'floor'
-                            ? { building: buildingRef!, floor: row.ref }
-                            : { building: buildingRef!, floor: floorRef!, room: row.ref },
-                      )
-              }
-              actions={
-                editable && (
-                  <RowActions
-                    row={row}
-                    level={level}
-                    onEdit={() => setDialog({ type: 'edit', level, row })}
-                    onMove={() => setDialog({ type: 'move', row })}
-                    onDelete={() => setDialog({ type: 'delete', level, row })}
-                    onUndo={() => change(withoutLine(lines, row.line!.key))}
-                  />
-                )
-              }
+        (() => {
+          const rowProps = (row: Row) => ({
+            row,
+            level,
+            onOpen:
+              level === 'asset'
+                ? () => setInfo(row)
+                : () =>
+                    go(
+                      level === 'building'
+                        ? { building: row.ref }
+                        : level === 'floor'
+                          ? { building: buildingRef!, floor: row.ref }
+                          : { building: buildingRef!, floor: floorRef!, room: row.ref },
+                    ),
+            actions: editable && (
+              <RowActions
+                row={row}
+                level={level}
+                onEdit={() => setDialog({ type: 'edit', level, row })}
+                onMove={() => setDialog({ type: 'move', row })}
+                onDelete={() => setDialog({ type: 'delete', level, row })}
+                onUndo={() => change(withoutLine(lines, row.line!.key))}
+              />
+            ),
+          })
+          return level === 'asset' ? (
+            <AssetGroups
+              key={roomRef}
+              rows={shown}
+              roomAssets={roomAssets.data ?? []}
+              types={types}
+              searching={words !== ''}
+              renderRow={(row) => <TreeRow key={row.ref} {...rowProps(row)} />}
             />
-          ))}
-        </ul>
+          ) : (
+            <ul className="border-border bg-surface rounded-card flex flex-col overflow-hidden border">
+              {shown.map((row) => (
+                <TreeRow key={row.ref} {...rowProps(row)} />
+              ))}
+            </ul>
+          )
+        })()
       )}
 
       {info && (
@@ -296,6 +325,7 @@ function AssetInfoDialog({
                 ['Manufacturer', asset.manufacturerName ?? 'Unknown'],
                 ['Copyrighted', asset.hasCopyright ? 'Yes' : 'No'],
                 ['Warranty until', formatDate(asset.warrantyEndDate)],
+                ...detailRows(asset.quantity, asset.info),
                 ['Open cases', String(asset.openCases)],
               ]}
             />
@@ -309,10 +339,24 @@ function AssetInfoDialog({
                 ['Manufacturer', makerOf(line.manufacturerId)],
                 ['Copyrighted', line.hasCopyright ? 'Yes' : 'No'],
                 ['Warranty until', formatDate(line.warrantyEndDate)],
+                ...detailRows(line.quantity ?? 1, {
+                  serialNumber: line.serialNumber ?? null,
+                  model: line.model ?? null,
+                  yearMade: line.yearMade ?? null,
+                  installDate: line.installDate ?? null,
+                  specs: line.specs ?? [],
+                }),
               ]}
             />
           )}
         </div>
+        {asset?.info?.photoUrl && (
+          <img
+            src={asset.info.photoUrl}
+            alt={`Photo of ${asset.name}`}
+            className="border-rule max-h-48 self-start rounded-lg border object-cover"
+          />
+        )}
         {row.problem && <p className="text-negative">{row.problem}</p>}
         <DialogActions>
           <Button variant="ghost" onClick={onClose}>
@@ -322,6 +366,22 @@ function AssetInfoDialog({
       </div>
     </Dialog>
   )
+}
+
+/** Council 21/12: the asset's own details, only those filled in (a lot shows its quantity). */
+function detailRows(
+  quantity: number,
+  info: Pick<AssetInfo, 'serialNumber' | 'model' | 'yearMade' | 'installDate' | 'specs'> | null,
+): [string, string][] {
+  const rows: [string, string | null | undefined][] = [
+    ['Quantity', quantity > 1 ? `${quantity} (one lot)` : null],
+    ['Model', info?.model],
+    ['Serial number', info?.serialNumber],
+    ['Year made', info?.yearMade ? String(info.yearMade) : null],
+    ['Installed on', info?.installDate ? formatDate(info.installDate) : null],
+    ...(info?.specs ?? []).map((s): [string, string] => [s.name, s.value]),
+  ]
+  return rows.filter((r): r is [string, string] => !!r[1])
 }
 
 function InfoList({ title, rows }: { title: string; rows: [string, string][] }) {
@@ -351,42 +411,170 @@ const MARKS: Record<
   'moving-in': { label: 'Moving here', tone: 'positive' },
 }
 
-function TreeRow({ row, onOpen, actions }: { row: Row; onOpen?: () => void; actions: ReactNode }) {
+/** Council 21/12 (Leader picked look E): an icon tile, the name, a few icon + number pills, no line of text. */
+function TreeRow({
+  row,
+  level,
+  onOpen,
+  actions,
+}: {
+  row: Row
+  level: Level
+  onOpen?: () => void
+  actions: ReactNode
+}) {
+  const deleted = row.mark === 'deleted'
+  const asset = level === 'asset'
   return (
-    <li className="border-rule flex items-center gap-3 border-b px-4 py-3 last:border-0">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex flex-wrap items-center gap-2">
-          {onOpen ? (
-            <button
-              type="button"
-              onClick={onOpen}
+    <li className="border-rule flex items-center gap-2 border-b px-4 py-2 last:border-0">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="group flex min-h-12 min-w-0 flex-1 items-center gap-3 text-left"
+      >
+        {asset ? (
+          <TreeDot
+            tone={row.alert ? 'alert' : 'ok'}
+            label={row.alert ? 'Open case' : 'In service'}
+          />
+        ) : (
+          <TreeTile
+            level={level === 'floor' ? 'floor' : level === 'building' ? 'building' : 'room'}
+            kind={row.kind}
+          />
+        )}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-2">
+            <span
               className={cn(
-                'text-ink text-left font-medium underline-offset-2 hover:underline',
-                row.mark === 'deleted' && 'line-through',
+                'text-ink truncate font-medium underline-offset-2 group-hover:underline',
+                deleted && 'line-through',
               )}
             >
               {row.name}
-            </button>
-          ) : (
-            <span className={cn('font-medium', row.mark === 'deleted' && 'line-through')}>
-              {row.name}
             </span>
-          )}
-          {row.mark && <Badge tone={MARKS[row.mark].tone}>{MARKS[row.mark].label}</Badge>}
-          {row.dirty && !row.mark && (
-            <span
-              className="bg-negative size-2 rounded-full"
-              title="Something inside changes"
-              aria-label="Something inside changes"
-            />
-          )}
-        </div>
-        {(row.note ?? row.sub) && <p className="text-muted text-[13px]">{row.note ?? row.sub}</p>}
-        {row.problem && <p className="text-negative text-[13px]">{row.problem}</p>}
-      </div>
+            {row.mark && <Badge tone={MARKS[row.mark].tone}>{MARKS[row.mark].label}</Badge>}
+            {row.dirty && !row.mark && <TreeDot tone="change" label="Something inside changes" />}
+            {!asset && row.alert && <TreeDot tone="alert" label="Open case inside" />}
+          </span>
+          {row.note && <span className="text-muted text-[13px]">{row.note}</span>}
+          {row.problem && <span className="text-negative text-[13px]">{row.problem}</span>}
+        </span>
+        {asset && (row.quantity ?? 1) > 1 && (
+          <span
+            title="Lot"
+            className="bg-pill-accent-bg text-pill-accent-ink flex h-6 flex-none items-center rounded-full px-2 text-xs font-semibold tabular-nums"
+          >
+            ×{row.quantity}
+          </span>
+        )}
+        {row.stats?.map((st) => (
+          <TreePill key={st.label} icon={st.icon} value={st.value} label={st.label} />
+        ))}
+        {!asset && <Icon name="chevron" className="text-muted size-4" />}
+      </button>
       {actions}
     </li>
   )
+}
+
+/**
+ * The assets of a room grouped by type (council 21/12): a room with many assets stays short. A group shows 3, then
+ * "+N more"; a big room opens only the groups with something to see (an open case, a change).
+ */
+function AssetGroups({
+  rows,
+  roomAssets,
+  types,
+  searching,
+  renderRow,
+}: {
+  rows: Row[]
+  roomAssets: RoomAsset[]
+  types: AssetTypeOption[]
+  searching: boolean
+  renderRow: (row: Row) => ReactNode
+}) {
+  const [open, setOpen] = useState<Record<string, boolean>>({})
+  const [more, setMore] = useState<Record<string, boolean>>({})
+  const typeOf = (row: Row) => {
+    const a = row.id !== null ? roomAssets.find((x) => x.id === row.id) : undefined
+    const t = types.find((x) => x.id === row.typeId)
+    return {
+      name: t?.name ?? a?.typeName ?? 'Other',
+      category: t?.categoryName ?? a?.categoryName ?? '',
+    }
+  }
+  const groups: { name: string; icon: IconName; rows: Row[] }[] = []
+  for (const row of rows) {
+    const t = typeOf(row)
+    const g = groups.find((x) => x.name === t.name)
+    if (g) g.rows.push(row)
+    else groups.push({ name: t.name, icon: assetIcon(`${t.category} ${t.name}`), rows: [row] })
+  }
+  const small = rows.length <= 8
+  return (
+    <div className="flex flex-col gap-2">
+      {groups.map((g) => {
+        const busy = g.rows.some((r) => r.alert || r.mark || r.problem)
+        const isOpen = searching || (open[g.name] ?? (small || busy))
+        const full = more[g.name] ?? false
+        const shownRows = full || searching ? g.rows : g.rows.slice(0, 3)
+        return (
+          <section
+            key={g.name}
+            className="border-border bg-surface rounded-card overflow-hidden border"
+          >
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={() => setOpen((o) => ({ ...o, [g.name]: !isOpen }))}
+              className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left"
+            >
+              <TreeTile icon={g.icon} />
+              <span className="text-ink min-w-0 flex-1 truncate font-medium">{g.name}</span>
+              {g.rows.some((r) => r.alert) && <TreeDot tone="alert" label="Open case inside" />}
+              <TreePill icon="box" value={g.rows.length} label="Assets" />
+              <Icon
+                name="chevron"
+                className={cn('text-muted size-4 transition-transform', isOpen && 'rotate-90')}
+              />
+            </button>
+            {isOpen && (
+              <>
+                <ul className="border-rule flex flex-col border-t pl-9">
+                  {shownRows.map(renderRow)}
+                </ul>
+                {!searching && g.rows.length > 3 && (
+                  <button
+                    type="button"
+                    onClick={() => setMore((m) => ({ ...m, [g.name]: !full }))}
+                    className="text-accent-ink min-h-10 w-full px-4 pb-2 pl-13 text-left text-sm font-semibold"
+                  >
+                    {full ? 'Less' : `+${g.rows.length - 3} more`}
+                  </button>
+                )}
+              </>
+            )}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+/** A type's icon from its category and name; anything else is a box. */
+function assetIcon(text: string): IconName {
+  const t = text.toLowerCase()
+  if (/lift|elevator/.test(t)) return 'lift'
+  if (/light|lamp|led/.test(t)) return 'bulb'
+  if (/fire|smoke|extinguish/.test(t)) return 'flame'
+  if (/cctv|camera/.test(t)) return 'camera'
+  if (/door|lock|access|turnstile/.test(t)) return 'key'
+  if (/air|hvac|cool|condition|ventil/.test(t)) return 'snow'
+  if (/water|plumb|heater|basin|toilet|sanitary/.test(t)) return 'drop'
+  if (/electr|power|board|generator/.test(t)) return 'bolt'
+  return 'box'
 }
 
 function RowActions({
@@ -407,28 +595,51 @@ function RowActions({
   const deleted = row.mark === 'deleted'
   // A new one is removed with its line; a changed one gets its line undone.
   const undoable = row.line !== null && row.mark !== 'new'
+  const edit = level === 'floor' || level === 'room' ? 'Rename' : 'Edit'
   return (
-    <div className="flex flex-none items-center gap-1">
-      {!deleted && (
-        <Button variant="ghost" onClick={onEdit}>
-          {level === 'floor' || level === 'room' ? 'Rename' : 'Edit'}
-        </Button>
-      )}
+    <div className="flex flex-none items-center">
+      {!deleted && <IconAction icon="compose" label={`${edit} ${row.name}`} onClick={onEdit} />}
       {level === 'asset' && !deleted && (
-        <Button variant="ghost" onClick={onMove}>
-          Move
-        </Button>
+        <IconAction icon="swap" label={`Move ${row.name}`} onClick={onMove} />
       )}
       {undoable ? (
-        <Button variant="ghost" onClick={onUndo}>
-          Undo
-        </Button>
+        <IconAction icon="back" label={`Undo the change to ${row.name}`} onClick={onUndo} />
       ) : (
-        <Button variant="ghost" className="text-muted! hover:text-negative!" onClick={onDelete}>
-          {row.mark === 'new' ? 'Remove' : 'Delete'}
-        </Button>
+        <IconAction
+          icon="close"
+          danger
+          label={`${row.mark === 'new' ? 'Remove' : 'Delete'} ${row.name}`}
+          onClick={onDelete}
+        />
       )}
     </div>
+  )
+}
+
+function IconAction({
+  icon,
+  label,
+  onClick,
+  danger,
+}: {
+  icon: IconName
+  label: string
+  onClick: () => void
+  danger?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={cn(
+        'text-muted hover:bg-active flex size-10 items-center justify-center rounded-lg',
+        danger ? 'hover:text-negative' : 'hover:text-ink',
+      )}
+    >
+      <Icon name={icon} className="size-4.5" />
+    </button>
   )
 }
 
@@ -468,9 +679,30 @@ function assetLine(a: RoomAsset, roomRef: string, key: string, makers: Manufactu
       manufacturerId: makers.find((m) => m.name === a.manufacturerName)?.id ?? null,
       hasCopyright: a.hasCopyright,
       warrantyEndDate: a.warrantyEndDate,
+      quantity: a.quantity,
+      serialNumber: a.info?.serialNumber ?? null,
+      model: a.info?.model ?? null,
+      yearMade: a.info?.yearMade ?? null,
+      installDate: a.info?.installDate ?? null,
+      photo: a.info?.photoPath ?? null,
+      specs: a.info?.specs ?? [],
     },
     roomRef,
   )
+}
+
+/** The edit line of an existing building starts from its name, address and specs as they are now. */
+function buildingStart(tree: BuildingNode[], id: number, name: string, sub: string | null) {
+  const b = tree.find((x) => x.id === id)
+  return {
+    buildingId: id,
+    name,
+    address: sub === 'No address' ? null : sub,
+    areaM2: b?.areaM2 ?? null,
+    basementFloors: b?.basementFloors ?? null,
+    stairCount: b?.stairCount ?? null,
+    yearInUse: b?.yearInUse ?? null,
+  }
 }
 
 /** Puts a line in the list in place of the one with the same key (or of the one replaced). */
@@ -579,14 +811,17 @@ function ChangeDialog({
           : {
               ...emptyLine(EDIT_KIND[level], key),
               ...(level === 'building'
-                ? {
-                    buildingId: row.id,
-                    name: row.name,
-                    address: row.sub === 'No address' ? null : row.sub,
-                  }
+                ? buildingStart(tree, row.id!, row.name, row.sub)
                 : level === 'floor'
                   ? { floorId: row.id, name: row.name.replace(/^Floor /, '') }
-                  : { roomId: row.id, name: row.name }),
+                  : {
+                      roomId: row.id,
+                      name: row.name,
+                      roomKind:
+                        tree
+                          .flatMap((b) => b.floors.flatMap((f) => f.rooms))
+                          .find((r) => r.id === row.id)?.kind ?? 'leased',
+                    }),
             }
         : level === 'building'
           ? emptyLine(ADD_KIND.building, key)
@@ -596,6 +831,11 @@ function ChangeDialog({
     <AssetDialog
       title={row ? `Edit ${row.name}` : 'New asset'}
       line={start}
+      photoUrl={
+        start.kind === 'edit_asset'
+          ? (roomAssets.find((a) => a.id === start.assetId)?.info?.photoUrl ?? null)
+          : null
+      }
       types={types}
       makers={makers}
       onClose={onClose}
@@ -627,6 +867,24 @@ function PlaceDialog({
 }) {
   const [name, setName] = useState(line.name ?? '')
   const [address, setAddress] = useState(line.address ?? '')
+  const [kind, setKind] = useState<RoomKind>(line.roomKind ?? 'leased')
+  const [area, setArea] = useState(line.areaM2 != null ? String(line.areaM2) : '')
+  const [basements, setBasements] = useState(
+    line.basementFloors != null ? String(line.basementFloors) : '',
+  )
+  const [stairs, setStairs] = useState(line.stairCount != null ? String(line.stairCount) : '')
+  const [inUse, setInUse] = useState(line.yearInUse != null ? String(line.yearInUse) : '')
+  const year = THIS_YEAR
+  const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')))
+  const outOf = (v: number | null, min: number, max: number, whole = true) =>
+    v !== null && (Number.isNaN(v) || v < min || v > max || (whole && !Number.isInteger(v)))
+  // Mirrors backend FacilityRules (council 21/12).
+  const specErrors = {
+    area: outOf(num(area), 1, 1_000_000, false) ? 'From 1 to 1,000,000 m².' : null,
+    basements: outOf(num(basements), 0, 10) ? 'A whole number from 0 to 10.' : null,
+    stairs: outOf(num(stairs), 0, 50) ? 'A whole number from 0 to 50.' : null,
+    inUse: outOf(num(inUse), 1900, year) ? `A year from 1900 to ${year}.` : null,
+  }
   const value = name.trim()
   const error =
     level === 'floor'
@@ -649,7 +907,19 @@ function PlaceDialog({
         onSubmit={(e) => {
           e.preventDefault()
           setTried(true)
-          if (!error) onSave({ ...line, name: value, address: address.trim() || null })
+          if (error || (level === 'building' && Object.values(specErrors).some(Boolean))) return
+          onSave({
+            ...line,
+            name: value,
+            address: address.trim() || null,
+            ...(level === 'building' && {
+              areaM2: num(area),
+              basementFloors: num(basements),
+              stairCount: num(stairs),
+              yearInUse: num(inUse),
+            }),
+            ...(level === 'room' && { roomKind: kind }),
+          })
         }}
       >
         <TextField
@@ -675,106 +945,56 @@ function PlaceDialog({
             onChange={(e) => setAddress(e.target.value)}
           />
         )}
-        <DialogActions>
-          <Button variant="ghost" onClick={onClose}>
-            Back
-          </Button>
-          <Button type="submit" variant="primary">
-            Save
-          </Button>
-        </DialogActions>
-      </form>
-    </Dialog>
-  )
-}
-
-function AssetDialog({
-  title,
-  line,
-  types,
-  makers,
-  onClose,
-  onSave,
-}: {
-  title: string
-  line: Line
-  types: AssetTypeOption[]
-  makers: ManufacturerOption[]
-  onClose: () => void
-  onSave: (line: Line) => void
-}) {
-  const [name, setName] = useState(line.name ?? '')
-  const [typeId, setTypeId] = useState(line.typeId ? String(line.typeId) : '')
-  const [makerId, setMakerId] = useState(line.manufacturerId ? String(line.manufacturerId) : '')
-  const [warranty, setWarranty] = useState(line.warrantyEndDate ?? '')
-  const [copyright, setCopyright] = useState(line.hasCopyright ?? false)
-  const [tried, setTried] = useState(false)
-  const nameError =
-    name.trim().length < 2 || name.trim().length > 150 ? '2 to 150 characters.' : null
-  const typeError = typeId === '' ? 'Choose the asset type.' : null
-  return (
-    <Dialog open onClose={onClose} title={title}>
-      <form
-        noValidate
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          setTried(true)
-          if (nameError || typeError) return
-          onSave({
-            ...line,
-            name: name.trim(),
-            typeId: Number(typeId),
-            manufacturerId: makerId ? Number(makerId) : null,
-            warrantyEndDate: warranty || null,
-            hasCopyright: copyright,
-          })
-        }}
-      >
-        <TextField
-          label="Name"
-          placeholder="e.g. Split AC Daikin 1.5HP (#AC-503)"
-          value={name}
-          error={tried ? (nameError ?? undefined) : undefined}
-          onChange={(e) => setName(e.target.value)}
-        />
-        {/* Meeting note 01/12: with hundreds of types a dropdown is too long: type to find the type or its category. */}
-        <SearchSelect
-          label="Type"
-          placeholder="Type a type or a category…"
-          value={typeId}
-          error={tried ? (typeError ?? undefined) : undefined}
-          onChange={setTypeId}
-          options={types.map((t) => ({
-            value: String(t.id),
-            label: `${t.categoryName} · ${t.name}`,
-          }))}
-        />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Select label="Manufacturer" value={makerId} onChange={(e) => setMakerId(e.target.value)}>
-            <option value="">Unknown</option>
-            {makers.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
+        {level === 'building' && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              label="Area (m²)"
+              inputMode="decimal"
+              hint="Optional"
+              value={area}
+              error={tried ? (specErrors.area ?? undefined) : undefined}
+              onChange={(e) => setArea(e.target.value)}
+            />
+            <TextField
+              label="In use since (year)"
+              inputMode="numeric"
+              hint="Optional"
+              value={inUse}
+              error={tried ? (specErrors.inUse ?? undefined) : undefined}
+              onChange={(e) => setInUse(e.target.value)}
+            />
+            <TextField
+              label="Basement floors"
+              inputMode="numeric"
+              hint="Optional"
+              value={basements}
+              error={tried ? (specErrors.basements ?? undefined) : undefined}
+              onChange={(e) => setBasements(e.target.value)}
+            />
+            <TextField
+              label="Stairs"
+              inputMode="numeric"
+              hint="Optional. Floors, rooms and lifts are counted for you."
+              value={stairs}
+              error={tried ? (specErrors.stairs ?? undefined) : undefined}
+              onChange={(e) => setStairs(e.target.value)}
+            />
+          </div>
+        )}
+        {level === 'room' && (
+          <Select
+            label="Kind of room"
+            hint="Common areas (lobby, corridor, restroom) and technical rooms hold the assets outside leased rooms."
+            value={kind}
+            onChange={(e) => setKind(e.target.value as RoomKind)}
+          >
+            {(Object.keys(ROOM_KIND_LABELS) as RoomKind[]).map((k) => (
+              <option key={k} value={k}>
+                {ROOM_KIND_LABELS[k]}
               </option>
             ))}
           </Select>
-          <TextField
-            label="Warranty until"
-            type="date"
-            value={warranty}
-            onChange={(e) => setWarranty(e.target.value)}
-          />
-        </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="accent-primary size-4"
-            checked={copyright}
-            onChange={(e) => setCopyright(e.target.checked)}
-          />
-          Copyrighted: only the manufacturer may service it
-        </label>
+        )}
         <DialogActions>
           <Button variant="ghost" onClick={onClose}>
             Back

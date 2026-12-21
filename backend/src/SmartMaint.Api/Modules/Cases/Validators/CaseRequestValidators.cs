@@ -41,6 +41,8 @@ public sealed class CreateCaseRequestValidator : AbstractValidator<CreateCaseReq
             .GreaterThan(0).WithMessage("Choose the asset that has the problem.");
         RuleFor(x => x.Photos).ValidPhotos();
         RuleFor(x => x.Urgency).IsInEnum().When(x => x.Urgency is not null).WithMessage("Choose how urgent it is.");
+        RuleFor(x => x.AffectedQuantity).InclusiveBetween(1, 100000).When(x => x.AffectedQuantity is not null)
+            .WithMessage("How many are broken: at least 1.");
     }
 }
 

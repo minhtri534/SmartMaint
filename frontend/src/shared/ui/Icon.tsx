@@ -49,6 +49,14 @@ const PATHS = {
   arrowRight: 'M5 12h14 M13 6l6 6-6 6',
   trendUp: 'M4 16l6-6 4 4 6-6 M14 8h6v6',
   money: 'M4 7h16v10H4z M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M7 10v.01 M17 14v.01',
+  // Council 21/12: the building tree shows icons and numbers instead of words.
+  layers: 'M12 3l9 5-9 5-9-5z M3 13l9 5 9-5',
+  bulb: 'M9 18h6 M10 21h4 M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z',
+  camera: 'M3 7h11v10H3z M14 10l7-3v10l-7-3',
+  key: 'M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M11 11h10 M18 11v3 M21 11v3',
+  area: 'M4 4h16v16H4z M4 9h5 M15 20v-5',
+  stairs: 'M4 20h4v-4h4v-4h4V8h4',
+  chevron: 'M9 6l6 6-6 6',
 } as const
 
 export type IconName = keyof typeof PATHS

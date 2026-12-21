@@ -1,3 +1,5 @@
+using SmartMaint.Api.Modules.Assets.Validators;
+using SmartMaint.Api.Modules.Facilities.Validators;
 using FluentValidation;
 using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Modules.AssetChanges.Dtos;
@@ -56,8 +58,23 @@ public sealed class ChangeListRequestValidator : AbstractValidator<ChangeListReq
             i.RuleFor(x => x.Name).Must(n => n!.Trim().Length >= 2).WithMessage("At least 2 characters.").MaximumLength(150)
                 .When(x => AssetValues.Contains(x.Kind) && !string.IsNullOrEmpty(x.Name));
             i.RuleFor(x => x.TypeId).NotNull().WithMessage("Choose the asset type.").When(x => AssetValues.Contains(x.Kind));
-            i.RuleFor(x => x.WarrantyEndDate).Must(Assets.Validators.AssetRules.ValidWarranty)
-                .WithMessage(Assets.Validators.AssetRules.WarrantyMessage);
+            i.RuleFor(x => x.WarrantyEndDate).Must(AssetRules.ValidWarranty)
+                .WithMessage(AssetRules.WarrantyMessage);
+            // Council 21/12: building specs, room kind, asset details.
+            i.RuleFor(x => x.AreaM2).Must(FacilityRules.ValidArea).WithMessage(FacilityRules.AreaMessage);
+            i.RuleFor(x => x.BasementFloors).Must(FacilityRules.ValidBasements).WithMessage(FacilityRules.BasementMessage);
+            i.RuleFor(x => x.StairCount).Must(FacilityRules.ValidStairs).WithMessage(FacilityRules.StairMessage);
+            i.RuleFor(x => x.YearInUse).Must(FacilityRules.ValidYearInUse).WithMessage(FacilityRules.YearInUseMessage);
+            i.RuleFor(x => x.RoomKind).IsInEnum().When(x => x.RoomKind is not null);
+            i.RuleFor(x => x.Quantity).InclusiveBetween(1, AssetRules.MaxQuantity).When(x => x.Quantity is not null)
+                .WithMessage(AssetRules.QuantityMessage);
+            i.RuleFor(x => x.SerialNumber).MaximumLength(100);
+            i.RuleFor(x => x.Model).MaximumLength(100);
+            i.RuleFor(x => x.YearMade).Must(AssetRules.ValidYearMade).WithMessage(AssetRules.YearMadeMessage);
+            i.RuleFor(x => x.InstallDate).Must(AssetRules.ValidInstallDate).WithMessage(AssetRules.InstallMessage);
+            i.RuleFor(x => x).Must(x => AssetRules.InstalledAfterMade(x.YearMade, x.InstallDate))
+                .WithName(nameof(ChangeItemRequest.InstallDate)).WithMessage(AssetRules.InstallBeforeMadeMessage);
+            i.RuleFor(x => x.Specs).Must(AssetRules.ValidSpecs).WithMessage(AssetRules.SpecsMessage);
         });
     }
 }

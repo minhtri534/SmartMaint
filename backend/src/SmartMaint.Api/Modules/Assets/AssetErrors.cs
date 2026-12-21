@@ -36,4 +36,15 @@ internal static class AssetErrors
 
     public static AppException ActionNotAllowed() =>
         new(ErrorKind.Conflict, "asset.action_not_allowed", "This action is not possible for this asset any more. Reload the page.");
+
+    public static AppException ItemQuantity() =>
+        new(ErrorKind.BadRequest, "asset.item_quantity",
+            "Assets of this type are tracked one by one: the quantity is 1. Use a type tracked as a lot for many alike things.");
+
+    public static AppException UnknownPhoto() =>
+        new(ErrorKind.BadRequest, "asset.unknown_photo", "The photo must be a JPEG, PNG or WebP image.");
+
+    public static AppException BulkInPlan() =>
+        new(ErrorKind.BadRequest, "asset.bulk_in_plan",
+            "A lot (an asset counted by quantity) cannot be in a maintenance plan: only assets tracked one by one can.");
 }

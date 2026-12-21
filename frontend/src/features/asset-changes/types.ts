@@ -68,6 +68,47 @@ export interface ChangeItemRequest {
   hasCopyright: boolean | null
   /** yyyy-MM-dd */
   warrantyEndDate: string | null
+  // Council 21/12: building specs (add / edit building), the kind of a room, an asset's own details.
+  areaM2?: number | null
+  basementFloors?: number | null
+  stairCount?: number | null
+  yearInUse?: number | null
+  roomKind?: RoomKind | null
+  /** A lot of a bulk type (24 lights); an item is always 1. */
+  quantity?: number | null
+  serialNumber?: string | null
+  model?: string | null
+  yearMade?: number | null
+  /** yyyy-MM-dd */
+  installDate?: string | null
+  /** A new photo as a data URL, or the stored path ("assets/…") to keep it. */
+  photo?: string | null
+  specs?: AssetSpec[] | null
+}
+
+export type RoomKind = 'leased' | 'common' | 'technical'
+export const ROOM_KIND_LABELS: Record<RoomKind, string> = {
+  leased: 'Leased',
+  common: 'Common area',
+  technical: 'Technical room',
+}
+
+/** Item = own code and QR, gets maintenance plans; bulk = one code per lot with a quantity. */
+export type AssetTracking = 'item' | 'bulk'
+
+export interface AssetSpec {
+  name: string
+  value: string
+}
+
+export interface AssetInfo {
+  serialNumber: string | null
+  model: string | null
+  yearMade: number | null
+  installDate: string | null
+  photoPath: string | null
+  photoUrl: string | null
+  specs: AssetSpec[]
 }
 
 /** Where the existing thing a line works on is now. */
@@ -87,6 +128,8 @@ export interface ChangeItem extends ChangeItemRequest {
   at: ChangePlace | null
   /** Why it cannot be applied now; null = fine. */
   problem: string | null
+  /** Shows the line's photo (signed for an hour). */
+  photoUrl?: string | null
 }
 
 export interface ChangeListRequest {
@@ -122,6 +165,7 @@ export interface AssetTypeOption {
   id: number
   name: string
   categoryName: string
+  tracking: AssetTracking
 }
 
 export interface ManufacturerOption {
@@ -135,8 +179,12 @@ export interface RoomAsset {
   name: string
   typeId: number
   typeName: string
+  categoryName: string
   manufacturerName: string | null
   hasCopyright: boolean
   warrantyEndDate: string | null
   openCases: number
+  tracking: AssetTracking
+  quantity: number
+  info: AssetInfo | null
 }

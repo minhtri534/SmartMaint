@@ -213,6 +213,11 @@ export function CaseDetailPage() {
                   </Field>
                   <Field label="Asset">
                     {c.asset?.name ?? <span className="text-muted">Not specified</span>}
+                    {c.asset?.affectedQuantity != null && (
+                      <div className="text-muted text-xs">
+                        {c.asset.affectedQuantity} of {c.asset.quantity} broken
+                      </div>
+                    )}
                   </Field>
                 </dl>
                 <div className="mt-5">

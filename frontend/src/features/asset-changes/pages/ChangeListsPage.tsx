@@ -65,7 +65,7 @@ export function ChangeListsPage() {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        title="Asset changes"
+        title="Setup requests"
         description={
           lists.data &&
           (isStaff
@@ -75,7 +75,7 @@ export function ChangeListsPage() {
         actions={
           isStaff && (
             <LinkButton variant="primary" to={paths.assetChangeDraft}>
-              New change list
+              New setup request
             </LinkButton>
           )
         }
@@ -90,7 +90,7 @@ export function ChangeListsPage() {
         onChange={(v) => setParams({ tab: v }, { replace: true })}
       />
       <SearchInput
-        label="Search change lists"
+        label="Search setup requests"
         placeholder="Title, code or staff member"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
@@ -99,12 +99,12 @@ export function ChangeListsPage() {
         <LoadingBlock rows={4} />
       ) : lists.error ? (
         <ErrorBlock
-          what="the change lists"
+          what="the setup requests"
           message={lists.error.message}
           onRetry={() => void lists.refetch()}
         />
       ) : rows.length === 0 ? (
-        <EmptyBlock>No change list here.</EmptyBlock>
+        <EmptyBlock>No setup request here.</EmptyBlock>
       ) : (
         <table className="w-full text-left text-sm">
           <thead>

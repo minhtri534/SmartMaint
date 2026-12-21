@@ -52,7 +52,7 @@ export const TARGET_LABELS: Record<AuditTarget, string> = {
   specialty: 'Specialty',
   case: 'Case',
   maintenance_plan: 'Maintenance plan',
-  asset_change_list: 'Change list',
+  asset_change_list: 'Setup request',
   checklist: 'Checklist',
 }
 

@@ -1,5 +1,11 @@
 import type { BuildingNode } from '@/features/facilities'
-import type { ChangeItemRequest, ChangePlace, RoomAsset } from './types'
+import {
+  ROOM_KIND_LABELS,
+  type ChangeItemRequest,
+  type ChangePlace,
+  type RoomAsset,
+  type RoomKind,
+} from './types'
 
 /**
  * The building tree with a change list laid over it (meeting note 18/11, tree version 24/11). Pure functions, so the
@@ -32,7 +38,25 @@ export interface Row {
   /** "Moving to …" / "Moving here from …". */
   note: string | null
   problem: string | null
+  // Council 21/12: icons and numbers instead of a line of text.
+  stats?: Stat[]
+  kind?: RoomKind
+  /** A case is still open in it (or below it). */
+  alert?: boolean
+  typeId?: number | null
+  /** More than 1 = a lot. */
+  quantity?: number
 }
+
+export interface Stat {
+  icon: 'layers' | 'door' | 'box'
+  value: number
+  label: string
+}
+
+const count = (rooms: { assetCount: number }[]) => rooms.reduce((n, r) => n + r.assetCount, 0)
+const roomsIn = (b: BuildingNode) => b.floors.flatMap((f) => f.rooms)
+const anyOpen = (rooms: { openCases?: number }[]) => rooms.some((r) => (r.openCases ?? 0) > 0)
 
 const isNew = (ref: string) => ref.startsWith('n')
 const idOf = (ref: string) => Number(ref.slice(1))
@@ -139,6 +163,12 @@ export function buildingRows(tree: BuildingNode[], lines: Line[], dirty: Set<str
       dirty: dirty.has(`b${b.id}`),
       note: null,
       problem: line?.problem ?? null,
+      stats: [
+        { icon: 'layers', value: b.floors.length, label: 'Floors' },
+        { icon: 'door', value: roomsIn(b).length, label: 'Rooms' },
+        { icon: 'box', value: count(roomsIn(b)), label: 'Assets' },
+      ],
+      alert: anyOpen(roomsIn(b)),
     }
   })
   const added = lines
@@ -183,6 +213,11 @@ export function floorRows(
       dirty: dirty.has(`f${f.id}`),
       note: null,
       problem: line?.problem ?? null,
+      stats: [
+        { icon: 'door', value: f.rooms.length, label: 'Rooms' },
+        { icon: 'box', value: count(f.rooms), label: 'Assets' },
+      ],
+      alert: anyOpen(f.rooms),
     }
   })
   const added = lines
@@ -209,7 +244,10 @@ export function roomRows(
       ref: `r${r.id}`,
       id: r.id,
       name: line?.kind === 'rename_room' ? line.name! : r.roomNumber,
-      sub: `${r.assetCount} ${r.assetCount === 1 ? 'asset' : 'assets'}`,
+      sub: roomSub(r.assetCount, (line?.kind === 'rename_room' && line.roomKind) || r.kind),
+      kind: (line?.kind === 'rename_room' && line.roomKind) || r.kind,
+      stats: [{ icon: 'box', value: r.assetCount, label: 'Assets' }],
+      alert: (r.openCases ?? 0) > 0,
       mark: markOf(line, ['delete_room']),
       line: line ?? null,
       dirty: dirty.has(`r${r.id}`),
@@ -219,8 +257,16 @@ export function roomRows(
   })
   const added = lines
     .filter((l) => l.kind === 'add_room' && parentRef(l) === floorRef)
-    .map((l) => newRow(l, l.name ?? '', null, dirty))
+    .map((l) => ({
+      ...newRow(l, l.name ?? '', ROOM_KIND_LABELS[l.roomKind ?? 'leased'], dirty),
+      kind: l.roomKind ?? 'leased',
+    }))
   return [...existing, ...added]
+}
+
+/** "3 assets · Common area": the kind is shown for every room, so lobbies and technical rooms stand out. */
+function roomSub(count: number, kind: RoomKind | undefined) {
+  return `${count} ${count === 1 ? 'asset' : 'assets'} · ${ROOM_KIND_LABELS[kind ?? 'leased']}`
 }
 
 /**
@@ -245,12 +291,17 @@ export function assetRows(
       ref: `a${a.id}`,
       id: a.id,
       name: line?.kind === 'edit_asset' ? line.name! : a.name,
-      sub: [a.typeName, a.manufacturerName].filter(Boolean).join(' · '),
+      sub: [a.typeName, a.manufacturerName, a.quantity > 1 ? `×${a.quantity}` : null]
+        .filter(Boolean)
+        .join(' · '),
       mark: moving ? 'moving-out' : markOf(line, ['retire_asset', 'delete_asset']),
       line: line ?? null,
       dirty: false,
       note: moving ? `Moving to ${placeLabel(movesTo, lines, index)}` : null,
       problem: line?.problem ?? null,
+      typeId: line?.kind === 'edit_asset' ? line.typeId : a.typeId,
+      quantity: line?.kind === 'edit_asset' ? (line.quantity ?? a.quantity) : a.quantity,
+      alert: a.openCases > 0,
     }
   })
   const here = new Set(roomAssets.map((a) => a.id))
@@ -273,6 +324,8 @@ export function assetRows(
           ? `Moving here from ${placeLabel(`r${l.at.roomId}`, lines, index)}`
           : null,
       problem: l.problem ?? null,
+      typeId: l.typeId,
+      quantity: l.quantity ?? 1,
     }))
   return [...existing, ...added]
 }
