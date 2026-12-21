@@ -59,6 +59,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     also: ['/cases/'],
     roles: ['technician'],
   },
+  // Council 21/12: the technicians' week
+  {
+    label: 'Calendar',
+    group: 'Menu',
+    to: paths.calendar,
+    icon: 'week',
+    roles: ['staff', 'manager', 'technician'],
+  },
   // F2
   {
     label: 'Maintenance plans',

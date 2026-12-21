@@ -35,6 +35,16 @@ public enum SuggestionSource
 public sealed record TechnicianSuggestionResponse(long? TechnicianId, string Reason, SuggestionSource Source);
 
 /// <summary>
+/// Council 21/12 (comment 7): the AI's one sentence on the first suggested slot. TechnicianId and Start say which
+/// suggestion it explains (the web swaps it in only when they match what it shows). Available = false: no sentence
+/// (AI off, failed, or nothing to suggest); the web keeps the template reason.
+/// </summary>
+public sealed record SlotExplanationResponse(bool Available, long? TechnicianId, DateTimeOffset? Start, string? Sentence)
+{
+    public static SlotExplanationResponse Unavailable { get; } = new(false, null, null, null);
+}
+
+/// <summary>
 /// One chat message to the assistant (Leader 16/11: every role but Admin, on every page).
 /// ConversationId = null starts a new conversation. CaseId = the case open on the screen, if any (read only when the
 /// caller may see it). Page = the web path the user is on, so the assistant can say which button to use.

@@ -4,6 +4,12 @@ import { useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { caseDetailPath } from '@/app/paths'
 import {
+  SuggestedSlots,
+  TechnicianWeek,
+  useSlotSuggestions,
+  type PickedSlot,
+} from '@/features/schedule'
+import {
   Alert,
   Button,
   Card,
@@ -152,11 +158,38 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
   })
   // keyName 'key': the rows have their own "id" (the task id).
   const tasks = useFieldArray({ control, name: 'tasks', keyName: 'key' })
-  const [urgency, technicianId, statusChange] = useWatch({
+  const [urgency, technicianId, statusChange, plannedStartAt, plannedEndAt] = useWatch({
     control,
-    name: ['urgency', 'technicianId', 'statusChange'],
+    name: ['urgency', 'technicianId', 'statusChange', 'plannedStartAt', 'plannedEndAt'],
   })
   const [reassigning, setReassigning] = useState(false)
+
+  // Council 21/12 (comment 7): suggested technicians and slots; a chip fills the technician and the planned window.
+  const suggestions = useSlotSuggestions(mode === 'approve' ? { caseId: c.id } : null)
+  const suggestedIds = suggestions.data?.suggestions.map((s) => s.technicianId)
+  // No planned end: the one hour the double-booking check counts.
+  const plannedStart = isoOrNull(plannedStartAt)
+  const planned = plannedStart
+    ? {
+        start: plannedStart,
+        end:
+          isoOrNull(plannedEndAt) ??
+          new Date(new Date(plannedStart).getTime() + 60 * 60 * 1000).toISOString(),
+      }
+    : null
+  const weekOf =
+    mode === 'approve' ? (technicianId ? Number(technicianId) : null) : (c.technician?.id ?? null)
+  const picked: PickedSlot | null =
+    technicianId && planned ? { technicianId: Number(technicianId), ...planned } : null
+  const pick = (slot: PickedSlot) => {
+    if (mode === 'approve') {
+      setValue('technicianId', String(slot.technicianId), { shouldValidate: !!errors.technicianId })
+    }
+    setValue('plannedStartAt', toLocalInput(slot.start), {
+      shouldValidate: !!errors.plannedStartAt,
+    })
+    setValue('plannedEndAt', toLocalInput(slot.end), { shouldValidate: !!errors.plannedEndAt })
+  }
 
   const onSubmit = handleSubmit((v) => {
     if (mode === 'approve' && !v.technicianId) {
@@ -291,9 +324,11 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
           </Section>
 
           <Section title="Who and when">
+            {mode === 'approve' && <SuggestedSlots caseId={c.id} value={picked} onPick={pick} />}
             {mode === 'approve' ? (
               <TechnicianPicker
                 technicians={technicians}
+                suggestedIds={suggestedIds}
                 value={technicianId}
                 onChange={(id) =>
                   setValue('technicianId', id, { shouldValidate: !!errors.technicianId })
@@ -313,6 +348,9 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
                   </Button>
                 )}
               </div>
+            )}
+            {weekOf !== null && (
+              <TechnicianWeek caseId={c.id} technicianId={weekOf} planned={planned} onPick={pick} />
             )}
             <div className="grid gap-4 sm:grid-cols-2">
               <TextField
@@ -509,4 +547,10 @@ function toLocalInput(iso: string | null): string {
 /** datetime-local value (viewer's time zone) -> ISO, or null when empty. */
 function fromLocalInput(value: string): string | null {
   return value ? new Date(value).toISOString() : null
+}
+
+/** Like fromLocalInput, but null for a value that is not a whole date and time yet (no throw while typing). */
+function isoOrNull(value: string): string | null {
+  const d = value ? new Date(value) : null
+  return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null
 }

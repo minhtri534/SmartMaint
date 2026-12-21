@@ -13,6 +13,8 @@ export const paths = {
   caseApprove: '/cases/:id/approve',
   caseEdit: '/cases/:id/edit',
   workOrders: '/work-orders',
+  /** Council 21/12: the technicians' week (staff, managers; a technician sees his own). */
+  calendar: '/calendar',
   // F4 — emergency board
   emergencies: '/emergencies',
   // F1 — buildings and assets

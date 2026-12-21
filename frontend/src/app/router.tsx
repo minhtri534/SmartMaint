@@ -27,6 +27,7 @@ import {
   TriggerDetailPage,
   TriggerFormPage,
 } from '@/features/maintenance'
+import { CalendarPage } from '@/features/schedule'
 import { SlaSettingsPage } from '@/features/settings'
 import { AppLayout } from '@/shared/layout/AppLayout'
 import { AuthLayout } from '@/shared/layout/AuthLayout'
@@ -122,6 +123,15 @@ export const router = createBrowserRouter([
             element: (
               <RequireAuth roles={['technician']}>
                 <WorkOrdersPage />
+              </RequireAuth>
+            ),
+          },
+          // Council 21/12: the technicians' week (ScheduleController: Staff, Manager, Technician)
+          {
+            path: paths.calendar,
+            element: (
+              <RequireAuth roles={['staff', 'manager', 'technician']}>
+                <CalendarPage />
               </RequireAuth>
             ),
           },
