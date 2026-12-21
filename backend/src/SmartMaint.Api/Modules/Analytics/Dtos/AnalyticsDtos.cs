@@ -24,6 +24,8 @@ public sealed record PeriodResponse(DateOnly From, DateOnly To);
 /// AvgFirstResponseMinutes: report → the staff's first decision (an emergency: → acknowledged).
 /// AvgResolutionHours: start of work (an emergency: when it became one) → reported done; not from the report, since a
 /// low urgency case may wait on purpose (meeting note 18/11). Ratings = how many ratings AvgRating averages.
+/// FirstTimeFixRate (council 21/12): of the cases completed in the period, the share never reopened and without a
+/// "not fixed" report the staff accepted or still have to answer. ReopenRate stays for the old web.
 /// </summary>
 public sealed record KpiSet(
     int Reported,
@@ -36,7 +38,8 @@ public sealed record KpiSet(
     double? ReopenRate,
     double? AvgRating,
     int Ratings,
-    int TechnicianDeclines);
+    int TechnicianDeclines,
+    double? FirstTimeFixRate = null);
 
 /// <summary>F4 milestones, averaged from when the case became an emergency (24/7).</summary>
 public sealed record EmergencyStats(
@@ -58,9 +61,19 @@ public sealed record BuildingRow(
     long BuildingId, string Name, int Reported, int Completed, double? OnTimeRate, int OpenNow, int OverdueNow);
 
 /// <summary>
-/// ANA-01 (MGR-01 tiles use the same numbers): totals and averages of the period. AvgRating: managers only.
-/// AvgOutsideHours is always empty since 02/12 (the outside parties are no longer recorded): the web deployed before
-/// reads it. Remove with the next release, or fill it when hand-overs get their own table.
+/// Work not finished, counted now (council 21/12): Open as <see cref="BuildingRow.OpenNow"/>, Late as
+/// <see cref="BuildingRow.OverdueNow"/>; Aged = open incidents reported more than 7 days ago (the backlog age).
+/// </summary>
+public sealed record BacklogStats(int Open, int Late, int Aged);
+
+/// <summary>Work orders completed in the period by kind (planned vs reactive): a plan's work order, an emergency, the rest.</summary>
+public sealed record WorkMix(int Preventive, int Incident, int Emergency);
+
+/// <summary>
+/// ANA-01 (MGR-01 tiles use the same numbers): totals and averages of the period. AvgRating and the costs: managers only.
+/// Council 21/12: Backlog (now), Mix and PlannedRate (preventive share of the work orders completed in the period),
+/// CostTotal (every cost line of the work orders completed in the period) and CostPerWorkOrder (that total / those
+/// work orders, empty when none). AvgOutsideHours, always empty since 02/12, is gone.
 /// </summary>
 public sealed record OverviewResponse(
     PeriodResponse Period,
@@ -68,11 +81,18 @@ public sealed record OverviewResponse(
     EmergencyStats Emergency,
     PreventiveStats Preventive,
     IReadOnlyList<HoldTimeRow> HoldTime,
-    double? AvgOutsideHours,
     IReadOnlyList<WeekPoint> Weekly,
-    IReadOnlyList<BuildingRow> ByBuilding);
+    IReadOnlyList<BuildingRow> ByBuilding,
+    BacklogStats Backlog,
+    WorkMix Mix,
+    double? PlannedRate,
+    decimal? CostTotal,
+    decimal? CostPerWorkOrder);
 
-/// <summary>ANA-02 one technician. FewCases: under 5 completed, the rates are not reliable yet.</summary>
+/// <summary>
+/// ANA-02 one technician. FewCases: under 5 completed, the rates are not reliable yet. FirstTimeFixRate as in
+/// <see cref="KpiSet"/> (council 21/12; the web shows it instead of ReopenRate).
+/// </summary>
 public sealed record TechnicianRow(
     PersonRef Technician,
     int Completed,
@@ -84,7 +104,8 @@ public sealed record TechnicianRow(
     int OpenNow,
     int Declines,
     IReadOnlyList<DeclineItem> DeclineList,
-    bool FewCases);
+    bool FewCases,
+    double? FirstTimeFixRate = null);
 
 /// <summary>Leader 09/12: one decline of the period, newest first; the manager opens the list from the count.</summary>
 public sealed record DeclineItem(DateTimeOffset At, long CaseId, string CaseCode, string CaseTitle, string Reason);
@@ -93,6 +114,10 @@ public sealed record ServiceTypeRow(long Id, string Name, int Cases, double? Avg
 
 public sealed record GroupRow(string Group, int Cases);
 
+/// <summary>
+/// An asset repaired in the period. MtbfDays (council 21/12): mean days between failures, from the report days of all its
+/// incidents (2 or more; rejected and cancelled aside); empty with a single one.
+/// </summary>
 public sealed record ProblemAssetRow(
     long Id,
     string Name,
@@ -100,7 +125,8 @@ public sealed record ProblemAssetRow(
     string TypeName,
     int Repairs,
     int RepairsLast30Days,
-    bool UnderWarranty);
+    bool UnderWarranty,
+    double? MtbfDays = null);
 
 /// <summary>ANA-03 failure trends and problem assets.</summary>
 public sealed record FailuresResponse(
@@ -171,6 +197,12 @@ public enum ChartMetric
 
     /// <summary>Leader 09/12: the costs split into preventive maintenance, incidents and emergencies.</summary>
     CostByKind,
+
+    /// <summary>Council 21/12: share of deadlines met, as the overview's on time rate, split by building.</summary>
+    SlaMet,
+
+    /// <summary>Council 21/12: incidents still open at the end of each step (now for the current one), split by building.</summary>
+    Backlog,
 }
 
 /// <summary>One point of the chart per day, week (Monday) or month.</summary>

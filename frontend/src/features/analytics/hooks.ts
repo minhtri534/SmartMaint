@@ -19,11 +19,13 @@ export function useTechnicianStats(filters: AnalyticsFilters, enabled: boolean) 
   })
 }
 
-export function useFailures(filters: AnalyticsFilters) {
+/** Managers only (the endpoint refuses the staff): pass enabled = false for them. */
+export function useFailures(filters: AnalyticsFilters, enabled = true) {
   return useQuery({
     queryKey: analyticsKeys.failures(filters),
     queryFn: () => analyticsApi.failures(filters),
     placeholderData: keepPreviousData,
+    enabled,
   })
 }
 

@@ -2,7 +2,16 @@ import { Link } from 'react-router'
 import { paths } from '@/app/paths'
 import { assetDetailPath, caseDetailPath, planDetailPath } from '@/app/paths'
 import { errorText } from '@/lib/api-error'
-import { Card, EmptyBlock, ErrorBlock, Icon, LoadingBlock, PanelHeader } from '@/shared/ui'
+import {
+  Card,
+  EmptyBlock,
+  ErrorBlock,
+  Icon,
+  type IconName,
+  LoadingBlock,
+  PanelHeader,
+} from '@/shared/ui'
+import { cn } from '@/shared/utils/cn'
 import { useAttention } from '../hooks'
 import type { AttentionItem, AttentionKind } from '../types'
 
@@ -16,6 +25,19 @@ const KIND_LABELS: Record<AttentionKind, string> = {
   no_technician: 'No technician',
   not_fixed_report: 'Not fixed',
   emergency_not_acknowledged: 'Emergency',
+}
+
+/** Council 21/12: an icon per kind instead of a word column; red for what is urgent, amber for what drifts. */
+const KIND_ICON: Record<AttentionKind, { icon: IconName; tone: string }> = {
+  overdue_case: { icon: 'clock', tone: 'text-negative' },
+  long_hold: { icon: 'calendar', tone: 'text-pill-warning-ink' },
+  preventive_overdue: { icon: 'checklist', tone: 'text-pill-warning-ink' },
+  frequent_failure: { icon: 'wrench', tone: 'text-pill-warning-ink' },
+  extended_twice: { icon: 'arrowRight', tone: 'text-pill-warning-ink' },
+  technician_declines: { icon: 'swap', tone: 'text-muted' },
+  no_technician: { icon: 'users', tone: 'text-negative' },
+  not_fixed_report: { icon: 'chat', tone: 'text-negative' },
+  emergency_not_acknowledged: { icon: 'siren', tone: 'text-negative' },
 }
 
 function target(i: AttentionItem): string | null {
@@ -41,18 +63,8 @@ export function AttentionList({ limit, viewAll }: { limit?: number; viewAll?: bo
     <Card>
       <PanelHeader
         title="Needs attention"
-        help="Cases and assets that need a look now: past the deadline, on hold over 3 days, late maintenance, an asset that fails often, a deadline moved twice, a technician declining often, no technician, a customer's not-fixed report, an emergency nobody acknowledged. Newest first."
         aside={
-          viewAll && items.length > 0 ? (
-            <Link
-              to={`${paths.analytics}?tab=attention`}
-              className="text-muted hover:text-ink flex items-center gap-1 text-xs font-medium"
-            >
-              View all {items.length} <Icon name="arrowRight" className="size-3.5" />
-            </Link>
-          ) : (
-            attention.data && <span className="text-muted text-xs">{`${items.length} now`}</span>
-          )
+          attention.data && <span className="text-muted text-xs tabular-nums">{items.length}</span>
         }
       />
       {attention.isPending ? (
@@ -69,12 +81,15 @@ export function AttentionList({ limit, viewAll }: { limit?: number; viewAll?: bo
         <ul className="flex flex-col">
           {shown.map((i, n) => {
             const to = target(i)
+            const look = KIND_ICON[i.kind]
             return (
               <li
                 key={`${i.kind}-${i.caseId ?? i.assetId ?? i.technicianId ?? n}`}
-                className="border-rule flex items-baseline gap-3 border-b py-2.5 text-sm first:pt-0 last:border-0 last:pb-0"
+                className="border-rule flex items-center gap-3 border-b py-2.5 text-sm first:pt-0 last:border-0 last:pb-0"
               >
-                <span className="text-muted w-28 flex-none text-xs">{KIND_LABELS[i.kind]}</span>
+                <span role="img" aria-label={KIND_LABELS[i.kind]} title={KIND_LABELS[i.kind]}>
+                  <Icon name={look.icon} className={cn('size-[18px]', look.tone)} />
+                </span>
                 {to ? (
                   <Link to={to} className="min-w-0 underline-offset-2 hover:underline">
                     {i.text}
@@ -87,9 +102,18 @@ export function AttentionList({ limit, viewAll }: { limit?: number; viewAll?: bo
           })}
         </ul>
       )}
-      {limit && !viewAll && items.length > limit && (
-        <p className="text-muted mt-3 text-xs">and {items.length - limit} more</p>
-      )}
+      {limit !== undefined &&
+        items.length > limit &&
+        (viewAll ? (
+          <Link
+            to={`${paths.analytics}?tab=attention`}
+            className="text-muted hover:text-ink mt-3 flex items-center gap-1 text-xs font-medium tabular-nums"
+          >
+            +{items.length - limit} more <Icon name="arrowRight" className="size-3.5" />
+          </Link>
+        ) : (
+          <p className="text-muted mt-3 text-xs tabular-nums">+{items.length - limit} more</p>
+        ))}
     </Card>
   )
 }

@@ -1,17 +1,14 @@
 import { motion, useReducedMotion } from 'motion/react'
 import { useId } from 'react'
-import { paths } from '@/app/paths'
-import type { Overview } from '@/features/analytics'
-import { EmptyBlock, Icon, type IconName } from '@/shared/ui'
+import type { Overview } from '../types'
+import { KpiPill } from './KpiPill'
+import { EmptyBlock } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
-import { formatDuration } from '@/shared/utils/format'
 import { EASE_SNAP } from '@/shared/utils/motion'
-import { Link } from 'react-router'
 
 /*
- * Manager home pieces (17/11): a manager reads the whole picture, read only (BR-12). Throughput shows whether the
- * team keeps up (cases in vs cases done, 12 weeks, as two areas); the league ranks the buildings; the emergency
- * strip shows how fast the team reacts at each F4 milestone.
+ * Manager pieces (17/11, slimmed 21/12): a manager reads the whole picture, read only (BR-12). Throughput shows whether
+ * the team keeps up (cases in vs cases done per week, as two areas); the league ranks the buildings by SLA met.
  */
 
 /** Catmull-Rom through the points, as a smooth SVG path (x, y in 0..100). */
@@ -51,27 +48,25 @@ export function ThroughputArea({ weekly }: { weekly: Overview['weekly'] }) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-6">
         <div>
-          <div className="text-muted text-xs">Came in</div>
+          <div className="text-muted flex items-center gap-1.5 text-xs">
+            <span className="bg-accent h-0.5 w-4 rounded" /> Came in
+          </div>
           <div className="text-[26px] leading-8 font-semibold tabular-nums">{totalIn}</div>
         </div>
         <div>
-          <div className="text-muted text-xs">Finished</div>
+          <div className="text-muted flex items-center gap-1.5 text-xs">
+            <span className="border-line w-4 border-t-2 border-dashed" /> Finished
+          </div>
           <div className="text-[26px] leading-8 font-semibold tabular-nums">{totalOut}</div>
         </div>
-        <div
-          className={cn(
-            'ml-auto rounded-full px-3 py-1 text-xs font-medium',
-            gap > 0
-              ? 'bg-pill-warning-bg text-pill-warning-ink'
-              : 'bg-pill-positive-bg text-pill-positive-ink',
-          )}
-        >
-          {gap > 0
-            ? `Backlog grew by ${gap} in ${n} weeks`
-            : gap < 0
-              ? `Backlog shrank by ${-gap} in ${n} weeks`
-              : 'Keeping up exactly'}
-        </div>
+        <span className="ml-auto">
+          <KpiPill
+            icon="trendUp"
+            value={`${gap > 0 ? '+' : ''}${gap}`}
+            tone={gap > 0 ? 'warn' : 'ok'}
+            label={`Backlog ${gap > 0 ? 'grew' : gap < 0 ? 'shrank' : 'held'} by ${Math.abs(gap)} in ${n} weeks (came in − finished)`}
+          />
+        </span>
       </div>
       <div className="relative h-[200px]">
         <svg
@@ -157,14 +152,6 @@ export function ThroughputArea({ weekly }: { weekly: Overview['weekly'] }) {
             </span>
           ))}
       </div>
-      <div className="text-muted flex gap-4 text-xs">
-        <span className="flex items-center gap-1.5">
-          <span className="bg-accent h-0.5 w-4 rounded" /> came in
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="border-line w-4 border-t-2 border-dashed" /> finished
-        </span>
-      </div>
     </div>
   )
 }
@@ -191,11 +178,16 @@ export function BuildingLeague({ buildings }: { buildings: Overview['byBuilding'
               {i + 1}
             </span>
             <span className="min-w-0 flex-1 truncate font-semibold">{b.name}</span>
-            <span className="text-muted text-xs tabular-nums">{b.openNow} open</span>
+            {b.openNow > 0 && (
+              <KpiPill icon="queue" value={b.openNow} label={`${b.openNow} open now`} />
+            )}
             {b.overdueNow > 0 && (
-              <span className="bg-pill-negative-bg text-pill-negative-ink rounded-full px-2 py-0.5 text-xs font-medium tabular-nums">
-                {b.overdueNow} late
-              </span>
+              <KpiPill
+                icon="clock"
+                value={b.overdueNow}
+                tone="alert"
+                label={`${b.overdueNow} past the deadline`}
+              />
             )}
           </div>
           <div className="mt-2.5 flex items-center gap-3">
@@ -208,73 +200,12 @@ export function BuildingLeague({ buildings }: { buildings: Overview['byBuilding'
                 transition={{ duration: 0.8, ease: EASE_SNAP, delay: 0.2 + i * 0.1 }}
               />
             </div>
-            <span className="w-24 text-right text-xs tabular-nums">
-              {b.onTimeRate === null
-                ? 'no deadline yet'
-                : `${Math.round(b.onTimeRate * 100)}% on time`}
+            <span className="w-10 text-right text-xs font-semibold tabular-nums" title="SLA met">
+              {b.onTimeRate === null ? '—' : `${Math.round(b.onTimeRate * 100)}%`}
             </span>
           </div>
         </li>
       ))}
     </ol>
-  )
-}
-
-// ---------- emergency response ----------
-
-const minutes = (m: number | null) => (m === null ? '—' : formatDuration(m * 60_000))
-
-export function EmergencyResponse({ e }: { e: Overview['emergency'] }) {
-  const reduce = useReducedMotion()
-  const steps: { icon: IconName; label: string; value: string }[] = [
-    { icon: 'bell', label: 'Acknowledged', value: minutes(e.avgAcknowledgeMinutes) },
-    {
-      icon: 'checklist',
-      label: 'Fixed',
-      value: e.avgFixHours === null ? '—' : formatDuration(e.avgFixHours * 3_600_000),
-    },
-  ]
-  return (
-    <div className="flex flex-col gap-5">
-      <div className="flex items-baseline justify-between">
-        <span className="text-[26px] leading-8 font-semibold tabular-nums">{e.count}</span>
-        <span className="text-muted text-xs">
-          emergencies · {e.downgraded} lowered to normal urgency · {e.merged} duplicates
-        </span>
-      </div>
-      <div className="relative">
-        <div className="bg-rule absolute top-5 right-1/4 left-1/4 h-1 rounded-full" />
-        <motion.div
-          className="bg-negative absolute top-5 left-1/4 h-1 origin-left rounded-full"
-          style={{ width: '50%' }}
-          initial={reduce ? false : { scaleX: 0 }}
-          animate={{ scaleX: 1 }}
-          transition={{ duration: 1, ease: EASE_SNAP, delay: 0.3 }}
-        />
-        <ol className="relative grid grid-cols-2">
-          {steps.map((s, i) => (
-            <motion.li
-              key={s.label}
-              className="flex flex-col items-center gap-1.5 text-center"
-              initial={reduce ? false : { opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.35, ease: EASE_SNAP, delay: 0.3 + i * 0.25 }}
-            >
-              <span className="bump text-negative grid size-10 place-items-center rounded-full">
-                <Icon name={s.icon} className="size-[18px]" />
-              </span>
-              <span className="text-[15px] font-semibold tabular-nums">{s.value}</span>
-              <span className="text-muted text-[11px]">average to {s.label.toLowerCase()}</span>
-            </motion.li>
-          ))}
-        </ol>
-      </div>
-      <Link
-        to={paths.emergencies}
-        className="text-muted hover:text-ink flex items-center justify-end gap-1 text-xs font-medium"
-      >
-        Emergency board <Icon name="arrowRight" className="size-3.5" />
-      </Link>
-    </div>
   )
 }
