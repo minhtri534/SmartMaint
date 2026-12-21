@@ -30,14 +30,11 @@ export function EmergencyAlert({ role }: { role: keyof typeof TARGET }) {
     <Link
       to={TARGET[role]}
       aria-label={`${count} ${label} not acknowledged yet`}
-      title="Not acknowledged yet"
-      className="bg-pill-negative-bg text-pill-negative-ink ease-snap flex h-10 flex-none items-center gap-2 rounded-full px-3 text-[13px] font-medium whitespace-nowrap transition-transform duration-150 active:scale-[0.97]"
+      title={`${count} ${label} not acknowledged yet`}
+      className="bg-pill-negative-bg text-pill-negative-ink ease-snap flex h-10 flex-none items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold whitespace-nowrap tabular-nums transition-transform duration-150 active:scale-[0.97]"
     >
       <Icon name="siren" className="size-4" />
-      <span className="tabular-nums">
-        {count}
-        <span className="hidden sm:inline"> {label}</span>
-      </span>
+      {count}
     </Link>
   )
 }

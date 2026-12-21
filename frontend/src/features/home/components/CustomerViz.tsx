@@ -1,74 +1,61 @@
 import { motion, useReducedMotion } from 'motion/react'
 import { Link } from 'react-router'
 import { caseDetailPath } from '@/app/paths'
-import { CHIP_CLASSES, groupOf, groupStyle, type CaseSummary } from '@/features/cases'
+import { groupOf, type CaseSummary } from '@/features/cases'
 import { EmptyBlock, Icon } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
-import { formatDateTime, formatDuration, formatRelative } from '@/shared/utils/format'
+import { formatDateTime, formatDuration } from '@/shared/utils/format'
 import { EASE_SNAP } from '@/shared/utils/motion'
+import { HomePill, KindTile, MoreLink } from './HomeList'
 
 /*
  * Customer home pieces (17/11): a tenant asks "where is my request?" and "what keeps breaking in my space?".
- * The tracker reads like a parcel tracker; the donut shows what the tenant reported, by group.
+ * The tracker reads like a parcel tracker; the donut shows what the tenant reported, by group. Council 21/12: icon +
+ * value pills instead of lines of text.
  */
 
 const STEPS = ['Reported', 'Approved', 'Work started', 'Fixed', 'Closed'] as const
 
-/** Which step a request is on (0..4) and a word for the current moment. */
-function stepOf(c: CaseSummary): { step: number; note: string } {
+/** Which step a request is on (0..4) and who holds it now (a name, or nothing). */
+function stepOf(c: CaseSummary): { step: number; who: string | null } {
   switch (c.status) {
     case 'pending':
-      return { step: 0, note: 'The building staff will review it' }
+      return { step: 0, who: null }
     case 'approved':
-      return {
-        step: 1,
-        note: c.technician
-          ? `${c.technician.fullName} will take it`
-          : 'A technician is being chosen',
-      }
     case 'accepted':
-      return { step: 1, note: `${c.technician?.fullName ?? 'The technician'} accepted it` }
+      return { step: 1, who: c.technician?.fullName ?? null }
     case 'in_progress':
     case 'reopened':
-      return { step: 2, note: `${c.technician?.fullName ?? 'A technician'} is on it` }
     case 'on_hold':
-      return { step: 2, note: 'Paused for now' }
+      return { step: 2, who: c.technician?.fullName ?? null }
     case 'completed':
-      return { step: 3, note: 'Fixed — the building checks the work' }
+      return { step: 3, who: null }
     default:
-      return { step: 4, note: 'Closed' }
+      return { step: 4, who: null }
   }
 }
 
-/** One request as a five-step track: done steps filled, the current one pulsing. */
+/** One request as a five-step track: done steps filled, the current one pulsing and named. */
 function Track({ c, index }: { c: CaseSummary; index: number }) {
   const reduce = useReducedMotion()
-  const { step, note } = stepOf(c)
-  const kind = groupStyle(groupOf(c.serviceTypeName))
+  const { step, who } = stepOf(c)
   return (
     <li className="border-rule border-b py-4 first:pt-0 last:border-0 last:pb-0">
-      <div className="flex items-start gap-3">
-        <span
-          className={cn(
-            'grid size-9 flex-none place-items-center rounded-xl',
-            CHIP_CLASSES[kind.hue],
-          )}
-        >
-          <Icon name={kind.icon} className="size-[18px]" />
+      <Link to={caseDetailPath(c.id)} className="group flex items-center gap-3">
+        <KindTile c={c} />
+        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold underline-offset-2 group-hover:underline">
+          {c.title}
         </span>
-        <div className="min-w-0 flex-1">
-          <Link
-            to={caseDetailPath(c.id)}
-            className="hover:text-accent-ink block truncate text-[15px] font-semibold transition-colors"
-          >
-            {c.title}
-          </Link>
-          <div className="text-muted truncate text-[13px]">
-            <span className="font-mono text-xs">{c.code}</span> · {c.location.roomName} · reported{' '}
-            {formatRelative(c.submittedAt)}
-          </div>
-        </div>
-      </div>
+        <span className="hidden flex-none items-center gap-1.5 sm:flex">
+          <HomePill icon="pin" value={c.location.roomName} label="Room" />
+          {who && <HomePill icon="wrench" value={who} label="Technician" />}
+          {c.status === 'on_hold' && <HomePill icon="clock" value="Paused" label="On hold" />}
+          {c.dueAt && c.status !== 'completed' && (
+            <HomePill icon="clock" value={formatDateTime(c.dueAt)} label="Fix due" />
+          )}
+        </span>
+        <Icon name="chevron" className="text-muted size-4" />
+      </Link>
 
       {/* the track */}
       <div className="relative mt-4 px-1">
@@ -113,10 +100,11 @@ function Track({ c, index }: { c: CaseSummary; index: number }) {
                     {current && <span className="bg-accent absolute inset-[3px] rounded-full" />}
                   </span>
                 </span>
+                {/* few words (council 21/12): only the step it is on is named */}
                 <span
                   className={cn(
                     'text-[11px] leading-tight',
-                    current ? 'text-ink font-semibold' : done ? 'text-muted' : 'text-faint',
+                    current ? 'text-ink font-semibold' : 'sr-only',
                   )}
                 >
                   {label}
@@ -126,26 +114,23 @@ function Track({ c, index }: { c: CaseSummary; index: number }) {
           })}
         </ol>
       </div>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[13px]">
-        <span className="text-accent-ink font-medium">{note}</span>
-        {c.dueAt && c.status !== 'completed' && (
-          <span className="text-muted tabular-nums">fix due {formatDateTime(c.dueAt)}</span>
-        )}
-      </div>
     </li>
   )
 }
 
-export function RequestTracker({ cases }: { cases: CaseSummary[] }) {
-  if (cases.length === 0) {
-    return <EmptyBlock>Nothing in progress. Report a problem when something breaks.</EmptyBlock>
-  }
+const TRACKS = 4
+
+export function RequestTracker({ cases, moreTo }: { cases: CaseSummary[]; moreTo: string }) {
+  if (cases.length === 0) return <EmptyBlock>Nothing in progress.</EmptyBlock>
   return (
-    <ul className="flex flex-col">
-      {cases.slice(0, 4).map((c, i) => (
-        <Track key={c.id} c={c} index={i} />
-      ))}
-    </ul>
+    <>
+      <ul className="flex flex-col">
+        {cases.slice(0, TRACKS).map((c, i) => (
+          <Track key={c.id} c={c} index={i} />
+        ))}
+      </ul>
+      <MoreLink count={cases.length - TRACKS} to={moreTo} />
+    </>
   )
 }
 
@@ -235,7 +220,7 @@ export function BreakdownDonut({ cases: all }: { cases: CaseSummary[] }) {
       </div>
       <div className="well flex items-center justify-between rounded-xl px-4 py-3">
         <div>
-          <div className="text-muted text-[11px]">Average time to fix</div>
+          <div className="text-muted text-[11px]">Avg. time to fix</div>
           <div className="text-[17px] font-semibold tabular-nums">
             {avgFix === null ? '—' : formatDuration(avgFix)}
           </div>

@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router'
 import { navGroupsFor } from '@/app/navigation'
 import { paths } from '@/app/paths'
 import { useAuth } from '@/features/auth'
-import { ROLE_LABELS, ROLE_WORKSPACES } from '@/shared/types/role'
+import { ROLE_LABELS } from '@/shared/types/role'
 import { Icon, ProductMark } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { EASE_SNAP, slide } from '@/shared/utils/motion'
@@ -34,11 +34,9 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
           <span className="brand-tile grid size-10 flex-none place-items-center rounded-xl">
             <ProductMark className="size-5" />
           </span>
-          <div className="min-w-0 leading-tight">
-            <div className="truncate text-[15px] font-semibold tracking-[-0.01em]">SmartMaint</div>
-            <div className="text-faint mt-0.5 truncate text-[11px]">
-              {ROLE_WORKSPACES[user.role]}
-            </div>
+          {/* Council 21/12 (comment 9): just the name; the role sits under the account at the bottom. */}
+          <div className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em]">
+            SmartMaint
           </div>
           <button
             type="button"

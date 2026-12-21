@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { Navigate, useLocation, useNavigate, type Location } from 'react-router'
 import { paths } from '@/app/paths'
-import { Alert, Button, TextField } from '@/shared/ui'
+import { Alert, Button, Icon, TextField } from '@/shared/ui'
 import { applyFieldErrors } from '@/shared/utils/apply-field-errors'
 import { useAuth, useLogin } from '../hooks'
 import { lastAccount } from '../last-account'
@@ -44,27 +44,19 @@ export function LoginPage() {
     // AuthLayout already puts the page on the white sheet, so no card here.
     <div className="w-full">
       <h1 className="text-[28px] leading-tight font-bold tracking-[-0.025em]">Sign in</h1>
-      <p className="text-muted mt-2 text-sm">
-        Use the account your building's Administrator gave you.
-      </p>
 
       <form onSubmit={onSubmit} noValidate className="mt-6 flex flex-col gap-4">
         {signOutReason === 'session_expired' && !login.error && (
-          <Alert tone="info">Your session has expired. Please sign in again.</Alert>
+          <Alert tone="info">Session expired. Sign in again.</Alert>
         )}
         {signOutReason === 'account_deactivated' && !login.error && (
-          <Alert tone="info">Your account was deactivated by the Administrator.</Alert>
+          <Alert tone="info">Your account was deactivated.</Alert>
         )}
         {signOutReason === 'password_reset' && !login.error && (
-          <Alert tone="info">
-            The Administrator reset your password. Sign in with the temporary password you were
-            given.
-          </Alert>
+          <Alert tone="info">Password reset. Sign in with the temporary one.</Alert>
         )}
         {signOutReason === 'password_changed' && !login.error && (
-          <Alert tone="info">
-            The password of this account was changed. Sign in with the new password.
-          </Alert>
+          <Alert tone="info">Password changed. Sign in with the new one.</Alert>
         )}
         {showGenericError && <Alert>{login.error.message}</Alert>}
 
@@ -89,8 +81,9 @@ export function LoginPage() {
         </Button>
       </form>
       {/* No self-service reset (accounts are made by the Administrator, AUTH-04 changes it after a reset). */}
-      <p className="text-muted mt-6 text-xs">
-        Forgot your password? Ask your Administrator to reset it.
+      <p className="text-muted mt-6 flex items-center gap-1.5 text-xs">
+        <Icon name="key" className="size-3.5" />
+        Forgot it? Ask your Administrator.
       </p>
     </div>
   )
