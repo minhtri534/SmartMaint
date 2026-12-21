@@ -16,6 +16,7 @@ import {
 } from '@/shared/ui'
 import { formatDate } from '@/shared/utils/format'
 import { maintenanceApi } from '../api'
+import { AutoAddedMark } from '../components/AutoAddedMark'
 import { useMaintenanceMutation, usePlan } from '../hooks'
 import { everyText, URGENCY_LABELS, type PlanDetail, type PlanTrigger } from '../types'
 
@@ -93,7 +94,10 @@ function TriggerView({ p, t }: { p: PlanDetail; t: PlanTrigger }) {
             {t.assets.map((a) => (
               <li key={a.assetId} className="flex flex-col gap-0.5 py-3 text-sm">
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="font-medium">{a.assetName}</span>
+                  <span className="flex items-center gap-1.5 font-medium">
+                    {a.assetName}
+                    {a.autoAdded && <AutoAddedMark />}
+                  </span>
                   <span className="text-muted text-[13px] tabular-nums">
                     {formatDate(a.startDate)} – {a.endDate ? formatDate(a.endDate) : 'plan end'}
                   </span>

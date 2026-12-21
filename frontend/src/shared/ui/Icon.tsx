@@ -57,6 +57,8 @@ const PATHS = {
   area: 'M4 4h16v16H4z M4 9h5 M15 20v-5',
   stairs: 'M4 20h4v-4h4v-4h4V8h4',
   chevron: 'M9 6l6 6-6 6',
+  // council 21/12: added by the system itself (an asset that joined a plan on its own)
+  auto: 'M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z',
 } as const
 
 export type IconName = keyof typeof PATHS

@@ -63,6 +63,16 @@ public abstract class F1TestBase : IDisposable
         Scope = new BuildingScope(Db, Me);
     }
 
+    /// <summary>Council 21/12: new assets join the running plans of their type (used by the change list approval).</summary>
+    internal SmartMaint.Api.Modules.Maintenance.PlanAutoAdd PlanAutoAdd
+    {
+        get
+        {
+            var notifications = new SmartMaint.Api.Modules.Notifications.NotificationService(Db, Me, Clock);
+            return new(Db, notifications, Audit, new SmartMaint.Api.Modules.Maintenance.MaintenanceGenerator(Db, notifications, Clock), Clock);
+        }
+    }
+
     public void Dispose() => Db.Dispose();
 
     protected void As(Account user)

@@ -43,6 +43,8 @@ internal sealed class MaintenanceTriggerConfiguration : IEntityTypeConfiguration
         builder.Property(x => x.RejectReason).HasMaxLength(500);
         builder.Property(x => x.Name).HasMaxLength(120);
         builder.Property(x => x.Description).HasMaxLength(500);
+        // On by default (council 21/12); true is the "not set" value so an explicit false is still written.
+        builder.Property(x => x.AutoAddAssets).HasDefaultValue(true).HasSentinel(true);
         builder.HasOne(x => x.Staff).WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.ApprovingManager).WithMany().HasForeignKey(x => x.ApprovingManagerId).OnDelete(DeleteBehavior.Restrict);
     }

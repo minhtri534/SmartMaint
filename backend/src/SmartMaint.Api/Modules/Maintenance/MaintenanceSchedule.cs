@@ -43,6 +43,23 @@ public static class MaintenanceSchedule
         return found;
     }
 
+    /// <summary>
+    /// Council 21/12, an asset that joins a plan by itself: the first due day of the plan's rhythm counted from
+    /// <paramref name="from"/> (its install day, or today when unknown) that is not before <paramref name="notBefore"/>.
+    /// Counted as from + n periods (not period after period) so month ends do not drift.
+    /// </summary>
+    public static DateOnly FirstDueFrom(DateOnly from, MaintenanceWorkOrderDetail trigger, DateOnly notBefore)
+    {
+        var periods = 1;
+        var due = AddPeriods(from, periods, trigger.Frequency, trigger.FrequencyType);
+        while (due < notBefore)
+        {
+            due = AddPeriods(from, ++periods, trigger.Frequency, trigger.FrequencyType);
+        }
+
+        return due;
+    }
+
     /// <summary>Expired = every (still used) asset has an end day and none of them has a due day left.</summary>
     public static bool Expired(MaintenanceWorkOrderDetail trigger)
     {

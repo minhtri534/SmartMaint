@@ -166,6 +166,9 @@ public class Asset : AuditableEntity
     public DateTimeOffset? RetiredAt { get; set; }
 
     public bool IsRetired => RetiredAt is not null;
+
+    /// <summary>The display code printed on its QR label, like the case code (no column, Leader 09/11): AS-000012.</summary>
+    public static string CodeOf(long id) => $"AS-{id:D6}";
 }
 
 /// <summary>One row of an asset's specs (council 21/12).</summary>

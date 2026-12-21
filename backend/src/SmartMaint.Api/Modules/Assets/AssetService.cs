@@ -109,11 +109,36 @@ internal sealed class AssetService(
             (asset.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList());
 
         var summary = ToSummary(asset, openCases);
+        var plans = currentUser.Role is UserRole.Staff or UserRole.Manager ? await PlansOfAsync(id, cancellationToken) : null;
         return new AssetDetailResponse(
             summary.Id, summary.Name, summary.TypeId, summary.TypeName, summary.CategoryName, summary.ManufacturerName,
             summary.Location, summary.WarrantyEndDate, summary.UnderWarranty, summary.HasCopyright, summary.RetiredAt,
             openCases, asset.ManufacturerId, asset.CreatedAt, caseCount, history,
-            repairs, frequent, AllowedActions(), asset.Type.Tracking, asset.Quantity, info);
+            repairs, frequent, AllowedActions(), asset.Type.Tracking, asset.Quantity, info, plans);
+    }
+
+    /// <summary>Council 21/12: the plans the asset is on (archived and rejected ones left out), next due day first.</summary>
+    private async Task<IReadOnlyList<AssetPlanResponse>> PlansOfAsync(long assetId, CancellationToken cancellationToken)
+    {
+        var rows = await db.MaintenanceWorkOrderAssets.AsNoTracking()
+            .Where(r => r.AssetId == assetId
+                        && r.WorkOrderDetail.Trigger.Status != TriggerStatus.Archived
+                        && r.WorkOrderDetail.Trigger.Status != TriggerStatus.Rejected)
+            .Include(r => r.WorkOrderDetail).ThenInclude(d => d.Trigger)
+            .Include(r => r.Technician)
+            .ToListAsync(cancellationToken);
+        return rows
+            .Select(r =>
+            {
+                var trigger = r.WorkOrderDetail;
+                var running = trigger.Trigger.Status is TriggerStatus.Active or TriggerStatus.Paused;
+                return new AssetPlanResponse(
+                    trigger.TriggerId, trigger.Trigger.Name, trigger.Trigger.Status, trigger.Frequency, trigger.FrequencyType,
+                    running ? Modules.Maintenance.MaintenanceSchedule.NextDue(r, trigger) : null,
+                    r.Technician?.FullName, r.AutoAdded);
+            })
+            .OrderBy(p => p.NextDueDate ?? DateOnly.MaxValue).ThenBy(p => p.PlanId)
+            .ToList();
     }
 
     public async Task<QrTargetResponse> GetQrTargetAsync(long id, CancellationToken cancellationToken)

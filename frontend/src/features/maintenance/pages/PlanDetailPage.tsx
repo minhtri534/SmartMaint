@@ -10,6 +10,7 @@ import {
   planTriggerPath,
 } from '@/app/paths'
 import { FINAL_STATUSES, StatusBadge } from '@/features/cases'
+import { TreePill } from '@/features/facilities'
 import {
   Alert,
   Badge,
@@ -238,6 +239,12 @@ function DetailsTab({ p }: { p: PlanDetail }) {
             {p.triggers.length} · {everyListText(p.every).toLowerCase()}
           </Row>
           <Row label="Assets">{p.assetCount}</Row>
+          <Row label="Auto-add new assets">
+            <span className="inline-flex items-center gap-1.5">
+              {p.autoAddAssets && <Icon name="auto" className="text-accent size-3.5" />}
+              {p.autoAddAssets ? 'On' : 'Off'}
+            </span>
+          </Row>
         </dl>
         {p.description && (
           <div className="border-rule mt-4 border-t pt-4 text-sm">
@@ -297,6 +304,7 @@ function TriggerRow({
   trigger: PlanTrigger
   index: number
 }) {
+  const autoAdded = t.assets.filter((a) => a.autoAdded).length
   return (
     <li>
       <Link
@@ -313,6 +321,9 @@ function TriggerRow({
           </span>
         </span>
         <span className="flex items-center gap-3">
+          {autoAdded > 0 && (
+            <TreePill icon="auto" value={autoAdded} label="Assets added automatically" />
+          )}
           {t.expired ? (
             <Badge tone="warning">Past the end date</Badge>
           ) : (

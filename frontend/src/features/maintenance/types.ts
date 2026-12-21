@@ -64,6 +64,8 @@ export interface PlanAsset {
   lastDueDate: string | null
   nextDueDate: string | null
   isRetired: boolean
+  /** Council 21/12: the asset joined the plan on its own when it was approved. */
+  autoAdded: boolean
 }
 
 /** ERD: MaintenanceWorkOrderDetails — one trigger of a plan. */
@@ -104,6 +106,8 @@ export interface PlanSummary {
   startDate: string
   /** Empty: no end. Moving it later extends a running plan. */
   endDate: string | null
+  /** Council 21/12: new assets of its types, approved in its building, join it on their own. */
+  autoAddAssets: boolean
 }
 
 export interface PlanDetail extends PlanSummary {
@@ -148,6 +152,8 @@ export interface PlanRequest {
   description: string | null
   startDate: string
   endDate: string | null
+  /** Council 21/12. Empty keeps it as it is (on for a new plan); switching it alone keeps the approval. */
+  autoAddAssets?: boolean
 }
 
 /** A new plan: the plan and its first trigger. */

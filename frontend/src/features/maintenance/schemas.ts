@@ -88,6 +88,7 @@ const planFields = z.object({
   description: z.string().trim().max(500),
   startDate: z.string().min(1, 'Choose the start date.'),
   endDate: z.string(),
+  autoAddAssets: z.boolean(),
 })
 
 export const planSchema = planFields.refine(

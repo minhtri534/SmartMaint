@@ -1,6 +1,7 @@
 using SmartMaint.Api.Common.Models;
 using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Cases;
+using SmartMaint.Api.Entities.Maintenance;
 
 namespace SmartMaint.Api.Modules.Assets.Dtos;
 
@@ -73,8 +74,22 @@ public sealed record AssetCaseResponse(
     DateTimeOffset? ClosedAt);
 
 /// <summary>
+/// Council 21/12 (comment 6): a maintenance plan the asset is on (not archived or rejected) and its next due day (empty
+/// while the plan waits for approval or after its end). <see cref="AutoAdded"/>: it joined the plan by itself.
+/// </summary>
+public sealed record AssetPlanResponse(
+    long PlanId,
+    string PlanName,
+    TriggerStatus Status,
+    int Frequency,
+    FrequencyUnit FrequencyType,
+    DateOnly? NextDueDate,
+    string? TechnicianName,
+    bool AutoAdded);
+
+/// <summary>
 /// AST-03. <see cref="History"/> is null for the Administrator (no case content, BR-11); <see cref="CaseCount"/> is
-/// always there.
+/// always there. <see cref="Plans"/> (council 21/12) is sent to staff and managers only.
 /// </summary>
 public sealed record AssetDetailResponse(
     long Id,
@@ -98,7 +113,8 @@ public sealed record AssetDetailResponse(
     IReadOnlyList<AssetAction> AllowedActions,
     AssetTracking Tracking,
     int Quantity,
-    AssetInfoResponse Info)
+    AssetInfoResponse Info,
+    IReadOnlyList<AssetPlanResponse>? Plans = null)
     : AssetSummaryResponse(
         Id, Name, TypeId, TypeName, CategoryName, ManufacturerName, Location, WarrantyEndDate, UnderWarranty,
         HasCopyright, RetiredAt, OpenCases, Tracking, Quantity, Info);
