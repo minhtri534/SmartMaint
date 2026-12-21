@@ -4,6 +4,12 @@ import { useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { caseDetailPath } from '@/app/paths'
 import {
+  SuggestedSlots,
+  TechnicianWeek,
+  useSlotSuggestions,
+  type PickedSlot,
+} from '@/features/schedule'
+import {
   Alert,
   Button,
   Card,
@@ -20,6 +26,8 @@ import {
 import { formatAssetCode } from '@/shared/utils/asset-code'
 import { formatDateTime } from '@/shared/utils/format'
 import { casesApi } from '../api'
+import { TreePill } from '@/features/facilities/components/TreeLook'
+import { IconAction, IconLine } from '../components/CaseLook'
 import { ReassignDialog } from '../components/dialogs/ReassignDialog'
 import { TechnicianPicker } from '../components/TechnicianPicker'
 import { useCase, useCaseMutation, useServiceTypes, useTechnicians } from '../hooks'
@@ -83,8 +91,7 @@ export function WorkOrderFormPage() {
       <div className="flex flex-col gap-5">
         <PageHeader above={above} title={title} />
         <Alert tone="info">
-          This case can no longer be {mode === 'approve' ? 'approved' : 'edited'}. Go back to the
-          case to see where it is.
+          This case can no longer be {mode === 'approve' ? 'approved' : 'edited'}.
         </Alert>
       </div>
     )
@@ -152,11 +159,41 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
   })
   // keyName 'key': the rows have their own "id" (the task id).
   const tasks = useFieldArray({ control, name: 'tasks', keyName: 'key' })
-  const [urgency, technicianId, statusChange] = useWatch({
+  const [urgency, technicianId, statusChange, plannedStartAt, plannedEndAt] = useWatch({
     control,
-    name: ['urgency', 'technicianId', 'statusChange'],
+    name: ['urgency', 'technicianId', 'statusChange', 'plannedStartAt', 'plannedEndAt'],
   })
   const [reassigning, setReassigning] = useState(false)
+
+  // Council 21/12 (comment 7): suggested technicians and slots; a chip fills the technician and the planned window.
+  const suggestions = useSlotSuggestions(mode === 'approve' ? { caseId: c.id } : null)
+  // No free slot at all: leave the picker's own helpers ("Suggest with AI", "N free now") on.
+  const suggestedIds = suggestions.data?.suggestions.length
+    ? suggestions.data.suggestions.map((s) => s.technicianId)
+    : undefined
+  // No planned end: the one hour the double-booking check counts.
+  const plannedStart = isoOrNull(plannedStartAt)
+  const planned = plannedStart
+    ? {
+        start: plannedStart,
+        end:
+          isoOrNull(plannedEndAt) ??
+          new Date(new Date(plannedStart).getTime() + 60 * 60 * 1000).toISOString(),
+      }
+    : null
+  const weekOf =
+    mode === 'approve' ? (technicianId ? Number(technicianId) : null) : (c.technician?.id ?? null)
+  const picked: PickedSlot | null =
+    technicianId && planned ? { technicianId: Number(technicianId), ...planned } : null
+  const pick = (slot: PickedSlot) => {
+    if (mode === 'approve') {
+      setValue('technicianId', String(slot.technicianId), { shouldValidate: !!errors.technicianId })
+    }
+    setValue('plannedStartAt', toLocalInput(slot.start), {
+      shouldValidate: !!errors.plannedStartAt,
+    })
+    setValue('plannedEndAt', toLocalInput(slot.end), { shouldValidate: !!errors.plannedEndAt })
+  }
 
   const onSubmit = handleSubmit((v) => {
     if (mode === 'approve' && !v.technicianId) {
@@ -206,11 +243,6 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
       <PageHeader
         above={above}
         title={mode === 'approve' ? 'Approve and assign' : `Edit ${c.code}`}
-        description={
-          mode === 'approve'
-            ? 'Check the request, choose the technician and plan the work. The technician is told at once.'
-            : 'Change what is needed. Only status changes are kept in the history.'
-        }
       />
 
       <form
@@ -261,39 +293,35 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
             {urgency !== 'emergency' && c.isEmergencyFlow && (
               <Alert tone="info">Not an emergency: the case goes back to the normal flow.</Alert>
             )}
-            <dl className="border-rule grid gap-3 border-t pt-4 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-muted text-xs">Location</dt>
-                <dd>
-                  {c.location.roomName}
-                  <span className="text-muted">
-                    {' '}
-                    · {c.location.buildingName} · {c.location.floorName}
-                  </span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted text-xs">Asset</dt>
-                <dd>
-                  {c.asset ? (
-                    <>
-                      {c.asset.name}{' '}
-                      <span className="text-muted font-mono text-xs">
-                        {formatAssetCode(c.asset.id)}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-muted">Not specified</span>
-                  )}
-                </dd>
-              </div>
-            </dl>
+            <div className="border-rule grid gap-3 border-t pt-4 text-sm sm:grid-cols-2">
+              <IconLine icon="pin" label="Location">
+                {c.location.roomName}
+                <span className="text-muted">
+                  {' '}
+                  · {c.location.buildingName} · {c.location.floorName}
+                </span>
+              </IconLine>
+              <IconLine icon="box" label="Asset">
+                {c.asset ? (
+                  <>
+                    {c.asset.name}{' '}
+                    <span className="text-muted font-mono text-xs">
+                      {formatAssetCode(c.asset.id)}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-muted">Not specified</span>
+                )}
+              </IconLine>
+            </div>
           </Section>
 
           <Section title="Who and when">
+            {mode === 'approve' && <SuggestedSlots caseId={c.id} value={picked} onPick={pick} />}
             {mode === 'approve' ? (
               <TechnicianPicker
                 technicians={technicians}
+                suggestedIds={suggestedIds}
                 value={technicianId}
                 onChange={(id) =>
                   setValue('technicianId', id, { shouldValidate: !!errors.technicianId })
@@ -303,10 +331,9 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
               />
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-sm">
-                  <div className="text-muted text-xs">Technician</div>
+                <IconLine icon="wrench" label="Technician" className="text-sm">
                   {c.technician?.fullName ?? <span className="text-muted">Not assigned</span>}
-                </div>
+                </IconLine>
                 {c.allowedActions.includes('reassign') && (
                   <Button variant="secondary" onClick={() => setReassigning(true)}>
                     {c.technician ? 'Reassign' : 'Assign a technician'}
@@ -314,15 +341,14 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
                 )}
               </div>
             )}
+            {weekOf !== null && (
+              <TechnicianWeek caseId={c.id} technicianId={weekOf} planned={planned} onPick={pick} />
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <TextField
                 label="Planned start"
                 type="datetime-local"
-                hint={
-                  errors.plannedStartAt
-                    ? undefined
-                    : 'The expected due time is this plus the SLA hours of the urgency.'
-                }
+                hint={errors.plannedStartAt ? undefined : 'Deadline counts from here.'}
                 error={errors.plannedStartAt?.message}
                 {...register('plannedStartAt')}
               />
@@ -337,10 +363,6 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
           </Section>
 
           <Section title="Tasks">
-            <p className="text-muted -mt-2 text-sm">
-              Each task is one piece of work the technician reports on. No task: one named after the
-              case.
-            </p>
             {errors.tasks?.message && (
               <p className="text-negative text-xs">{errors.tasks.message}</p>
             )}
@@ -369,15 +391,18 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
                       {...register(`tasks.${i}.description`)}
                     />
                     {done ? (
-                      <span className="text-muted text-xs sm:mt-8">Has a result</span>
+                      <span className="justify-self-start sm:mt-7">
+                        <TreePill icon="checkCircle" value="Done" label="Has a result" />
+                      </span>
                     ) : (
-                      <Button
-                        variant="ghost"
-                        className="justify-self-start sm:mt-6"
-                        onClick={() => tasks.remove(i)}
-                      >
-                        Remove
-                      </Button>
+                      <span className="justify-self-start sm:mt-5">
+                        <IconAction
+                          icon="close"
+                          danger
+                          label={`Remove task ${i + 1}`}
+                          onClick={() => tasks.remove(i)}
+                        />
+                      </span>
                     )}
                   </li>
                 )
@@ -389,6 +414,7 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
                 className="-ml-3"
                 onClick={() => tasks.append({ id: '', name: '', description: '' })}
               >
+                <Icon name="plus" className="size-4" />
                 Add a task
               </Button>
             </div>
@@ -429,9 +455,9 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
                 />
               )}
               {statusChange === 'close' && (
-                <p className="text-muted text-sm">
-                  Close only after checking the tasks, the photos and the costs. The customer is
-                  asked to rate the repair.
+                <p className="text-muted flex items-center gap-1.5 text-sm">
+                  <Icon name="checklist" className="size-4" />
+                  Tasks, photos and costs checked?
                 </p>
               )}
             </Section>
@@ -455,9 +481,13 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
         <div className="flex flex-col gap-6">
           <Card>
             <CardHeader title="Reported" aside={formatDateTime(c.submittedAt)} />
-            <p className="text-sm">
+            <IconLine
+              icon={c.isPreventive ? 'calendar' : 'compose'}
+              label="Reported by"
+              className="text-sm"
+            >
               {c.requester?.fullName ?? (c.isPreventive ? 'Maintenance plan' : '—')}
-            </p>
+            </IconLine>
             {c.photos.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-2">
                 {c.photos
@@ -473,14 +503,6 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
                   ))}
               </div>
             )}
-          </Card>
-          <Card>
-            <CardHeader title="What happens next" />
-            <p className="text-muted text-sm">
-              {mode === 'approve'
-                ? 'The technician is told and accepts or declines the job.'
-                : 'The technician is told about the changes. Reassigning a job that was already accepted continues it in a new case linked to this one.'}
-            </p>
           </Card>
         </div>
       </form>
@@ -509,4 +531,10 @@ function toLocalInput(iso: string | null): string {
 /** datetime-local value (viewer's time zone) -> ISO, or null when empty. */
 function fromLocalInput(value: string): string | null {
   return value ? new Date(value).toISOString() : null
+}
+
+/** Like fromLocalInput, but null for a value that is not a whole date and time yet (no throw while typing). */
+function isoOrNull(value: string): string | null {
+  const d = value ? new Date(value) : null
+  return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null
 }

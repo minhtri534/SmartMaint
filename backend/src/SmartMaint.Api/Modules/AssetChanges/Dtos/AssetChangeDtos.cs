@@ -1,4 +1,5 @@
 using SmartMaint.Api.Entities.Buildings;
+using SmartMaint.Api.Modules.Assets.Dtos;
 
 namespace SmartMaint.Api.Modules.AssetChanges.Dtos;
 
@@ -29,7 +30,21 @@ public sealed record ChangeItemRequest(
     long? TypeId,
     long? ManufacturerId,
     bool? HasCopyright,
-    DateOnly? WarrantyEndDate);
+    DateOnly? WarrantyEndDate,
+    // Council 21/12. Add/EditBuilding: the specs. Add/RenameRoom: the room kind. Add/EditAsset: the asset's details;
+    // Photo = a new image data URL, or the path the line or asset already has (kept).
+    decimal? AreaM2 = null,
+    int? BasementFloors = null,
+    int? StairCount = null,
+    int? YearInUse = null,
+    RoomKind? RoomKind = null,
+    int? Quantity = null,
+    string? SerialNumber = null,
+    string? Model = null,
+    int? YearMade = null,
+    DateOnly? InstallDate = null,
+    string? Photo = null,
+    IReadOnlyList<AssetSpecDto>? Specs = null);
 
 /// <summary>A new list, or a whole list saved again (its lines are replaced): the tree saves after every edit.</summary>
 public sealed record ChangeListRequest(string Title, string? Note, IReadOnlyList<ChangeItemRequest> Items);
@@ -70,7 +85,20 @@ public sealed record ChangeItemResponse(
     DateOnly? WarrantyEndDate,
     string? TargetLabel,
     ChangePlaceRef? At,
-    string? Problem);
+    string? Problem,
+    decimal? AreaM2,
+    int? BasementFloors,
+    int? StairCount,
+    int? YearInUse,
+    RoomKind? RoomKind,
+    int? Quantity,
+    string? SerialNumber,
+    string? Model,
+    int? YearMade,
+    DateOnly? InstallDate,
+    string? Photo,
+    string? PhotoUrl,
+    IReadOnlyList<AssetSpecDto> Specs);
 
 /// <summary>
 /// Where the existing thing a line works on is now (the tree marks every level above it): the building, floor and room

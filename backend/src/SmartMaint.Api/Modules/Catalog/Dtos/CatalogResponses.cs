@@ -11,7 +11,8 @@ public sealed record FloorResponse(long Id, string Name, IReadOnlyList<RoomRespo
 
 public sealed record BuildingResponse(long Id, string Name, IReadOnlyList<FloorResponse> Floors);
 
-public sealed record AssetOptionResponse(long Id, string Name, long RoomId, long TypeId);
+/// <summary><see cref="Quantity"/> &gt; 1 = a lot: the request asks how many are broken (council 21/12).</summary>
+public sealed record AssetOptionResponse(long Id, string Name, long RoomId, long TypeId, int Quantity = 1);
 
 /// <summary>
 /// A technician the staff member can choose (meeting 07/11): their specialties and their schedule, i.e. the open jobs
@@ -36,7 +37,9 @@ public sealed record TechnicianJobResponse(
 
 public sealed record SpecialtyOptionResponse(long Id, string Name);
 
-public sealed record AssetTypeOptionResponse(long Id, string Name, long CategoryId, string CategoryName);
+public sealed record AssetTypeOptionResponse(
+    long Id, string Name, long CategoryId, string CategoryName,
+    Entities.Buildings.AssetTracking Tracking = Entities.Buildings.AssetTracking.Item);
 
 /// <summary>A manufacturer to choose in a change list (meeting note 18/11: the staff now fill in assets).</summary>
 public sealed record ManufacturerOptionResponse(long Id, string Name);

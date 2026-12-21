@@ -59,6 +59,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     also: ['/cases/'],
     roles: ['technician'],
   },
+  // Council 21/12: the technicians' week
+  {
+    label: 'Calendar',
+    group: 'Menu',
+    to: paths.calendar,
+    icon: 'week',
+    roles: ['staff', 'manager', 'technician'],
+  },
   // F2
   {
     label: 'Maintenance plans',
@@ -96,7 +104,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   // Meeting note 18/11: floors, rooms and assets change through a list the staff write and a manager approves.
   {
-    label: 'Asset changes',
+    label: 'Setup requests',
     group: 'Property',
     to: paths.assetChanges,
     icon: 'swap',

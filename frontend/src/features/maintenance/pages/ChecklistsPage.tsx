@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { useAuth } from '@/features/auth'
+import { TreePill, TreeTile } from '@/features/facilities'
 import {
   Alert,
   Button,
@@ -21,6 +22,7 @@ import {
 } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { maintenanceApi } from '../api'
+import { IconAction } from '../components/IconAction'
 import { useChecklists, useMaintenanceMutation } from '../hooks'
 import { checklistSchema, type ChecklistFormValues } from '../schemas'
 import type { Checklist } from '../types'
@@ -56,7 +58,6 @@ export function ChecklistsPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Checklists"
-        description="The items a technician checks on each preventive work order."
         actions={
           canEdit && (
             <Button variant="primary" onClick={() => setEditing({ item: null })}>
@@ -91,7 +92,7 @@ export function ChecklistsPage() {
                 Checklist
               </SortHeader>
               <SortHeader sortKey="plans" sort={sort} onSort={toggle} align="right">
-                used by plans
+                Plans
               </SortHeader>
               {canEdit && <th className="h-9" />}
             </tr>
@@ -99,46 +100,54 @@ export function ChecklistsPage() {
           <tbody>
             {rows.map((c) => (
               <tr key={c.id} className="border-rule border-b align-top last:border-0">
-                <td className="py-3 pr-4">
+                <td className="py-2 pr-4">
                   <button
                     type="button"
                     aria-expanded={openId === c.id}
                     onClick={() => setOpenId((id) => (id === c.id ? null : c.id))}
-                    className="flex items-start gap-2 text-left"
+                    className="flex min-h-12 w-full items-center gap-3 text-left"
                   >
+                    <TreeTile icon="checklist" />
+                    <span className="text-ink min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                    <TreePill icon="list" value={c.tasks.length} label="Items" />
                     <Icon
-                      name="back"
+                      name="chevron"
                       className={cn(
-                        'text-muted ease-snap mt-0.5 size-4 flex-none transition-transform duration-150',
-                        openId === c.id ? 'rotate-90' : '-rotate-90',
+                        'text-muted ease-snap size-4 flex-none transition-transform duration-150',
+                        openId === c.id && 'rotate-90',
                       )}
                     />
-                    <span>
-                      <span className="block font-medium">{c.name}</span>
-                      <span className="text-muted block text-[13px]">
-                        {c.tasks.length} {c.tasks.length === 1 ? 'item' : 'items'}
-                      </span>
-                    </span>
                   </button>
                   {openId === c.id && (
-                    <ol className="mt-2 ml-6 flex list-decimal flex-col gap-1 pl-4 text-[13px]">
+                    <ol className="mt-1 mb-2 ml-13 flex list-decimal flex-col gap-1 pl-4 text-[13px]">
                       {c.tasks.map((t) => (
                         <li key={t.id ?? t.name}>{t.name}</li>
                       ))}
                     </ol>
                   )}
                 </td>
-                <td className="text-muted py-3 pr-4 text-right tabular-nums">{c.usedByPlans}</td>
+                <td className="py-2 pr-4 text-right">
+                  <span className="inline-flex min-h-12 items-center">
+                    <TreePill icon="calendar" value={c.usedByPlans} label="Used by plans" />
+                  </span>
+                </td>
                 {canEdit && (
-                  <td className="py-2 text-right whitespace-nowrap">
-                    <Button variant="ghost" onClick={() => setEditing({ item: c })}>
-                      Edit
-                    </Button>
-                    {c.usedByPlans === 0 && (
-                      <Button variant="ghost" onClick={() => (remove.reset(), setDeleting(c))}>
-                        Delete
-                      </Button>
-                    )}
+                  <td className="py-2">
+                    <span className="flex min-h-12 items-center justify-end">
+                      <IconAction
+                        icon="compose"
+                        label={`Edit ${c.name}`}
+                        onClick={() => setEditing({ item: c })}
+                      />
+                      {c.usedByPlans === 0 && (
+                        <IconAction
+                          icon="close"
+                          danger
+                          label={`Delete ${c.name}`}
+                          onClick={() => (remove.reset(), setDeleting(c))}
+                        />
+                      )}
+                    </span>
                   </td>
                 )}
               </tr>
@@ -153,7 +162,6 @@ export function ChecklistsPage() {
           wide
           onClose={() => setEditing(null)}
           title={editing.item ? 'Edit checklist' : 'New checklist'}
-          description="Work orders already made keep the items they were made with."
         >
           <ChecklistForm item={editing.item} onDone={() => setEditing(null)} />
         </Dialog>
@@ -163,7 +171,7 @@ export function ChecklistsPage() {
           open
           onClose={() => setDeleting(null)}
           title="Delete checklist"
-          description="No plan uses it, so it can go."
+          description={`${deleting.name} goes for good.`}
           confirmLabel="Delete"
           onConfirm={() =>
             remove.mutate({ id: deleting.id }, { onSuccess: () => setDeleting(null) })
@@ -213,7 +221,7 @@ function ChecklistForm({ item, onDone }: { item: Checklist | null; onDone: () =>
         error={errors.name?.message}
         {...register('name')}
       />
-      <TextField label="Description" hint="Optional" {...register('description')} />
+      <TextField label="Description" {...register('description')} />
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">Items *</legend>
         {tasks.fields.map((row, i) => (
@@ -226,14 +234,13 @@ function ChecklistForm({ item, onDone }: { item: Checklist | null; onDone: () =>
               error={errors.tasks?.[i]?.name?.message}
               {...register(`tasks.${i}.name`)}
             />
-            <Button
-              variant="ghost"
+            <IconAction
+              icon="close"
+              danger
+              label={`Remove item ${i + 1}`}
               onClick={() => tasks.remove(i)}
               disabled={tasks.fields.length === 1}
-              aria-label={`Remove item ${i + 1}`}
-            >
-              Remove
-            </Button>
+            />
           </div>
         ))}
         {errors.tasks?.root?.message && (
@@ -241,6 +248,7 @@ function ChecklistForm({ item, onDone }: { item: Checklist | null; onDone: () =>
         )}
         <div>
           <Button variant="secondary" onClick={() => tasks.append({ name: '' })}>
+            <Icon name="plus" className="size-4" />
             Add item
           </Button>
         </div>

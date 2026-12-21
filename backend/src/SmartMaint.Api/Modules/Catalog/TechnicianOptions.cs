@@ -83,7 +83,7 @@ internal static class TechnicianOptions
         specialties.Any(s => Words(s).Except(Vague).Concat(SameTrade.GetValueOrDefault(s, [])).Any(work.Contains));
 
     /// <summary>What the case is about, as lower-case words. A case outside the caller's buildings says nothing.</summary>
-    private static async Task<IReadOnlySet<string>> WorkWordsAsync(
+    internal static async Task<IReadOnlySet<string>> WorkWordsAsync(
         AppDbContext db, long caseId, List<long> buildings, CancellationToken cancellationToken)
     {
         var parts = await db.Cases.AsNoTracking()
@@ -102,6 +102,6 @@ internal static class TechnicianOptions
             : Words($"{parts.GroupName} {parts.Name} {parts.Type} {parts.Category} {parts.Code}").ToHashSet();
     }
 
-    private static IEnumerable<string> Words(string text) =>
+    internal static IEnumerable<string> Words(string text) =>
         text.ToLowerInvariant().Split([' ', ',', '.', '-', '/', '(', ')'], StringSplitOptions.RemoveEmptyEntries);
 }

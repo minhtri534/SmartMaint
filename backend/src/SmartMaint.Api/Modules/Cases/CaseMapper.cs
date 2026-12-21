@@ -164,7 +164,8 @@ internal static class CaseMapper
 
     private static AssetResponse? ToAsset(Case c) => c.Asset is not { } a
         ? null
-        : new AssetResponse(a.Id, a.Name, a.RoomId, a.TypeId, a.Type.Name, a.Type.Category.CategoryName);
+        : new AssetResponse(a.Id, a.Name, a.RoomId, a.TypeId, a.Type.Name, a.Type.Category.CategoryName, a.Quantity,
+            c.AffectedQuantity);
 
     /// <summary>A request rejected because it repeats another case: it can be opened, but no figure counts it.</summary>
     private static CaseRefResponse? DuplicateOf(Case c) =>

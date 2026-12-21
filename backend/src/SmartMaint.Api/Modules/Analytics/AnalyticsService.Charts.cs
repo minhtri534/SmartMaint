@@ -49,6 +49,8 @@ internal sealed partial class AnalyticsService
                 c => c.Category.Name, c => (double)c.Costs.Sum(x => x.Amount)),
             ChartMetric.CostByKind => Sum("VND", "Case kind", work.Where(c => c.Costs.Count > 0).ToList(), c => c.CompletedAt,
                 KindOf, c => (double)c.Costs.Sum(x => x.Amount)),
+            ChartMetric.SlaMet => SlaChart(incidents, now),
+            ChartMetric.Backlog => BacklogChart(incidents, now),
             _ => throw new ArgumentOutOfRangeException(nameof(query)),
         };
         return new ChartResponse(period, query.Metric, query.Step, unit, points, by, parts);
@@ -78,6 +80,31 @@ internal sealed partial class AnalyticsService
             return ("%", "Technician", line, Top(split, withOther: false));
         }
 
+        (string, string, List<ChartPoint>, List<ChartPart>) SlaChart(List<Case> rows, DateTimeOffset current)
+        {
+            var line = buckets.Select(b => new ChartPoint(b.Start, Percent(OnTime(rows, b.From, b.To, current, c => c.DueAt)))).ToList();
+            var split = rows.GroupBy(Building)
+                .Select(g => (g.Key, Rate: Percent(OnTime(g, from, to, current, c => c.DueAt))))
+                .Where(x => x.Rate != null)
+                .Select(x => new ChartPart(x.Key, x.Rate!.Value));
+            return ("%", "Building", line, Top(split, withOther: false));
+        }
+
+        (string, string, List<ChartPoint>, List<ChartPart>) BacklogChart(List<Case> rows, DateTimeOffset current)
+        {
+            // Open at a moment = reported before it and not finished by then (a step not over yet: now).
+            int OpenAt(IEnumerable<Case> set, DateTimeOffset at) =>
+                set.Count(c => c.SubmittedAt < at && !(FinishedAt(c) <= at));
+            // The moment just after now, so work reported this very instant is open too.
+            var justNow = current.AddTicks(1);
+            var line = buckets.Select(b => new ChartPoint(b.Start, OpenAt(rows, b.To < justNow ? b.To : justNow))).ToList();
+            var end = to < justNow ? to : justNow;
+            var split = rows.GroupBy(Building)
+                .Select(g => new ChartPart(g.Key, OpenAt(g, end)))
+                .Where(p => p.Value > 0);
+            return ("cases", "Building", line, Top(split, withOther: true));
+        }
+
         (string, string, List<ChartPoint>, List<ChartPart>) Decisions(List<Case> rows, bool averageMinutes)
         {
             // The staff's first decision on each request: who, when, and how long after the report.
@@ -94,6 +121,15 @@ internal sealed partial class AnalyticsService
             return (averageMinutes ? "minutes" : "cases", "Staff member", line, Top(split, withOther: !averageMinutes));
         }
     }
+
+    /// <summary>
+    /// When the work left the backlog: reported done, or (rejected / cancelled / closed without it) its last move to that
+    /// status. Null while open: a reopened case clears its CompletedAt, so it counts as open since it was reported.
+    /// </summary>
+    private static DateTimeOffset? FinishedAt(Case c) =>
+        c.CompletedAt ?? (Final.Contains(c.Status)
+            ? c.History.Where(h => h.NewStatus == c.Status).Select(h => (DateTimeOffset?)h.ChangedAt).Max() ?? c.SubmittedAt
+            : null);
 
     /// <summary>The first approve / reject of a reported request: who decided, when, and the minutes since the report.</summary>
     private static (string Staff, DateTimeOffset At, double Minutes)? FirstDecision(Case c)

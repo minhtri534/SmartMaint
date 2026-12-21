@@ -21,13 +21,7 @@ interface Props {
  */
 export function CostsDialog({ caseDetail, open, onClose }: Props) {
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      wide
-      title="Enter costs"
-      description="Record each cost of this case with a title, a description and an amount."
-    >
+    <Dialog open={open} onClose={onClose} wide title="Enter costs">
       <CostsForm caseDetail={caseDetail} onDone={onClose} />
     </Dialog>
   )

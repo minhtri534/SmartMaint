@@ -48,13 +48,13 @@ internal sealed class CatalogService(AppDbContext db, ICurrentUser currentUser) 
         await db.Assets.AsNoTracking()
             .Where(a => a.RoomId == roomId && a.RetiredAt == null)
             .OrderBy(a => a.Name)
-            .Select(a => new AssetOptionResponse(a.Id, a.Name, a.RoomId, a.TypeId))
+            .Select(a => new AssetOptionResponse(a.Id, a.Name, a.RoomId, a.TypeId, a.Quantity))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<AssetTypeOptionResponse>> GetAssetTypesAsync(CancellationToken cancellationToken) =>
         await db.AssetTypes.AsNoTracking()
             .OrderBy(t => t.Category.CategoryName).ThenBy(t => t.Name)
-            .Select(t => new AssetTypeOptionResponse(t.Id, t.Name, t.CategoryId, t.Category.CategoryName))
+            .Select(t => new AssetTypeOptionResponse(t.Id, t.Name, t.CategoryId, t.Category.CategoryName, t.Tracking))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<ManufacturerOptionResponse>> GetManufacturersAsync(CancellationToken cancellationToken) =>

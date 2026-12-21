@@ -14,6 +14,7 @@ import {
   type TaskStatus,
 } from '../types'
 import { taskProgress } from '../task-progress'
+import { IconAction } from './CaseLook'
 import { TaskUpdateDialog } from './dialogs/TaskUpdateDialog'
 
 const TONES: Record<TaskStatus, BadgeTone> = {
@@ -71,7 +72,7 @@ function TaskList({ caseDetail }: { caseDetail: CaseDetail }) {
   const staffMay = caseDetail.allowedActions.includes('set_task_third_party')
 
   if (caseDetail.tasks.length === 0) {
-    return <p className="text-muted text-sm">No task yet. The staff adds them with Edit.</p>
+    return <p className="text-muted text-sm">No task yet.</p>
   }
 
   return (
@@ -91,11 +92,11 @@ function TaskList({ caseDetail }: { caseDetail: CaseDetail }) {
                   {task.description && (
                     <p className="text-muted mt-0.5 ml-6 text-[13px]">{task.description}</p>
                   )}
-                  <p className="text-muted mt-0.5 ml-6 text-xs tabular-nums">
-                    {task.doneBy && task.doneAt
-                      ? `${DONE_BY_LABELS[task.doneBy]} · ${formatDateTime(task.doneAt)}`
-                      : 'Not done yet'}
-                  </p>
+                  {task.doneBy && task.doneAt && (
+                    <p className="text-muted mt-0.5 ml-6 text-xs tabular-nums">
+                      {DONE_BY_LABELS[task.doneBy]} · {formatDateTime(task.doneAt)}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-none flex-wrap items-center justify-end gap-1">
                   <Badge tone={TONES[task.status]}>{TASK_STATUS_LABELS[task.status]}</Badge>
@@ -103,28 +104,32 @@ function TaskList({ caseDetail }: { caseDetail: CaseDetail }) {
                     const count = task[part].length
                     const open = shown?.taskId === task.id && shown.part === part
                     return (
-                      <Button
+                      <IconAction
                         key={part}
-                        variant="ghost"
+                        icon={part === 'notes' ? 'chat' : 'camera'}
+                        label={`${part === 'notes' ? 'Notes' : 'Photos'} (${count})`}
                         disabled={count === 0}
-                        aria-expanded={open}
+                        expanded={open}
                         onClick={() => setShown(open ? null : { taskId: task.id, part })}
                       >
-                        {part === 'notes' ? 'Notes' : 'Photos'} ({count})
-                      </Button>
+                        {count}
+                      </IconAction>
                     )
                   })}
                   {/* Meeting 07/11: a task an outside party did is the staff's, the technician no longer changes it. */}
                   {technicianMay && !byOutside && (
-                    <Button variant="secondary" onClick={() => setEditing(task)}>
-                      Update
-                    </Button>
+                    <IconAction
+                      icon="compose"
+                      label={`Update ${task.name}`}
+                      onClick={() => setEditing(task)}
+                    />
                   )}
                   {/* BM02 SR-23 (the API checks it too): mark only a task without a result; give back only while the case is open. */}
                   {staffMay &&
                     (byOutside ? caseDetail.status !== 'completed' : task.status === 'pending') && (
-                      <Button
-                        variant="ghost"
+                      <IconAction
+                        icon={byOutside ? 'back' : 'truck'}
+                        label={byOutside ? 'Back to the technician' : 'Done by outside party'}
                         disabled={thirdParty.isPending}
                         onClick={() =>
                           thirdParty.mutate({
@@ -133,9 +138,7 @@ function TaskList({ caseDetail }: { caseDetail: CaseDetail }) {
                             thirdParty: !byOutside,
                           })
                         }
-                      >
-                        {byOutside ? 'Back to the technician' : 'Done by outside party'}
-                      </Button>
+                      />
                     )}
                 </div>
               </div>
@@ -176,8 +179,8 @@ function TaskList({ caseDetail }: { caseDetail: CaseDetail }) {
                   // Leader 09/12: the repair case has no technician yet, so the technician cannot open it (404);
                   // it shows in their work orders once the staff choose them.
                   <p className="text-muted mt-2 ml-6 text-[13px]">
-                    Repair case <span className="font-mono">{task.repairCaseCode}</span> was made:
-                    the staff will choose a technician.
+                    Repair case <span className="font-mono">{task.repairCaseCode}</span>, waiting
+                    for a technician.
                   </p>
                 ) : (
                   <p className="mt-2 ml-6 text-[13px]">

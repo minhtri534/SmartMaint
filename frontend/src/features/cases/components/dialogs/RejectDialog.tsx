@@ -30,7 +30,7 @@ export function RejectDialog({ caseDetail, open, onClose }: Props) {
       open={open}
       onClose={onClose}
       title="Reject case"
-      description="The customer sees your note and can submit a new request with the same content filled in."
+      description="The customer sees your note and can send it again."
     >
       <RejectForm caseDetail={caseDetail} onDone={onClose} />
     </Dialog>

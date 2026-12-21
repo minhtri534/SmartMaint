@@ -23,6 +23,9 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
     private static readonly TimeSpan Vietnam = TimeSpan.FromHours(7);
     private const int FewCases = 5;
 
+    /// <summary>An open incident older than this counts as aged in the backlog (council 21/12).</summary>
+    private const int AgedAfterDays = 7;
+
     private static readonly CaseStatus[] Open =
     [
         CaseStatus.Approved, CaseStatus.Accepted, CaseStatus.InProgress, CaseStatus.OnHold,
@@ -78,16 +81,54 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             .OrderBy(b => b.Name)
             .ToList();
 
+        var open = cases.Where(c => c.MergedIntoCaseId == null && !Final.Contains(c.Status)).ToList();
+        var backlog = new BacklogStats(
+            open.Count,
+            open.Count(c => c.Status != CaseStatus.Completed && c.DueAt < now),
+            open.Count(c => c.TriggerWorkOrderId == null && now - c.SubmittedAt > TimeSpan.FromDays(AgedAfterDays)));
+
+        // Planned vs reactive and the cost: every work order completed in the period (duplicates aside).
+        var finished = cases.Where(c => c.MergedIntoCaseId == null && In(c.CompletedAt, from, to)).ToList();
+        var mix = new WorkMix(
+            finished.Count(c => WorkKindOf(c) == WorkKind.Preventive),
+            finished.Count(c => WorkKindOf(c) == WorkKind.Incident),
+            finished.Count(c => WorkKindOf(c) == WorkKind.Emergency));
+        var isManager = currentUser.Role == UserRole.Manager;
+        var cost = finished.Sum(c => c.Costs.Sum(x => x.Amount));
+
         return new OverviewResponse(
             period,
             Kpis(incidents, from, to, now),
             emergency,
             preventive,
             HoldTime(cases, from, to, now),
-            AvgOutsideHours: null,
             Weekly(incidents, period),
-            buildings);
+            buildings,
+            backlog,
+            mix,
+            Rate(mix.Preventive, finished.Count),
+            isManager ? cost : null,
+            isManager && finished.Count > 0 ? Math.Round(cost / finished.Count, 0) : null);
     }
+
+    private enum WorkKind
+    {
+        Preventive,
+        Incident,
+        Emergency,
+    }
+
+    /// <summary>A plan's work order, an emergency, or an incident (a repair case from a failed checklist item is one).</summary>
+    private static WorkKind WorkKindOf(Case c) =>
+        c.TriggerWorkOrderId != null ? WorkKind.Preventive : c.EmergencyAt != null ? WorkKind.Emergency : WorkKind.Incident;
+
+    /// <summary>
+    /// Council 21/12: fixed the first time = never reopened, and no "not fixed" report the staff accepted or still have to
+    /// answer (a declined one means it was fine). Of the cases given; null when none.
+    /// </summary>
+    private static double? FirstTimeFix(IReadOnlyCollection<Case> done) =>
+        Rate(done.Count(c => !c.History.Any(h => h.NewStatus == CaseStatus.Reopened)
+                             && !c.NotFixedReports.Any(r => r.Answer != NotFixedAnswer.Declined)), done.Count);
 
     private KpiSet Kpis(List<Case> incidents, DateTimeOffset from, DateTimeOffset to, DateTimeOffset now)
     {
@@ -106,7 +147,8 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             Rate(done.Count(c => c.History.Any(h => h.NewStatus == CaseStatus.Reopened)), done.Count),
             currentUser.Role == UserRole.Manager ? Average(rated.Select(c => (double)c.Rating!.Stars)) : null,
             currentUser.Role == UserRole.Manager ? rated.Count : 0,
-            incidents.Sum(c => c.Rejections.Count(r => In(r.RejectedAt, from, to))));
+            incidents.Sum(c => c.Rejections.Count(r => In(r.RejectedAt, from, to))),
+            FirstTimeFix(done));
     }
 
     /// <summary>Where the resolution time starts: the start of work, or when the case became an emergency (the SLA clock).</summary>
@@ -246,7 +288,8 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
                     work.Count(c => c.AssignedTechnicianId == t.Id && Open.Contains(c.Status) && c.Status != CaseStatus.Approved),
                     declines.Count,
                     declines,
-                    done.Count < FewCases);
+                    done.Count < FewCases,
+                    FirstTimeFix(done.Where(IsIncident).ToList()));
             })
             .Where(r => r.Completed > 0 || r.OpenNow > 0 || r.Declines > 0)
             .OrderByDescending(r => r.Completed)
@@ -284,13 +327,27 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
                     g.Count(),
                     cases.Count(c => IsIncident(c) && c.AssetId == a.Id && c.SubmittedAt >= last30
                                      && c.Status is not (CaseStatus.Rejected or CaseStatus.Cancelled)),
-                    a.WarrantyEndDate >= today);
+                    a.WarrantyEndDate >= today,
+                    MtbfDays(cases.Where(c => IsIncident(c) && c.AssetId == a.Id
+                                              && c.Status is not (CaseStatus.Rejected or CaseStatus.Cancelled))
+                        .Select(c => c.SubmittedAt)));
             })
             .OrderByDescending(r => r.Repairs).ThenByDescending(r => r.RepairsLast30Days)
+            .ThenBy(r => r.MtbfDays ?? double.MaxValue)
             .Take(10)
             .ToList();
 
         return new FailuresResponse(period, byType, byAssetType, assets);
+    }
+
+    /// <summary>
+    /// Mean days between failures (council 21/12): from the first report to the last, over the gaps between them.
+    /// No run hours are recorded, so calendar days are the honest version for building assets. Null under 2 reports.
+    /// </summary>
+    internal static double? MtbfDays(IEnumerable<DateTimeOffset> reportedAt)
+    {
+        var days = reportedAt.OrderBy(d => d).ToList();
+        return days.Count < 2 ? null : Math.Round((days[^1] - days[0]).TotalDays / (days.Count - 1), 1);
     }
 
     // ----- "Needs attention" (F6 step ④) -----------------------------------------------------------------------

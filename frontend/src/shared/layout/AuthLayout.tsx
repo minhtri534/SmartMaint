@@ -1,5 +1,5 @@
 import { Outlet } from 'react-router'
-import { ProductMark } from '@/shared/ui'
+import { Icon, ProductMark } from '@/shared/ui'
 import { Ribbon } from './Ribbon'
 import { ThemePill } from './ThemePill'
 
@@ -60,9 +60,24 @@ export function AuthLayout() {
             <p className="max-w-[12ch] text-[clamp(2.75rem,4.6vw,4rem)] leading-[1.05] font-bold tracking-[-0.03em]">
               Keep every building running.
             </p>
-            <p className="text-muted mt-5 max-w-[42ch] text-base leading-7">
-              Repair requests, preventive maintenance and emergencies for leased office buildings.
-            </p>
+            {/* Council 21/12 (comment 9): the three kinds of work as icons, not a sentence. */}
+            <ul className="text-muted mt-6 flex flex-wrap gap-2 text-sm font-medium">
+              {(
+                [
+                  ['wrench', 'Repairs'],
+                  ['calendar', 'Maintenance'],
+                  ['siren', 'Emergencies'],
+                ] as const
+              ).map(([icon, label]) => (
+                <li
+                  key={label}
+                  className="flex h-9 items-center gap-2 rounded-full border border-(--auth-glass-rim) bg-(--auth-glass) px-3.5"
+                >
+                  <Icon name={icon} className="size-4" />
+                  {label}
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
 

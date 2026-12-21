@@ -10,6 +10,7 @@ import {
   planTriggerPath,
 } from '@/app/paths'
 import { FINAL_STATUSES, StatusBadge } from '@/features/cases'
+import { TreePill, TreeTile } from '@/features/facilities'
 import {
   Alert,
   Badge,
@@ -36,10 +37,12 @@ import {
 import { formatDate, formatDateTime } from '@/shared/utils/format'
 import { maintenanceApi } from '../api'
 import { PlanStatusBadge } from '../components/PlanStatusBadge'
+import { assetTypeIcon, URGENCY_TONE } from '../look'
 import { useMaintenanceMutation, usePlan, usePlanWorkOrders } from '../hooks'
 import { rejectPlanSchema, type RejectPlanValues } from '../schemas'
 import {
   everyListText,
+  everyShort,
   everyText,
   URGENCY_LABELS,
   type PlanAction,
@@ -73,22 +76,22 @@ type Confirm = Extract<PlanAction, 'approve' | 'pause' | 'resume' | 'archive'>
 const CONFIRMS: Record<Confirm, { title: string; text: string; label: string }> = {
   approve: {
     title: 'Approve plan',
-    text: 'Work orders are made from now on, a few days before each due day.',
+    text: 'Work orders start from now.',
     label: 'Approve',
   },
   pause: {
     title: 'Pause plan',
-    text: 'No work order is made while it is paused. Work orders already made stay.',
+    text: 'No new work orders while paused.',
     label: 'Pause',
   },
   resume: {
     title: 'Resume plan',
-    text: 'Due days missed while paused are skipped: the next one is in the future.',
+    text: 'Missed due days are skipped.',
     label: 'Resume',
   },
   archive: {
     title: 'Archive plan',
-    text: 'For good: the plan can no longer be edited, extended or resumed, and makes no more work orders. Work orders already made go on. To stop it for a while, pause it instead.',
+    text: 'For good: no more edits or work orders. To stop for a while, pause instead.',
     label: 'Archive',
   },
 }
@@ -108,12 +111,6 @@ function PlanView({ p }: { p: PlanDetail }) {
   const running = confirm ? mutations[confirm] : null
   const open = (c: Confirm) => (mutations[c].reset(), setConfirm(c))
 
-  const finding = [
-    everyListText(p.every).toLowerCase(),
-    `${p.assetCount} ${p.assetCount === 1 ? 'asset' : 'assets'}`,
-    p.nextDueDate && `next due ${formatDate(p.nextDueDate)}`,
-  ].filter(Boolean)
-
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -123,7 +120,16 @@ function PlanView({ p }: { p: PlanDetail }) {
           </LinkButton>
         }
         title={p.name}
-        description={`${p.buildingName}: ${finding.join(', ')}.`}
+        description={
+          <span className="flex flex-wrap items-center gap-1.5">
+            <TreePill icon="building" value={p.buildingName} label="Building" />
+            <TreePill icon="clock" value={everyShort(p.every)} label={everyListText(p.every)} />
+            <TreePill icon="box" value={p.assetCount} label="Assets" />
+            {p.nextDueDate && (
+              <TreePill icon="calendar" value={formatDate(p.nextDueDate)} label="Next due" />
+            )}
+          </span>
+        }
         actions={
           <>
             {can('archive') && (
@@ -162,27 +168,15 @@ function PlanView({ p }: { p: PlanDetail }) {
 
       {p.status === 'rejected' && p.rejectReason && (
         <Alert tone="info">
-          Rejected{p.approvingManager && ` by ${p.approvingManager.fullName}`}: {p.rejectReason}.
-          Edit the plan to send it again.
+          Rejected{p.approvingManager && ` by ${p.approvingManager.fullName}`}: {p.rejectReason}
         </Alert>
       )}
-      {p.status === 'pending_approval' && (
-        <Alert tone="info">
-          Waiting for the building manager. No work order is made until the plan is approved.
-        </Alert>
-      )}
+      {p.status === 'pending_approval' && <Alert tone="info">Waiting for the manager.</Alert>}
       {p.expired && (
-        <Alert tone="info">
-          The plan has passed its end date, so no work order is made.{' '}
-          {can('edit')
-            ? 'Extend it by moving the end date later: it keeps running without a new approval.'
-            : 'The staff member can extend it by moving the end date later.'}
-        </Alert>
+        <Alert tone="info">Past its end date.{can('edit') && ' Extend to keep it running.'}</Alert>
       )}
       {p.status === 'archived' && (
-        <Alert tone="info">
-          Archived {formatDateTime(p.archivedAt)}. Read only: it makes no more work orders.
-        </Alert>
+        <Alert tone="info">Archived {formatDateTime(p.archivedAt)}.</Alert>
       )}
 
       <Tabs
@@ -216,7 +210,7 @@ function PlanView({ p }: { p: PlanDetail }) {
           open
           onClose={() => setRejecting(false)}
           title="Reject plan"
-          description="The staff member reads your reason, edits the plan and sends it again."
+          description="Say what to change."
         >
           <RejectForm planId={p.id} onDone={() => setRejecting(false)} />
         </Dialog>
@@ -231,13 +225,17 @@ function DetailsTab({ p }: { p: PlanDetail }) {
       <Card>
         <CardHeader title="Plan" aside={p.buildingName} />
         <dl className="flex flex-col gap-3 text-sm">
-          <Row label="Work order title">Preventive: {p.name}</Row>
-          <Row label="Start date">{formatDate(p.startDate)}</Row>
-          <Row label="End date">{p.endDate ? formatDate(p.endDate) : 'No end'}</Row>
-          <Row label="Triggers">
-            {p.triggers.length} · {everyListText(p.every).toLowerCase()}
+          <Row label="Runs">
+            {formatDate(p.startDate)} – {p.endDate ? formatDate(p.endDate) : 'no end'}
           </Row>
+          <Row label="Triggers">{p.triggers.length}</Row>
           <Row label="Assets">{p.assetCount}</Row>
+          <Row label="Auto-add">
+            <span className="inline-flex items-center gap-1.5">
+              {p.autoAddAssets && <Icon name="auto" className="text-accent size-3.5" />}
+              {p.autoAddAssets ? 'On' : 'Off'}
+            </span>
+          </Row>
         </dl>
         {p.description && (
           <div className="border-rule mt-4 border-t pt-4 text-sm">
@@ -253,11 +251,12 @@ function DetailsTab({ p }: { p: PlanDetail }) {
         />
         <dl className="flex flex-col gap-3 text-sm">
           <Row label="Made by">{p.staff.fullName}</Row>
-          <Row label={p.status === 'rejected' ? 'Rejected by' : 'Approved by'}>
-            {p.approvingManager?.fullName ?? '—'}
-          </Row>
+          {p.approvingManager && (
+            <Row label={p.status === 'rejected' ? 'Rejected by' : 'Approved by'}>
+              {p.approvingManager.fullName}
+            </Row>
+          )}
           <Row label="Created">{formatDate(p.createdAt)}</Row>
-          <Row label="Next due">{formatDate(p.nextDueDate)}</Row>
           <Row label="Last run">{formatDateTime(p.lastTriggered)}</Row>
           {p.lastPaused && <Row label="Last paused">{formatDateTime(p.lastPaused)}</Row>}
           {p.archivedAt && <Row label="Archived">{formatDateTime(p.archivedAt)}</Row>}
@@ -297,31 +296,39 @@ function TriggerRow({
   trigger: PlanTrigger
   index: number
 }) {
+  const autoAdded = t.assets.filter((a) => a.autoAdded).length
+  const tone = URGENCY_TONE[t.priority]
   return (
     <li>
       <Link
         to={planTriggerPath(planId, t.id)}
-        className="hover:bg-raised flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors"
+        title={`Trigger ${index} · ${t.checklistName}`}
+        className="hover:bg-raised group flex min-h-16 flex-wrap items-center gap-3 px-4 py-2 text-sm transition-colors"
       >
-        <span className="min-w-0">
-          <span className="font-medium">
-            Trigger {index} · {everyText(t.frequency, t.frequencyType)}
+        <TreeTile icon={assetTypeIcon(t.assetTypeName)} />
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="text-ink truncate font-medium underline-offset-2 group-hover:underline">
+            {t.assetTypeName}
           </span>
-          <span className="text-muted block text-[13px]">
-            {t.assetTypeName} · {t.checklistName} · {URGENCY_LABELS[t.priority]} · {t.assets.length}{' '}
-            {t.assets.length === 1 ? 'asset' : 'assets'}
-          </span>
+          {tone && <Badge tone={tone}>{URGENCY_LABELS[t.priority]}</Badge>}
+          {t.expired && <Badge tone="warning">Ended</Badge>}
         </span>
-        <span className="flex items-center gap-3">
-          {t.expired ? (
-            <Badge tone="warning">Past the end date</Badge>
-          ) : (
-            <span className="text-muted text-[13px] tabular-nums">
-              next due {formatDate(t.nextDueDate)}
-            </span>
+        <span className="flex flex-wrap items-center gap-1.5">
+          <TreePill
+            icon="clock"
+            value={everyShort([t])}
+            label={everyText(t.frequency, t.frequencyType)}
+          />
+          <TreePill icon="checklist" value={t.checklistItems} label="Checklist items" />
+          <TreePill icon="box" value={t.assets.length} label="Assets" />
+          {autoAdded > 0 && (
+            <TreePill icon="auto" value={autoAdded} label="Assets added automatically" />
           )}
-          <Icon name="back" className="text-muted size-4 rotate-180" />
+          {!t.expired && t.nextDueDate && (
+            <TreePill icon="calendar" value={formatDate(t.nextDueDate)} label="Next due" />
+          )}
         </span>
+        <Icon name="chevron" className="text-muted size-4" />
       </Link>
     </li>
   )
@@ -393,7 +400,7 @@ function WorkOrdersTab({ p }: { p: PlanDetail }) {
             <option value="">All</option>
             {p.triggers.map((t, i) => (
               <option key={t.id} value={t.id}>
-                {i + 1} · {everyText(t.frequency, t.frequencyType)}
+                {i + 1} · {t.assetTypeName}
               </option>
             ))}
           </FilterSelect>
@@ -401,7 +408,7 @@ function WorkOrdersTab({ p }: { p: PlanDetail }) {
       </div>
       {rows.length === 0 ? (
         <EmptyBlock>
-          {workOrders.data.length === 0 ? 'No work order made yet.' : 'No work order matches.'}
+          {workOrders.data.length === 0 ? 'No work orders yet.' : 'Nothing matches.'}
         </EmptyBlock>
       ) : (
         <table className="w-full text-left text-sm">
@@ -425,31 +432,31 @@ function WorkOrdersTab({ p }: { p: PlanDetail }) {
           <tbody>
             {rows.map((w) => (
               <tr key={w.id} className="border-rule border-b align-top last:border-0">
-                <td className="py-3 pr-4 whitespace-nowrap">
+                <td
+                  className="py-3 pr-4 whitespace-nowrap"
+                  title={
+                    p.triggers.length > 1 ? `Trigger ${triggerNo.get(w.triggerId)}` : undefined
+                  }
+                >
                   <Link
                     to={caseDetailPath(w.id)}
                     className="font-mono text-xs underline underline-offset-2"
                   >
                     {w.code}
                   </Link>
-                  {p.triggers.length > 1 && (
-                    <div className="text-muted text-[13px]">
-                      trigger {triggerNo.get(w.triggerId)}
-                    </div>
-                  )}
                 </td>
                 <td className="py-3 pr-4">{w.assetName}</td>
                 <td className="hidden py-3 pr-4 md:table-cell">
-                  {w.technicianName ?? <span className="text-muted">Not assigned</span>}
+                  {w.technicianName ?? <span className="text-muted">—</span>}
                 </td>
                 <td className="py-3 pr-4">
                   <StatusBadge status={w.status} />
                 </td>
-                <td className="py-3 text-right whitespace-nowrap tabular-nums">
+                <td
+                  className="py-3 text-right whitespace-nowrap tabular-nums"
+                  title={w.closedAt ? `Closed ${formatDate(w.closedAt)}` : undefined}
+                >
                   {formatDate(w.dueAt)}
-                  {w.closedAt && (
-                    <div className="text-muted text-[13px]">closed {formatDate(w.closedAt)}</div>
-                  )}
                 </td>
               </tr>
             ))}
@@ -478,7 +485,7 @@ function RejectForm({ planId, onDone }: { planId: number; onDone: () => void }) 
     >
       <TextArea
         label="Reason *"
-        placeholder="e.g. Monthly is too often for these units, make it quarterly."
+        placeholder="e.g. Make it quarterly"
         rows={3}
         error={errors.reason?.message}
         {...register('reason')}

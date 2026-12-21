@@ -5,7 +5,9 @@ import type { Role } from '@/shared/types/role'
 import { Alert, Button, Card, CardHeader, Icon, LinkButton, PageHeader, Tabs } from '@/shared/ui'
 import { formatDateTime, formatVnd } from '@/shared/utils/format'
 import { useAuth } from '@/features/auth'
+import { TreePill } from '@/features/facilities/components/TreeLook'
 import { CaseActions } from '../components/CaseActions'
+import { IconAction, IconLine } from '../components/CaseLook'
 import { UrgencyText } from '../components/CaseBadges'
 import { AddCostDialog } from '../components/dialogs/AddCostDialog'
 import { EmergencyCard, IncidentReportCard } from '../components/EmergencyCard'
@@ -77,10 +79,13 @@ export function CaseDetailPage() {
         above={above}
         title={c.title}
         description={
-          <>
-            <span className="font-mono">{c.code}</span> · {c.serviceTypeName}
-            {c.isPreventive && ' · Preventive maintenance'}
-          </>
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-mono">{c.code}</span>
+            <span>{c.serviceTypeName}</span>
+            {c.isPreventive && (
+              <TreePill icon="calendar" value="Preventive" label="Preventive maintenance" />
+            )}
+          </span>
         }
         actions={<CaseActions caseDetail={c} />}
       />
@@ -99,12 +104,12 @@ export function CaseDetailPage() {
           >
             {c.previousCase.code}
           </Link>
-          , where the previous technician's finished tasks stay.
+          , with the earlier finished tasks.
         </Alert>
       )}
       {c.nextCase && (
         <Alert tone="info">
-          Given to another technician: the work continues in{' '}
+          Continued in{' '}
           <Link
             to={caseDetailPath(c.nextCase.id)}
             className="font-mono underline underline-offset-2"
@@ -116,14 +121,14 @@ export function CaseDetailPage() {
       )}
       {c.duplicateOf && (
         <Alert tone="info">
-          This request repeats{' '}
+          Duplicate of{' '}
           <Link
             to={caseDetailPath(c.duplicateOf.id)}
             className="font-mono underline underline-offset-2"
           >
             {c.duplicateOf.code}
           </Link>
-          . It is kept for reference and is not counted in any figure.
+          . Not counted.
         </Alert>
       )}
       {c.emergency?.mergedInto && !c.duplicateOf && (
@@ -135,15 +140,13 @@ export function CaseDetailPage() {
           >
             {c.emergency.mergedInto.code}
           </Link>
-          {user?.role === 'customer'
-            ? ': it is being handled there and you will be told when it is fixed.'
-            : ': this report was merged into it.'}
+          {user?.role === 'customer' ? '. You will be told when it is fixed.' : '. Merged.'}
         </Alert>
       )}
       {c.isEmergencyFlow && user?.role === 'customer' && !FINAL_STATUSES.includes(c.status) && (
         <Alert>
-          If anyone is in danger, call 114 (fire) or 115 (ambulance) and the building hotline first.
-          The building staff were alerted the moment you reported.
+          Anyone in danger? Call 114 (fire), 115 (ambulance) or the building hotline. The staff are
+          alerted.
         </Alert>
       )}
       {c.isEmergencyFlow &&
@@ -151,8 +154,7 @@ export function CaseDetailPage() {
         !c.emergency.acknowledgedAt &&
         user?.role !== 'customer' && (
           <Alert tone="notice">
-            Emergency: nobody has acknowledged it yet. The backup staff are alerted after 10
-            minutes, the manager after 30.
+            Not acknowledged yet. Backup staff alerted at 10 min, manager at 30.
           </Alert>
         )}
       {c.status === 'rejected' && lastChange?.reason && (
@@ -172,8 +174,9 @@ export function CaseDetailPage() {
       {c.hold && <Alert tone="info">On hold: {HOLD_REASON_LABELS[c.hold.reason]}.</Alert>}
       {c.notFixed && (
         <Alert tone="notice">
-          The customer says it is still not fixed ({formatDateTime(c.notFixed.reportedAt)}): “
-          {c.notFixed.reason}”
+          <span title={formatDateTime(c.notFixed.reportedAt)}>
+            Still not fixed: “{c.notFixed.reason}”
+          </span>
         </Alert>
       )}
       {c.status === 'reopened' && lastChange?.reason && (
@@ -204,17 +207,26 @@ export function CaseDetailPage() {
                 <p className="max-w-[68ch] text-sm leading-6 whitespace-pre-line">
                   {c.description}
                 </p>
-                <dl className="border-rule mt-5 grid gap-4 border-t pt-4 text-sm sm:grid-cols-2">
-                  <Field label="Location">
+                <div className="border-rule mt-5 grid gap-4 border-t pt-4 text-sm sm:grid-cols-2">
+                  <IconLine icon="pin" label="Location">
                     {c.location.roomName}
                     <div className="text-muted text-xs">
                       {c.location.buildingName} · {c.location.floorName}
                     </div>
-                  </Field>
-                  <Field label="Asset">
-                    {c.asset?.name ?? <span className="text-muted">Not specified</span>}
-                  </Field>
-                </dl>
+                  </IconLine>
+                  <IconLine icon="box" label="Asset">
+                    <span className="flex flex-wrap items-center gap-2">
+                      {c.asset?.name ?? <span className="text-muted">Not specified</span>}
+                      {c.asset?.affectedQuantity != null && (
+                        <TreePill
+                          icon="bolt"
+                          value={`${c.asset.affectedQuantity}/${c.asset.quantity}`}
+                          label="Broken in the lot"
+                        />
+                      )}
+                    </span>
+                  </IconLine>
+                </div>
                 <div className="mt-5">
                   <PhotoGallery photos={c.photos} />
                 </div>
@@ -227,7 +239,9 @@ export function CaseDetailPage() {
                   <CardHeader
                     title="Costs"
                     aside={
-                      <span className="tabular-nums">{formatVnd(c.totalCost ?? 0)} total</span>
+                      <span className="text-ink text-sm font-semibold tabular-nums">
+                        {formatVnd(c.totalCost ?? 0)}
+                      </span>
                     }
                   />
                   <ul className="flex flex-col text-sm">
@@ -258,17 +272,15 @@ export function CaseDetailPage() {
                             </span>
                           )}
                         </span>
-                        <span className="flex flex-none items-baseline gap-1 tabular-nums">
+                        <span className="flex flex-none items-center gap-1 tabular-nums">
                           {formatVnd(x.amount)}
                           {c.allowedActions.includes('edit_own_cost') &&
                             x.addedById === user?.id && (
-                              <Button
-                                variant="ghost"
-                                aria-label={`Edit ${x.name}`}
+                              <IconAction
+                                icon="compose"
+                                label={`Edit ${x.name}`}
                                 onClick={() => setEditingCost(x)}
-                              >
-                                Edit
-                              </Button>
+                              />
                             )}
                         </span>
                       </li>
@@ -305,7 +317,7 @@ export function CaseDetailPage() {
               <Card>
                 <CardHeader
                   title="History"
-                  aside={`${c.history.length} ${c.history.length === 1 ? 'change' : 'changes'}`}
+                  aside={<TreePill icon="log" value={c.history.length} label="Changes" />}
                 />
                 <StatusTimeline history={c.history} />
               </Card>
@@ -317,7 +329,7 @@ export function CaseDetailPage() {
               <Card>
                 <CardHeader
                   title="History"
-                  aside={`${c.history.length} ${c.history.length === 1 ? 'change' : 'changes'}`}
+                  aside={<TreePill icon="log" value={c.history.length} label="Changes" />}
                 />
                 {/* Meeting 07/11: a long history scrolls inside its card instead of stretching the page. */}
                 <div
@@ -339,9 +351,10 @@ export function CaseDetailPage() {
 
           <Card>
             <CardHeader title="People" />
-            <dl className="flex flex-col gap-3 text-sm">
+            {/* Council 21/12 (look E): an icon per line, the label is its tooltip. */}
+            <div className="flex flex-col gap-3 text-sm">
               {c.isPreventive ? (
-                <Field label="Made by" inline>
+                <IconLine icon="calendar" label="Made by">
                   {c.planId && seesRejections ? (
                     <Link to={planDetailPath(c.planId)} className="underline underline-offset-2">
                       Maintenance plan
@@ -349,79 +362,63 @@ export function CaseDetailPage() {
                   ) : (
                     'Maintenance plan'
                   )}
-                </Field>
+                </IconLine>
               ) : (
-                <Field label="Reported by" inline>
+                <IconLine icon="compose" label="Reported by">
                   {c.requester?.fullName ?? '—'}
-                </Field>
+                </IconLine>
               )}
-              <Field label="Staff in charge" inline>
+              <IconLine icon="shield" label="Staff in charge">
                 {c.staff?.fullName ?? '—'}
-              </Field>
-              <Field label="Technician" inline>
+              </IconLine>
+              <IconLine icon="wrench" label="Technician">
                 {c.technician?.fullName ?? <span className="text-muted">Not assigned</span>}
-              </Field>
+              </IconLine>
               {seesWork && (c.workedHours !== null || c.clockStartedAt) && (
-                <Field label="Work hours" inline>
-                  <span className="tabular-nums">
+                <IconLine icon="clock" label="Work hours">
+                  <span className="flex items-center gap-2 tabular-nums">
                     {workedHoursNow(c, query.dataUpdatedAt).toFixed(2)} h
-                    {c.clockStartedAt && <span className="text-muted"> · running</span>}
+                    {c.clockStartedAt && (
+                      <span
+                        role="img"
+                        aria-label="Clock running"
+                        title="Clock running"
+                        className="bg-positive size-2 rounded-full"
+                      />
+                    )}
                   </span>
-                </Field>
+                </IconLine>
               )}
-              <Field label="Urgency" inline>
-                {/* one word, coloured above Normal (was the word twice: "High" over "High urgency") */}
+              <IconLine icon="bolt" label="Urgency">
                 <UrgencyText urgency={c.urgency} />
-              </Field>
+              </IconLine>
               {(c.plannedStartAt || c.plannedEndAt) && (
-                <Field label="Planned" inline>
-                  <span className="flex flex-col items-end tabular-nums">
-                    {c.plannedStartAt && <span>from {formatDateTime(c.plannedStartAt)}</span>}
-                    {c.plannedEndAt && <span>to {formatDateTime(c.plannedEndAt)}</span>}
+                <IconLine icon="week" label="Planned">
+                  <span className="tabular-nums">
+                    {formatDateTime(c.plannedStartAt)}
+                    {c.plannedEndAt && <> → {formatDateTime(c.plannedEndAt)}</>}
                   </span>
-                </Field>
+                </IconLine>
               )}
               {c.followers.length > 0 && (
-                <Field label="Also followed by" inline>
+                <IconLine icon="users" label="Also followed by">
                   {c.followers.map((f) => f.fullName).join(', ')}
-                </Field>
+                </IconLine>
               )}
-            </dl>
+            </div>
           </Card>
 
           {seesRejections && c.rejections.length > 0 && (
             <Card>
-              <CardHeader title="Declined by" aside={`${c.rejections.length} in total`} />
+              <CardHeader
+                title="Declined by"
+                aside={<TreePill icon="close" value={c.rejections.length} label="Declines" />}
+              />
               <RejectionList rejections={c.rejections} />
             </Card>
           )}
         </div>
       </div>
-    </div>
-  )
-}
-
-function Field({
-  label,
-  inline,
-  children,
-}: {
-  label: string
-  inline?: boolean
-  children: ReactNode
-}) {
-  if (inline) {
-    return (
-      <div className="flex items-baseline justify-between gap-3">
-        <dt className="text-muted">{label}</dt>
-        <dd className="text-right">{children}</dd>
-      </div>
-    )
-  }
-  return (
-    <div>
-      <dt className="text-muted mb-0.5 text-xs">{label}</dt>
-      <dd>{children}</dd>
     </div>
   )
 }

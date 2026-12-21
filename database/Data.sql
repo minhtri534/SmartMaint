@@ -38,6 +38,13 @@ FROM (VALUES ('SmartMaint Tower A', '12 Nguyen Hue, District 1'),
              ('Riverside Office B', '88 Ton Duc Thang, District 1')) AS n(name, address)
 WHERE NOT EXISTS (SELECT 1 FROM buildings b WHERE b.name = n.name);
 
+-- Council 21/12: building specs (floors, rooms and lifts are counted by the API, not stored).
+UPDATE buildings b
+SET area_m2 = s.area, basement_floors = s.basements, stair_count = s.stairs, year_in_use = s.year_in_use
+FROM (VALUES ('SmartMaint Tower A', 18500.00, 2, 2, 2016),
+             ('Riverside Office B',  6200.00, 1, 1, 2009)) AS s(name, area, basements, stairs, year_in_use)
+WHERE b.name = s.name AND b.area_m2 IS NULL;
+
 INSERT INTO floors (building_id, floor_number)
 SELECT b.id, f.floor_number
 FROM (VALUES ('SmartMaint Tower A', 'G'),
@@ -51,6 +58,7 @@ INSERT INTO rooms (floor_id, room_number)
 SELECT fl.id, r.room_number
 FROM (VALUES ('SmartMaint Tower A', 'G',  'Lobby'),
              ('SmartMaint Tower A', 'G',  'Restroom G'),
+             ('SmartMaint Tower A', 'G',  'Electrical room'),
              ('SmartMaint Tower A', '5',  '501'),
              ('SmartMaint Tower A', '5',  '502'),
              ('SmartMaint Tower A', '5',  'Corridor 5'),
@@ -61,6 +69,11 @@ FROM (VALUES ('SmartMaint Tower A', 'G',  'Lobby'),
 JOIN buildings b ON b.name = r.building AND b.deleted_at IS NULL
 JOIN floors fl ON fl.building_id = b.id AND fl.floor_number = r.floor_number AND fl.deleted_at IS NULL
 WHERE NOT EXISTS (SELECT 1 FROM rooms x WHERE x.floor_id = fl.id AND x.room_number = r.room_number);
+
+-- Council 21/12: rooms that are not rented. Common = shared space; technical = staff and technicians only.
+UPDATE rooms SET kind = 'common'
+WHERE room_number IN ('Lobby', 'Restroom G', 'Corridor 5', 'Meeting room 12') AND kind = 'leased';
+UPDATE rooms SET kind = 'technical' WHERE room_number = 'Electrical room' AND kind = 'leased';
 
 -- ---------------------------------------------------------------------------
 -- accounts + actor tables (customers, staff, technicians, managers, admins)  (owner: Trí — core)
@@ -170,6 +183,9 @@ FROM (VALUES ('HVAC',  'AC-SPLIT', 'Split air conditioner'),
 JOIN asset_categories c ON c.code = t.category
 ON CONFLICT (code) DO NOTHING;
 
+-- Council 21/12: ceiling lights are counted as lots (one code, a quantity); every other type one by one.
+UPDATE asset_types SET tracking = 'bulk' WHERE code = 'LIGHT' AND tracking = 'item';
+
 INSERT INTO manufacturers (name, phone_number, email)
 VALUES ('Daikin',              NULL, NULL),
        ('Panasonic',           NULL, NULL),
@@ -214,6 +230,37 @@ JOIN rooms rm ON rm.floor_id = fl.id AND rm.room_number = a.room_number AND rm.d
 JOIN asset_types t ON t.code = a.type_code
 LEFT JOIN manufacturers m ON m.name = a.maker
 WHERE NOT EXISTS (SELECT 1 FROM assets x WHERE x.room_id = rm.id AND x.name = a.name);
+
+-- Council 21/12: an asset outside the leased rooms, and a lot of lights with a quantity.
+INSERT INTO assets (room_id, name, type_id, manufacturer_id, has_copyright, warranty_end_date, quantity)
+SELECT rm.id, a.name, t.id, NULL, false, NULL, a.quantity
+FROM (VALUES ('Electrical room', 'Main distribution board (#EL-MDB)', 'DB',    1),
+             ('Corridor 5',      'LED panel lights, corridor 5 (#LT-C5-LOT)', 'LIGHT', 24)) AS a(room_number, name, type_code, quantity)
+JOIN buildings b ON b.name = 'SmartMaint Tower A' AND b.deleted_at IS NULL
+JOIN floors fl ON fl.building_id = b.id AND fl.deleted_at IS NULL
+JOIN rooms rm ON rm.floor_id = fl.id AND rm.room_number = a.room_number AND rm.deleted_at IS NULL
+JOIN asset_types t ON t.code = a.type_code
+WHERE NOT EXISTS (SELECT 1 FROM assets x WHERE x.room_id = rm.id AND x.name = a.name);
+
+-- Council 21/12: the older light assets are lots too, so each gets the number of lights it stands for.
+UPDATE assets a
+SET quantity = q.quantity
+FROM (VALUES ('LED ceiling panel (#LT-501)', 4), ('LED ceiling panel (#LT-1201)', 6),
+             ('LED downlight (#LT-LB1)', 12), ('LED ceiling light (#LT-C5)', 2)) AS q(name, quantity)
+WHERE a.name = q.name AND a.quantity = 1;
+
+-- Council 21/12: the asset's own details on a few assets (the rest are left empty, as in a real hand-over).
+UPDATE assets a
+SET serial_number = d.serial, model = d.model, year_made = d.year_made, install_date = d.installed::date, specs = d.specs::jsonb
+FROM (VALUES ('Split AC Daikin 2HP (#AC-501)',      'DK-2HP-230145', 'FTKC50UVMV', 2022, '2022-08-15',
+              '[{"Name": "Capacity", "Value": "18,000 BTU"}, {"Name": "Refrigerant", "Value": "R32"}]'),
+             ('Split AC Daikin 2HP (#AC-1201)',     'DK-2HP-240388', 'FTKC50UVMV', 2023, '2023-12-20',
+              '[{"Name": "Capacity", "Value": "18,000 BTU"}, {"Name": "Refrigerant", "Value": "R32"}]'),
+             ('Passenger elevator 1 (#EV-01)',      'ME-NX-16-0071', 'NEXIEZ-MRL', 2015, '2016-03-01',
+              '[{"Name": "Load", "Value": "1,000 kg / 13 persons"}, {"Name": "Speed", "Value": "1.75 m/s"}, {"Name": "Stops", "Value": "14"}]'),
+             ('Water heater Ariston 30L (#WH-G1)',  'AR-30-181204', 'SL2 30 RS', 2021, '2021-06-10',
+              '[{"Name": "Volume", "Value": "30 L"}, {"Name": "Power", "Value": "2.5 kW"}]')) AS d(name, serial, model, year_made, installed, specs)
+WHERE a.name = d.name AND a.serial_number IS NULL;
 
 -- ---------------------------------------------------------------------------
 -- staff_building_assignments, manager_building_assignments  (owner: Huy — F1)
@@ -318,7 +365,7 @@ BEGIN
             ('Air conditioner blows warm air', 'The AC in our office has been running since 8am but the room is still 30°C. No error light on the unit.',
              'Air conditioning', 'Not cooling', 'normal', 'Split AC Daikin 2HP (#AC-501)', 'customer', NULL::text, 'pending', 2, NULL::int),
             ('Two lights out in corridor 5', 'The two ceiling lights near the fire exit are off. The corridor is dark at night.',
-             'Electrical', 'Light not working', 'low', 'LED ceiling light (#LT-C5)', 'bao', NULL::text, 'pending', 5, NULL::int),
+             'Electrical', 'Light not working', 'low', 'LED panel lights, corridor 5 (#LT-C5-LOT)', 'bao', NULL::text, 'pending', 5, NULL::int),
             ('Room 301 has no power', 'All sockets and lights in room 301 are off since this morning.',
              'Electrical', 'Power outage in one area', 'high', 'Distribution board DB-B3 (#EL-B3)', 'hoa', NULL::text, 'pending', 1, NULL::int),
             ('Water leaking under the washbasin', 'Water is dripping from the pipe under the second washbasin, the floor is wet.',
@@ -408,6 +455,11 @@ BEGIN
     END LOOP;
 END
 $$;
+
+-- Council 21/12: a case on a lot records how many of its items broke.
+UPDATE cases c SET affected_quantity = 2
+FROM assets a
+WHERE a.id = c.asset_id AND c.title = 'Two lights out in corridor 5' AND a.quantity >= 2 AND c.affected_quantity IS NULL;
 
 -- ---------------------------------------------------------------------------
 -- case_checklists, checklist_tasks, maintenance plans  (owner: Trí — F2)
@@ -511,15 +563,18 @@ BEGIN
                 (SELECT id FROM accounts WHERE username = 'staff'), now())
         RETURNING id INTO list_id;
 
+        -- Council 21/12: the new AC has its install date, so on approval it joins the running AC plan (auto-add) with
+        -- its first service one month after it was installed (in a few days, so its work order is made at once).
         INSERT INTO asset_change_items (list_id, position, kind, key, parent_key, floor_id, name,
-                                        type_id, manufacturer_id, has_copyright, warranty_end_date, target_label)
+                                        type_id, manufacturer_id, has_copyright, warranty_end_date, target_label,
+                                        serial_number, model, install_date)
         VALUES (list_id, 1, 'add_room', 'n1', NULL,
                 (SELECT f.id FROM floors f JOIN buildings b ON b.id = f.building_id
                  WHERE b.name = 'SmartMaint Tower A' AND b.deleted_at IS NULL AND f.floor_number = '5' AND f.deleted_at IS NULL),
-                '503', NULL, NULL, NULL, NULL, 'SmartMaint Tower A · Floor 5'),
+                '503', NULL, NULL, NULL, NULL, 'SmartMaint Tower A · Floor 5', NULL, NULL, NULL),
                (list_id, 2, 'add_asset', 'n2', 'n1', NULL, 'Split AC Daikin 1.5HP (#AC-503)',
                 (SELECT id FROM asset_types WHERE code = 'AC-SPLIT'), (SELECT id FROM manufacturers WHERE name = 'Daikin'),
-                false, DATE '2028-11-30', NULL);
+                false, DATE '2028-11-30', NULL, 'DK-15HP-250917', 'FTKC35UVMV', CURRENT_DATE - 28);
 
         INSERT INTO asset_change_items (list_id, position, kind, key, room_id, asset_id, name, type_id, manufacturer_id,
                                         has_copyright, warranty_end_date, target_label)

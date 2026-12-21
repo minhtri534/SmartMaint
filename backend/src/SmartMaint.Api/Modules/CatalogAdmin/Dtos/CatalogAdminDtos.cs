@@ -24,9 +24,13 @@ public sealed record AssetCategoryRequest(string Code, string CategoryName, stri
 
 /// <summary>ERD: AssetType(CategoryID, Code, Name, Description). UsedBy = its assets, faults, triggers and change-list lines.</summary>
 public sealed record AssetTypeResponse(
-    long Id, long CategoryId, string CategoryName, string Code, string Name, string? Description, int UsedBy, int AssetCount);
+    long Id, long CategoryId, string CategoryName, string Code, string Name, string? Description, int UsedBy, int AssetCount,
+    Entities.Buildings.AssetTracking Tracking = Entities.Buildings.AssetTracking.Item);
 
-public sealed record AssetTypeRequest(long CategoryId, string Code, string Name, string? Description);
+/// <summary>Council 21/12: <see cref="Tracking"/> = one by one (Item) or as lots with a quantity (Bulk).</summary>
+public sealed record AssetTypeRequest(
+    long CategoryId, string Code, string Name, string? Description,
+    Entities.Buildings.AssetTracking Tracking = Entities.Buildings.AssetTracking.Item);
 
 /// <summary>ERD: Manufacturers(Name, PhoneNumber, Email).</summary>
 public sealed record ManufacturerResponse(long Id, string Name, string? PhoneNumber, string? Email, int UsedBy);

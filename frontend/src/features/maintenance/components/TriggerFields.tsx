@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useFieldArray, useWatch, type UseFormReturn } from 'react-hook-form'
+import { TreePill } from '@/features/facilities'
 import {
   Button,
   ConfirmDialog,
@@ -95,16 +96,18 @@ export function TriggerFields({
           if (rows.length > 0) setNextType(id)
           else changeType(id)
         }}
-        options={types.map((t) => ({
-          value: String(t.id),
-          label: `${t.categoryName} · ${t.name}`,
-        }))}
+        options={types
+          .filter((t) => t.tracking !== 'bulk')
+          .map((t) => ({
+            value: String(t.id),
+            label: `${t.categoryName} · ${t.name}`,
+          }))}
       />
       <ConfirmDialog
         open={nextType !== null}
         onClose={() => setNextType(null)}
         title="Change asset type"
-        description={`A trigger maintains one asset type: ${rows.length === 1 ? 'the asset row is' : `the ${rows.length} asset rows are`} removed.`}
+        description={`${rows.length === 1 ? 'The asset row is' : `The ${rows.length} asset rows are`} removed.`}
         confirmLabel="Change type"
         onConfirm={() => nextType !== null && changeType(nextType)}
       />
@@ -216,9 +219,7 @@ export function TriggerAssetRows({
   return (
     <div className="@container flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-muted text-xs tabular-nums">
-          {fields.length} {fields.length === 1 ? 'asset' : 'assets'}
-        </span>
+        <TreePill icon="box" value={fields.length} label="Assets" />
         <div className="flex gap-2">
           <Button onClick={() => add()} disabled={options.length === 0}>
             <Icon name="plus" className="size-4" />
@@ -226,7 +227,7 @@ export function TriggerAssetRows({
           </Button>
           <Button onClick={() => setBulk(true)} disabled={options.length === 0}>
             <Icon name="checklist" className="size-4" />
-            Bulk select assets
+            Bulk select
           </Button>
         </div>
       </div>
@@ -245,9 +246,7 @@ export function TriggerAssetRows({
         />
       ) : fields.length === 0 ? (
         <p className="border-border rounded-control text-muted border border-dashed px-4 py-6 text-center text-sm">
-          {options.length === 0
-            ? 'No asset of this type in your buildings.'
-            : 'No asset yet. Add a row, or pick several with Bulk select.'}
+          {options.length === 0 ? 'No asset of this type in your buildings.' : 'No assets yet.'}
         </p>
       ) : (
         <div className="border-border rounded-control overflow-hidden border">
@@ -476,7 +475,7 @@ function BulkSelectDialog({
       onClose={close}
       wide
       title="Bulk select assets"
-      description="Each asset you tick becomes a row with the plan's dates. Change a row's dates or technician afterwards."
+      description="Each ticked asset becomes a row."
     >
       <SearchInput
         label="Search assets"

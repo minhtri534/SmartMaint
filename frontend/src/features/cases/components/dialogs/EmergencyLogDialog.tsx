@@ -26,7 +26,7 @@ export function EmergencyLogDialog({ caseId, open, onClose }: Props) {
       open={open}
       onClose={onClose}
       title="Add to the log"
-      description="Written to the case history with your name and the time."
+      description="Saved to the history."
     >
       <LogForm caseId={caseId} onDone={onClose} />
     </Dialog>

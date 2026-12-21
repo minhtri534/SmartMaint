@@ -1,7 +1,7 @@
 import { motion } from 'motion/react'
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
-import { Button, FilterDate, FilterSelect, HelpTip, Tabs } from '@/shared/ui'
+import { Button, FilterDate, FilterSelect, Icon, Tabs } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { pageFade, slide } from '@/shared/utils/motion'
 import { useCases } from '../hooks'
@@ -15,6 +15,7 @@ import {
   type CaseSummary,
   type Urgency,
 } from '../types'
+import { AlertPill } from './CaseLook'
 import { CaseTable } from './CaseTable'
 
 /** One extra filter: the id and the name a case has for it (null = it has none). */
@@ -105,10 +106,8 @@ export interface CaseTab {
   emptyText: string
   /** Order of the rows (default: newest first, as the API sends them). */
   sort?: (a: CaseSummary, b: CaseSummary) => number
-  /** One grey line under the count on a count card, e.g. "2 review · 1 assign". */
-  note?: (rows: CaseSummary[]) => string | null
-  /** What the tile counts, behind its "?" (count cards only). */
-  help?: string
+  /** Icon + number pills under the count on a count card, e.g. 2 to review, 1 to assign. */
+  note?: (rows: CaseSummary[]) => ReactNode
 }
 
 interface CaseListCardProps {
@@ -207,7 +206,7 @@ export function CaseListCard({
           role="tablist"
           className="grid grid-cols-2 gap-2 sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none"
         >
-          {tabs.map((t, tileIndex) => {
+          {tabs.map((t) => {
             const inTab = all.filter(t.match)
             const overdue = inTab.filter((c) => isOverdue(c)).length
             const note = t.note?.(inTab)
@@ -220,7 +219,7 @@ export function CaseListCard({
                   aria-selected={selected}
                   onClick={() => select(t.value)}
                   className={cn(
-                    'card-soft rounded-card relative isolate h-full w-full min-w-0 px-4 py-3 pr-8 text-left',
+                    'card-soft rounded-card relative isolate h-full w-full min-w-0 px-4 py-3 text-left',
                     'ease-snap transition-[border-color,transform] duration-150 active:scale-[0.98]',
                     selected ? 'border-transparent' : 'border-border hover:border-control',
                   )}
@@ -234,25 +233,14 @@ export function CaseListCard({
                     />
                   )}
                   <div className="text-muted text-[13px] leading-5">{t.label}</div>
-                  <div className="flex items-baseline gap-2">
+                  <div className="flex items-center gap-2">
                     <span className="text-[28px] leading-8 font-normal tracking-[-0.03em] tabular-nums">
                       {inTab.length}
                     </span>
-                    {overdue > 0 && (
-                      <span className="text-negative truncate text-xs tabular-nums">
-                        {overdue} overdue
-                      </span>
-                    )}
+                    {overdue > 0 && <AlertPill icon="clock" value={overdue} label="Overdue" />}
                   </div>
-                  {note && <div className="text-muted mt-0.5 truncate text-xs">{note}</div>}
+                  {note && <div className="mt-1">{note}</div>}
                 </button>
-                {t.help && (
-                  <span className="absolute top-2.5 right-2.5">
-                    <HelpTip label={t.label} align={tileIndex < tabs.length / 2 ? 'left' : 'right'}>
-                      {t.help}
-                    </HelpTip>
-                  </span>
-                )}
               </div>
             )
           })}
@@ -310,7 +298,8 @@ export function CaseListCard({
         />
         {advanced && (
           <Button variant="ghost" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}>
-            {showMore ? 'Fewer filters' : 'More filters'}
+            <Icon name="list" className="size-4" />
+            {showMore ? 'Fewer' : 'More'}
             {moreActive > 0 && ` (${moreActive})`}
           </Button>
         )}
@@ -403,7 +392,7 @@ export function CaseListCard({
           showRequester={showRequester}
           showTechnician={showTechnician}
           timeColumn={timeColumn}
-          emptyText={filtered ? 'No case matches these filters.' : current.emptyText}
+          emptyText={filtered ? 'No match.' : current.emptyText}
         />
       </motion.div>
     </div>

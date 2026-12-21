@@ -180,12 +180,16 @@ export interface AssetRef {
   name: string
   roomId: number
   typeId: number
+  /** Council 21/12: more than 1 = a lot (24 lights under one code). */
+  quantity?: number
 }
 
 /** The asset a case is about. */
 export interface CaseAsset extends AssetRef {
   typeName: string
   categoryName: string
+  /** How many of the lot are broken; null for a single item. */
+  affectedQuantity?: number | null
 }
 
 /** A customer in the followers dialog. */
@@ -486,6 +490,8 @@ export interface CreateCaseRequest {
   serviceTypeId: number
   roomId: number
   assetId: number | null
+  /** A lot only: how many are broken (1 to its quantity). */
+  affectedQuantity?: number | null
   /** Data URLs for now. TODO(storage): Supabase Storage. */
   photos: string[]
   /** The customer's choice (meeting 07/11). "Emergency" stays Pending until the staff confirms it. */

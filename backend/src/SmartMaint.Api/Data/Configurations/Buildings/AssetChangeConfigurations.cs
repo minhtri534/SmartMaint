@@ -36,6 +36,12 @@ internal sealed class AssetChangeItemConfiguration : IEntityTypeConfiguration<As
         builder.Property(x => x.Name).HasMaxLength(150);
         builder.Property(x => x.Address).HasMaxLength(200);
         builder.Property(x => x.TargetLabel).HasMaxLength(300);
+        builder.Property(x => x.AreaM2).HasPrecision(10, 2);
+        builder.Property(x => x.RoomKind).HasEnumText();
+        builder.Property(x => x.SerialNumber).HasMaxLength(100);
+        builder.Property(x => x.Model).HasMaxLength(100);
+        builder.Property(x => x.PhotoPath).HasMaxLength(300);
+        builder.OwnsMany(x => x.Specs, s => s.ToJson("specs"));
         builder.HasOne(x => x.List).WithMany(x => x.Items).HasForeignKey(x => x.ListId).OnDelete(DeleteBehavior.Cascade);
         // A line keeps its words (TargetLabel) when the floor, room or asset it pointed at is deleted.
         builder.HasOne(x => x.Building).WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.SetNull);

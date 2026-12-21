@@ -115,7 +115,7 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
                 t.Id, t.CategoryId, t.Category.CategoryName, t.Code, t.Name, t.Description,
                 db.Assets.Count(a => a.TypeId == t.Id) + db.CaseCategories.Count(c => c.AssetTypeId == t.Id)
                 + db.MaintenanceWorkOrderDetails.Count(d => d.AssetTypeId == t.Id) + db.AssetChangeItems.Count(i => i.TypeId == t.Id),
-                db.Assets.Count(a => a.TypeId == t.Id)))
+                db.Assets.Count(a => a.TypeId == t.Id), t.Tracking))
             .ToListAsync(cancellationToken);
 
     public async Task<AssetTypeResponse> SaveAssetTypeAsync(long? id, AssetTypeRequest request, CancellationToken cancellationToken)
@@ -123,6 +123,24 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
         if (!await db.AssetCategories.AnyAsync(c => c.Id == request.CategoryId, cancellationToken))
         {
             throw CatalogAdminErrors.UnknownCategory();
+        }
+
+        // Council 21/12: switching how a type is counted must not leave its assets in a state the other mode forbids.
+        if (id is { } typeId && await db.AssetTypes.AsNoTracking().Where(t => t.Id == typeId).Select(t => (Entities.Buildings.AssetTracking?)t.Tracking)
+                .SingleOrDefaultAsync(cancellationToken) is { } before && before != request.Tracking)
+        {
+            if (request.Tracking == Entities.Buildings.AssetTracking.Item
+                && await db.Assets.AnyAsync(a => a.TypeId == typeId && a.Quantity > 1, cancellationToken))
+            {
+                throw CatalogAdminErrors.TrackingHasLots();
+            }
+
+            if (request.Tracking == Entities.Buildings.AssetTracking.Bulk && await db.MaintenanceWorkOrderAssets.AnyAsync(
+                    a => a.Asset.TypeId == typeId && a.WorkOrderDetail.Trigger.Status != Entities.Maintenance.TriggerStatus.Archived,
+                    cancellationToken))
+            {
+                throw CatalogAdminErrors.TrackingInPlan();
+            }
         }
 
         var code = request.Code.Trim().ToUpperInvariant();
@@ -135,8 +153,9 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
                 t.Code = code;
                 t.Name = request.Name.Trim();
                 t.Description = Blank(request.Description);
+                t.Tracking = request.Tracking;
             },
-            t => new { t.Id, t.CategoryId, t.Code, t.Name, t.Description },
+            t => new { t.Id, t.CategoryId, t.Code, t.Name, t.Description, Tracking = t.Tracking.ToString() },
             cancellationToken);
         return (await ListAssetTypesAsync(cancellationToken)).Single(t => t.Id == type.Id);
     }

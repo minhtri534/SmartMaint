@@ -14,6 +14,11 @@ interface Props {
   /** The case being planned. */
   caseId: number
   error?: string
+  /**
+   * Council 21/12 (comment 7): the technicians the schedule suggests, best first. Given: they lead the list with a
+   * "Suggested" mark and the older "Suggest with AI" button is not shown (the form shows the suggested slots instead).
+   */
+  suggestedIds?: number[]
 }
 
 /** How many technicians the form itself shows; the rest are in "View all available technicians". */
@@ -34,9 +39,23 @@ const waiting = (t: TechnicianOption) => t.jobs.filter((j) => NOT_STARTED.includ
  * only what decides the choice: the jobs given to them and not started yet, with their start time and deadline.
  * The AI can suggest one; the staff member still chooses.
  */
-export function TechnicianPicker({ technicians, value, onChange, caseId, error }: Props) {
+export function TechnicianPicker({
+  technicians: given,
+  value,
+  onChange,
+  caseId,
+  error,
+  suggestedIds,
+}: Props) {
   const [showAll, setShowAll] = useState(false)
   const suggestion = useTechnicianSuggestion()
+  const rank = (t: TechnicianOption) => {
+    const i = suggestedIds?.indexOf(t.id) ?? -1
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i
+  }
+  // A stable sort: the suggested ones first (best first), the others in the given order.
+  const technicians = suggestedIds ? [...given].sort((a, b) => rank(a) - rank(b)) : given
+  const isSuggested = (t: TechnicianOption) => suggestedIds?.includes(t.id) ?? false
 
   const available = technicians.filter((t) => !isWorkingNow(t))
   const selected = technicians.find((t) => String(t.id) === value)
@@ -51,20 +70,20 @@ export function TechnicianPicker({ technicians, value, onChange, caseId, error }
       aria-describedby={error ? 'technician-error' : undefined}
     >
       <legend className="mb-1 text-sm font-medium">Technician</legend>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-muted text-[13px]">
-          {available.length === 0
-            ? 'Every technician is working on a job right now.'
-            : `Free now, the ones who fit this job first (${available.length} free).`}
-        </p>
-        <Button
-          variant="secondary"
-          loading={suggestion.isPending}
-          onClick={() => suggestion.mutate(caseId)}
-        >
-          Suggest with AI
-        </Button>
-      </div>
+      {!suggestedIds && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-muted text-[13px]">
+            {available.length === 0 ? 'Nobody is free now.' : `${available.length} free now`}
+          </p>
+          <Button
+            variant="secondary"
+            loading={suggestion.isPending}
+            onClick={() => suggestion.mutate(caseId)}
+          >
+            Suggest with AI
+          </Button>
+        </div>
+      )}
 
       {suggestion.error && <Alert>{suggestion.error.message}</Alert>}
       {suggestion.data && (
@@ -91,7 +110,12 @@ export function TechnicianPicker({ technicians, value, onChange, caseId, error }
         <ul className="border-border rounded-card divide-rule divide-y border">
           {rows.map((t) => (
             <li key={t.id}>
-              <TechnicianRow technician={t} checked={value === String(t.id)} onChange={onChange} />
+              <TechnicianRow
+                technician={t}
+                checked={value === String(t.id)}
+                onChange={onChange}
+                suggested={isSuggested(t)}
+              />
             </li>
           ))}
         </ul>
@@ -268,11 +292,13 @@ function TechnicianRow({
   checked,
   onChange,
   name = 'technician',
+  suggested = false,
 }: {
   technician: TechnicianOption
   checked: boolean
   onChange: (id: string) => void
   name?: string
+  suggested?: boolean
 }) {
   const id = String(t.id)
   const next = waiting(t)
@@ -296,6 +322,7 @@ function TechnicianRow({
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <span className="flex items-baseline gap-2">
             <span className="font-medium">{t.fullName}</span>
+            {suggested && <Badge tone="accent">Suggested</Badge>}
             {t.fits && <Badge tone="positive">Fits this job</Badge>}
             {working && <Badge tone="warning">Working now</Badge>}
           </span>

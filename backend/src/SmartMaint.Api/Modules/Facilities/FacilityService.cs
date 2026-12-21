@@ -1,3 +1,4 @@
+using SmartMaint.Api.Modules.Assets;
 using Microsoft.EntityFrameworkCore;
 using SmartMaint.Api.Data;
 using SmartMaint.Api.Entities.Buildings;
@@ -12,6 +13,9 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
     : IFacilityService
 {
     private static readonly CaseStatus[] Finished = [CaseStatus.Closed, CaseStatus.Rejected, CaseStatus.Cancelled];
+
+    /// <summary>The asset category whose assets are counted as lifts (seed: "LIFT", Elevators).</summary>
+    public const string LiftCategory = "LIFT";
 
     // ----- read -------------------------------------------------------------------------------------------------
 
@@ -31,7 +35,20 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
             .Select(g => new { RoomId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.RoomId, x => x.Count, cancellationToken);
 
-        return buildings.Select(b => ToNode(b, assetCounts)).ToList();
+        var lifts = await db.Assets.AsNoTracking()
+            .Where(a => roomIds.Contains(a.RoomId) && a.RetiredAt == null && a.Type.Category.Code == LiftCategory)
+            .GroupBy(a => a.Room.Floor.BuildingId)
+            .Select(g => new { BuildingId = g.Key, Count = g.Sum(a => a.Quantity) })
+            .ToDictionaryAsync(x => x.BuildingId, x => x.Count, cancellationToken);
+
+        // Council 21/12: a red dot on the tree where a case is still open (room, its floor and building).
+        var openCases = await db.Cases.AsNoTracking()
+            .Where(c => roomIds.Contains(c.RoomId) && !AssetService.FinishedStatuses.Contains(c.Status))
+            .GroupBy(c => c.RoomId)
+            .Select(g => new { RoomId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.RoomId, x => x.Count, cancellationToken);
+
+        return buildings.Select(b => ToNode(b, assetCounts, lifts.GetValueOrDefault(b.Id), openCases)).ToList();
     }
 
     // ----- buildings --------------------------------------------------------------------------------------------
@@ -41,6 +58,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
         var name = request.Name.Trim();
         await EnsureBuildingNameFreeAsync(name, null, cancellationToken);
         var building = new Building { Name = name, Address = Blank(request.Address) };
+        ApplySpecs(building, request);
         db.Buildings.Add(building);
         await db.SaveChangesAsync(cancellationToken);
 
@@ -58,6 +76,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
         var before = Snapshot(building);
         building.Name = name;
         building.Address = Blank(request.Address);
+        ApplySpecs(building, request);
         audit.Record(AuditTarget.Building, id, AuditOperation.Update, before, Snapshot(building));
         await db.SaveChangesAsync(cancellationToken);
         return await NodeAsync(id, cancellationToken);
@@ -139,13 +158,13 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
 
         var number = request.RoomNumber.Trim();
         await EnsureRoomFreeAsync(request.FloorId, number, null, cancellationToken);
-        var room = new Room { FloorId = request.FloorId, RoomNumber = number };
+        var room = new Room { FloorId = request.FloorId, RoomNumber = number, Kind = request.Kind };
         db.Rooms.Add(room);
         await db.SaveChangesAsync(cancellationToken);
 
         audit.Record(AuditTarget.Room, room.Id, AuditOperation.Create, null, Snapshot(room));
         await db.SaveChangesAsync(cancellationToken);
-        return new RoomNodeResponse(room.Id, room.RoomNumber, 0);
+        return new RoomNodeResponse(room.Id, room.RoomNumber, 0, room.Kind);
     }
 
     public async Task<RoomNodeResponse> UpdateRoomAsync(long id, RoomRequest request, CancellationToken cancellationToken)
@@ -157,6 +176,7 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
 
         var before = Snapshot(room);
         room.RoomNumber = number;
+        room.Kind = request.Kind;
         audit.Record(AuditTarget.Room, id, AuditOperation.Update, before, Snapshot(room));
         await db.SaveChangesAsync(cancellationToken);
         return (await NodeAsync(room.Floor.BuildingId, cancellationToken))
@@ -213,7 +233,16 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
     private async Task<BuildingNodeResponse> NodeAsync(long buildingId, CancellationToken cancellationToken) =>
         (await GetTreeAsync(cancellationToken)).Single(b => b.Id == buildingId);
 
-    private static BuildingNodeResponse ToNode(Building b, IReadOnlyDictionary<long, int> assetCounts) =>
+    public static void ApplySpecs(Building building, BuildingRequest request)
+    {
+        building.AreaM2 = request.AreaM2;
+        building.BasementFloors = request.BasementFloors;
+        building.StairCount = request.StairCount;
+        building.YearInUse = request.YearInUse;
+    }
+
+    private static BuildingNodeResponse ToNode(
+        Building b, IReadOnlyDictionary<long, int> assetCounts, int lifts, IReadOnlyDictionary<long, int>? openCases = null) =>
         new(
             b.Id,
             b.Name,
@@ -226,9 +255,17 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
                     f.DisplayName,
                     f.Rooms
                         .OrderBy(r => r.RoomNumber)
-                        .Select(r => new RoomNodeResponse(r.Id, r.RoomNumber, assetCounts.GetValueOrDefault(r.Id)))
+                        .Select(r => new RoomNodeResponse(
+                            r.Id, r.RoomNumber, assetCounts.GetValueOrDefault(r.Id), r.Kind, openCases?.GetValueOrDefault(r.Id) ?? 0))
                         .ToList()))
-                .ToList());
+                .ToList(),
+            b.AreaM2,
+            b.BasementFloors,
+            b.StairCount,
+            b.YearInUse,
+            b.Floors.Count,
+            b.Floors.Sum(f => f.Rooms.Count),
+            lifts);
 
     /// <summary>Basements first, then ground, then numbered floors in number order ("B1", "G", "2", "10").</summary>
     private static int FloorOrder(string number) => number.ToUpperInvariant() switch
@@ -241,7 +278,8 @@ internal sealed class FacilityService(AppDbContext db, IBuildingScope scope, IAu
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static object Snapshot(Building b) => new { b.Id, b.Name, b.Address };
+    private static object Snapshot(Building b) =>
+        new { b.Id, b.Name, b.Address, b.AreaM2, b.BasementFloors, b.StairCount, b.YearInUse };
     private static object Snapshot(Floor f) => new { f.Id, f.BuildingId, f.FloorNumber };
-    private static object Snapshot(Room r) => new { r.Id, r.FloorId, r.RoomNumber };
+    private static object Snapshot(Room r) => new { r.Id, r.FloorId, r.RoomNumber, Kind = r.Kind.ToString() };
 }

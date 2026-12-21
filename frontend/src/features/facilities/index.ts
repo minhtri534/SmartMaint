@@ -4,3 +4,5 @@ export { FacilityTreePage } from './pages/FacilityTreePage'
 export { useFacilityTree } from './hooks'
 export type { BuildingNode } from './types'
 export { facilityKeys } from './api'
+// The tree look (council 21/12, look E), reused for compact icon + number rows elsewhere.
+export { TreeDot, TreePill, TreeTile } from './components/TreeLook'

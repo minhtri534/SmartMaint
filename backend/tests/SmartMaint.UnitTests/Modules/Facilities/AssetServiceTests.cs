@@ -10,7 +10,7 @@ namespace SmartMaint.UnitTests.Modules.Facilities;
 /// <summary>AST-02..05 and AST-07.</summary>
 public sealed class AssetServiceTests : F1TestBase
 {
-    private AssetService Sut => new(Db, Me, Scope, Audit, Clock);
+    private AssetService Sut => new(Db, Me, Scope, Audit, new FakeFileStorage(), Clock);
 
     private AssetRequest NewAc(string name = "AC 501 B") => new(name, Room501.Id, SplitAc.Id, Daikin.Id, false, new DateOnly(2027, 6, 30));
 

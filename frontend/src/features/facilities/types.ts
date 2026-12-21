@@ -1,9 +1,15 @@
+import type { RoomKind } from '@/features/asset-changes/types'
+
 /** Mirrors backend Modules/Facilities/Dtos. ERD: Buildings -> Floors -> Rooms. */
 export interface RoomNode {
   id: number
   /** ERD: Rooms.RoomNumber ("501", "Lobby") */
   roomNumber: string
   assetCount: number
+  /** Leased to a customer, a common area (lobby, corridor) or a technical room. */
+  kind: RoomKind
+  /** Cases not yet closed in the room (a red dot on the tree). */
+  openCases: number
 }
 
 export interface FloorNode {
@@ -20,4 +26,12 @@ export interface BuildingNode {
   name: string
   address: string | null
   floors: FloorNode[]
+  // Council 21/12: specs typed by Admin / staff; the counts are worked out by the server.
+  areaM2: number | null
+  basementFloors: number | null
+  stairCount: number | null
+  yearInUse: number | null
+  floorCount: number
+  roomCount: number
+  liftCount: number
 }

@@ -1,33 +1,35 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { caseDetailPath, paths } from '@/app/paths'
-import { AttentionList, KpiTiles, useOverview } from '@/features/analytics'
+import { paths } from '@/app/paths'
 import {
-  FINAL_STATUSES,
-  isOverdue,
-  StatusBadge,
-  useCases,
-  type CaseSummary,
-} from '@/features/cases'
+  AttentionList,
+  BuildingLeague,
+  KpiGrid,
+  KpiPill,
+  ProblemAssets,
+  ThroughputArea,
+  useFailures,
+  useOverview,
+  WorkMix,
+} from '@/features/analytics'
+import { FINAL_STATUSES, isOverdue, useCases, type CaseSummary } from '@/features/cases'
 import { useFacilityTree } from '@/features/facilities'
 import {
   Card,
-  CardHeader,
-  EmptyBlock,
   ErrorBlock,
-  Gauge,
+  Icon,
   KpiCard,
   LinkButton,
   LoadingBlock,
-  MiniStat,
   PageHeader,
   PanelHeader,
   Rise,
+  Segmented,
 } from '@/shared/ui'
-import { formatDate, formatDateTime, formatRelative } from '@/shared/utils/format'
+import { formatDateTime, formatRelative } from '@/shared/utils/format'
 import { BuildingFloors } from '../components/BuildingFloors'
 import { BreakdownDonut, RequestTracker } from '../components/CustomerViz'
-import { BuildingLeague, EmergencyResponse, ThroughputArea } from '../components/ManagerViz'
+import { CaseList, HomePill } from '../components/HomeList'
 import { CasePipeline, UrgencyMix } from '../components/StaffViz'
 import { DeadlineRings, WeekPlanner } from '../components/TechnicianViz'
 
@@ -37,9 +39,9 @@ import { DeadlineRings, WeekPlanner } from '../components/TechnicianViz'
  *   Customer   — "where is my request?"            → a parcel-style tracker per open request, what breaks most
  *   Technician — "what do I do this week?"         → a 7-day planner and the deadlines running out
  *   Staff      — "where is the work stuck?"        → the case pipeline by stage, the urgency mix, the floor map
- *   Manager    — "is the team keeping up?"         → KPIs, throughput in vs out, building league, emergency speed
- * Every number links to the list behind it. Counts come from the cases the role may see; trends and on-time rates
- * from the F6 analytics (same definitions). The page title stays a noun with a finding under it.
+ *   Manager    — "is the team keeping up?"         → KPI tiles, came in vs finished, work mix, buildings, problem assets
+ * Every number links to the list behind it. Council 21/12 (comment 9, look E): few words, the counts are icon + number
+ * tiles and pills, no sentence under the title, long lists end with "+N more".
  */
 
 const DAY = 86_400_000
@@ -48,12 +50,6 @@ const isOpen = (c: CaseSummary) => !FINAL_STATUSES.includes(c.status)
 function useHomeCases() {
   const cases = useCases(60_000)
   return { cases, data: cases.data ?? [] }
-}
-
-/** "2 to review, 1 overdue." — the non-zero parts only. */
-function sentence(parts: [number, string][], none: string) {
-  const said = parts.filter(([n]) => n > 0).map(([n, words]) => `${n} ${words}`)
-  return said.length ? said.join(', ') + '.' : none
 }
 
 /** yyyy-MM-dd in local time, `offsetDays` from today (read once, when the page opens). */
@@ -75,40 +71,17 @@ function CasesState({ cases }: { cases: ReturnType<typeof useCases> }) {
   return null
 }
 
-/** A short case list: title, code, status, a right-hand note. */
-function CaseList({
-  rows,
-  note,
-  empty,
-}: {
-  rows: CaseSummary[]
-  note: (c: CaseSummary) => string
-  empty: string
-}) {
-  if (rows.length === 0) return <EmptyBlock>{empty}</EmptyBlock>
+/** A card's "all" link as a round arrow (no words). */
+function AllLink({ to, label }: { to: string; label: string }) {
   return (
-    <ul className="flex flex-col">
-      {rows.map((c) => (
-        <li
-          key={c.id}
-          className="border-rule flex items-start justify-between gap-3 border-b py-2.5 text-sm first:pt-0 last:border-0 last:pb-0"
-        >
-          <div className="min-w-0">
-            <Link
-              to={caseDetailPath(c.id)}
-              className="block truncate font-medium underline-offset-2 hover:underline"
-            >
-              {c.title}
-            </Link>
-            <div className="text-muted truncate text-[13px]">
-              <span className="font-mono text-xs">{c.code}</span> · {c.location.roomName} ·{' '}
-              {note(c)}
-            </div>
-          </div>
-          <StatusBadge status={c.status} />
-        </li>
-      ))}
-    </ul>
+    <Link
+      to={to}
+      aria-label={label}
+      title={label}
+      className="bump text-muted hover:text-ink grid size-8 flex-none place-items-center rounded-full transition-colors duration-150"
+    >
+      <Icon name="arrowRight" className="size-4" />
+    </Link>
   )
 }
 
@@ -136,18 +109,9 @@ export function CustomerHome() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Overview"
-        description={
-          cases.data &&
-          sentence(
-            [
-              [notFixed.length, notFixed.length === 1 ? 'request open' : 'requests open'],
-              [done.length, 'fixed and waiting for the building to check'],
-            ],
-            'No open request. Report a problem when something breaks.',
-          )
-        }
         actions={
           <LinkButton variant="primary" to={paths.newRequest}>
+            <Icon name="plus" className="size-4" />
             New request
           </LinkButton>
         }
@@ -158,11 +122,10 @@ export function CustomerHome() {
           <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">
             <KpiCard
               index={0}
-              label="Open requests"
+              label="Open"
               value={notFixed.length}
               icon="requests"
               hue="orange"
-              hint="reported, not fixed yet"
               to={`${paths.myRequests}?tab=open`}
             />
             <KpiCard
@@ -171,25 +134,22 @@ export function CustomerHome() {
               value={done.length}
               icon="checklist"
               hue="green"
-              hint="fixed, the building checks it"
               to={`${paths.myRequests}?tab=open`}
             />
             <KpiCard
               index={2}
-              label="Fixed in 30 days"
+              label="Fixed · 30 d"
               value={fixed30.length}
-              icon="clock"
+              icon="checkCircle"
               hue="blue"
-              hint="fixed in the last 30 days"
               to={`${paths.myRequests}?tab=finished`}
             />
             <KpiCard
               index={3}
-              label="All requests"
+              label="All"
               value={data.length}
               icon="list"
               hue="violet"
-              hint="since you joined"
               to={paths.myRequests}
             />
           </div>
@@ -197,29 +157,42 @@ export function CustomerHome() {
             <Rise index={4}>
               <Card>
                 <PanelHeader
-                  title="Where your requests are"
-                  aside={
-                    <Link to={paths.myRequests} className="text-muted text-xs underline">
-                      All requests
-                    </Link>
-                  }
+                  title="In progress"
+                  aside={<AllLink to={`${paths.myRequests}?tab=open`} label="All open requests" />}
                 />
-                <RequestTracker cases={open} />
+                <RequestTracker cases={open} moreTo={`${paths.myRequests}?tab=open`} />
               </Card>
             </Rise>
             <Rise index={5}>
               <Card>
-                <PanelHeader title="What you reported" />
+                <PanelHeader title="By kind" />
                 <BreakdownDonut cases={data} />
               </Card>
             </Rise>
           </div>
           <Rise index={6}>
             <Card>
-              <CardHeader title="Recently closed" />
+              <PanelHeader
+                title="Recently closed"
+                aside={
+                  <AllLink to={`${paths.myRequests}?tab=finished`} label="All closed requests" />
+                }
+              />
               <CaseList
-                rows={finished.slice(0, 5)}
-                note={(c) => (c.completedAt ? `fixed ${formatRelative(c.completedAt)}` : 'closed')}
+                rows={finished}
+                moreTo={`${paths.myRequests}?tab=finished`}
+                pills={(c) => (
+                  <>
+                    <HomePill icon="pin" value={c.location.roomName} label="Room" />
+                    {c.completedAt && (
+                      <HomePill
+                        icon="checkCircle"
+                        value={formatRelative(c.completedAt)}
+                        label="Fixed"
+                      />
+                    )}
+                  </>
+                )}
                 empty="Nothing closed yet."
               />
             </Card>
@@ -243,29 +216,17 @@ export function TechnicianHome() {
   const byDeadline = [...newJobs, ...working, ...onHold].sort((a, b) =>
     (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999'),
   )
-  const overdue = byDeadline.filter((c) => isOverdue(c)).length
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Today"
-        description={
-          cases.data &&
-          sentence(
-            [
-              [
-                newJobs.length,
-                newJobs.length === 1
-                  ? 'new job waits for your answer'
-                  : 'new jobs wait for your answer',
-              ],
-              [working.length, 'in hand'],
-              [overdue, 'past the deadline'],
-            ],
-            'Nothing assigned to you right now.',
-          )
+        actions={
+          <LinkButton to={paths.workOrders}>
+            <Icon name="wrench" className="size-4" />
+            Work orders
+          </LinkButton>
         }
-        actions={<LinkButton to={paths.workOrders}>My work orders</LinkButton>}
       />
       <CasesState cases={cases} />
       {cases.data && (
@@ -273,11 +234,10 @@ export function TechnicianHome() {
           <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">
             <KpiCard
               index={0}
-              label="New jobs"
+              label="New"
               value={newJobs.length}
               icon="bell"
               hue="orange"
-              hint="accept or decline"
               to={paths.workOrders}
             />
             <KpiCard
@@ -286,7 +246,6 @@ export function TechnicianHome() {
               value={working.length}
               icon="wrench"
               hue="violet"
-              hint="accepted or in progress"
               to={paths.workOrders}
             />
             <KpiCard
@@ -295,57 +254,69 @@ export function TechnicianHome() {
               value={onHold.length}
               icon="clock"
               hue="blue"
-              hint="paused for now"
               to={paths.workOrders}
             />
             <KpiCard
               index={3}
-              label="Waiting for check"
+              label="To be checked"
               value={waitingCheck.length}
               icon="checklist"
               hue="green"
-              hint="the staff check your work"
               to={`${paths.workOrders}?tab=done`}
             />
           </div>
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <Rise index={4}>
               <Card>
-                <PanelHeader title="Your next 7 days" />
-                <WeekPlanner cases={data} now={cases.dataUpdatedAt} />
+                <PanelHeader
+                  title="Next 7 days"
+                  aside={<AllLink to={paths.calendar} label="Calendar" />}
+                />
+                <WeekPlanner cases={data} now={cases.dataUpdatedAt} moreTo={paths.workOrders} />
               </Card>
             </Rise>
             <Rise index={5}>
               <Card>
-                <PanelHeader title="Deadlines running out" />
+                <PanelHeader title="Deadlines" />
                 <DeadlineRings cases={data} />
               </Card>
             </Rise>
           </div>
           <Rise index={6}>
             <Card>
-              <CardHeader title="By deadline" aside="soonest first" />
+              <PanelHeader
+                title="By deadline"
+                aside={<AllLink to={paths.workOrders} label="All work orders" />}
+              />
               <CaseList
-                rows={byDeadline.slice(0, 8)}
+                rows={byDeadline}
+                limit={6}
+                moreTo={paths.workOrders}
                 // Meeting 07/11 and note 18/11: every job shows when it starts, then where its deadline stands.
-                note={(c) =>
-                  [
-                    c.plannedStartAt
-                      ? `starts ${formatDateTime(c.plannedStartAt)}`
-                      : 'start not set',
-                    isOverdue(c)
-                      ? 'overdue'
-                      : c.dueAt
-                        ? `due ${formatDateTime(c.dueAt)}`
-                        : c.expectedDueAt
-                          ? `expected due ${formatDateTime(c.expectedDueAt)}`
-                          : c.isEmergencyFlow
-                            ? 'emergency'
-                            : 'not scheduled yet',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
-                }
+                pills={(c) => (
+                  <>
+                    {c.plannedStartAt && (
+                      <HomePill
+                        icon="calendar"
+                        value={formatDateTime(c.plannedStartAt)}
+                        label="Starts"
+                      />
+                    )}
+                    {isOverdue(c) ? (
+                      <HomePill icon="clock" value="Late" label="Past the deadline" tone="alert" />
+                    ) : c.dueAt ? (
+                      <HomePill icon="clock" value={formatDateTime(c.dueAt)} label="Due" />
+                    ) : c.expectedDueAt ? (
+                      <HomePill
+                        icon="clock"
+                        value={formatDateTime(c.expectedDueAt)}
+                        label="Expected due"
+                      />
+                    ) : c.isEmergencyFlow ? (
+                      <HomePill icon="siren" value="Now" label="Emergency" tone="alert" />
+                    ) : null}
+                  </>
+                )}
                 empty="Nothing to do right now."
               />
             </Card>
@@ -362,13 +333,6 @@ export function TechnicianHome() {
 export function StaffHome() {
   const { cases, data } = useHomeCases()
   const tree = useFacilityTree()
-  const review = data.filter((c) => c.status === 'pending')
-  // Approved with nobody: a technician declined, or an emergency came in on its own.
-  const assign = data.filter(
-    (c) => c.status === 'approved' && !c.technician && !c.emergency?.mergedInto,
-  )
-  const verify = data.filter((c) => c.status === 'completed')
-  const overdue = data.filter((c) => isOverdue(c)).length
   // The title is the building itself when the staff member looks after one.
   const title = (tree.data?.length === 1 && tree.data[0]?.name) || 'Your buildings'
 
@@ -376,19 +340,12 @@ export function StaffHome() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title={title}
-        description={
-          cases.data &&
-          sentence(
-            [
-              [review.length, 'to review'],
-              [assign.length, 'to assign'],
-              [verify.length, 'to verify'],
-              [overdue, 'past the deadline'],
-            ],
-            'Nothing waits for you.',
-          )
+        actions={
+          <LinkButton to={paths.cases}>
+            <Icon name="queue" className="size-4" />
+            Cases
+          </LinkButton>
         }
-        actions={<LinkButton to={paths.cases}>Case queue</LinkButton>}
       />
       <CasesState cases={cases} />
       {cases.data && (
@@ -406,7 +363,7 @@ export function StaffHome() {
             </Rise>
             <Rise index={4}>
               <Card>
-                <PanelHeader title="Urgency of open cases" />
+                <PanelHeader title="Urgency" />
                 <UrgencyMix cases={data} now={cases.dataUpdatedAt} />
               </Card>
             </Rise>
@@ -420,118 +377,114 @@ export function StaffHome() {
 // ----- MGR-01 -----
 
 /** Manager: "Is the team keeping up, and where not?" Read only (BR-12). */
+type HomePeriod = '7' | '30' | '90'
+
+const HOME_PERIODS: { value: HomePeriod; label: string }[] = [
+  { value: '7', label: '7 d' },
+  { value: '30', label: '30 d' },
+  { value: '90', label: '90 d' },
+]
+
+/**
+ * Council 21/12, comment 8: the KPIs a maintenance manager reads (SMRP / FM practice), one period chip for all of them
+ * (open and late are counted now), few words: tiles, came in vs finished, the work mix, the buildings, the assets that
+ * fail most, what needs attention.
+ */
 export function ManagerHome() {
-  // Both ranges are fixed when the page opens (no clock reads while rendering).
-  const [week] = useState(() => ({ from: localDate(-6), to: localDate(0) }))
-  // The weekly points start on a Monday: begin 11 Mondays before this week's, so the chart holds exactly 12 weeks.
-  const [quarter] = useState(() => ({
-    from: localDate(-(((new Date().getDay() + 6) % 7) + 77)),
-    to: localDate(0),
+  // The ranges are fixed when the page opens (no clock reads while rendering).
+  const [ranges] = useState(() => ({
+    '7': { from: localDate(-6), to: localDate(0) },
+    '30': { from: localDate(-29), to: localDate(0) },
+    '90': { from: localDate(-89), to: localDate(0) },
+    // The weekly points start on a Monday: begin 11 Mondays before this week's, so the chart holds exactly 12 weeks.
+    weeks: { from: localDate(-(((new Date().getDay() + 6) % 7) + 77)), to: localDate(0) },
   }))
-  const last7 = useOverview(week)
-  const last12w = useOverview(quarter)
-  const openNow = last7.data?.byBuilding.reduce((n, b) => n + b.openNow, 0) ?? 0
-  const overdueNow = last7.data?.byBuilding.reduce((n, b) => n + b.overdueNow, 0) ?? 0
+  const [period, setPeriod] = useState<HomePeriod>('30')
+  const overview = useOverview(ranges[period])
+  const weeks = useOverview(ranges.weeks)
+  const failures = useFailures(ranges[period])
+  const o = overview.data
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        title="This week"
-        description={
-          last7.data &&
-          `${last7.data.current.reported} reported in the last 7 days; ${sentence(
-            [
-              [openNow, 'open now'],
-              [overdueNow, 'past the deadline'],
-            ],
-            'nothing open now.',
-          )}`
+        title="Overview"
+        actions={
+          <>
+            <Segmented label="Period" value={period} onChange={setPeriod} options={HOME_PERIODS} />
+            <LinkButton to={paths.analytics}>
+              <Icon name="chart" className="size-4" />
+              Analytics
+            </LinkButton>
+          </>
         }
-        actions={<LinkButton to={paths.analytics}>See full dashboard</LinkButton>}
       />
-      {last7.isPending ? (
+      {overview.isPending ? (
         <LoadingBlock rows={2} />
-      ) : last7.error ? (
+      ) : overview.error ? (
         <ErrorBlock
           what="the numbers"
-          message={last7.error.message}
-          onRetry={() => void last7.refetch()}
+          message={overview.error.message}
+          onRetry={() => void overview.refetch()}
         />
       ) : (
-        <KpiTiles o={last7.data} isManager compact />
+        <div
+          className={
+            overview.isPlaceholderData ? 'opacity-60 transition-opacity' : 'transition-opacity'
+          }
+        >
+          <KpiGrid o={overview.data} isManager />
+        </div>
       )}
       <div className="grid items-stretch gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Rise index={4}>
+        <Rise index={8}>
           <Card className="h-full">
             <PanelHeader
-              title="Keeping up"
-              subtitle={`Last 12 weeks · ${formatDate(quarter.from)} – ${formatDate(quarter.to)}`}
-              help="Cases reported each week (came in) against cases reported done (finished). When more come in than are finished, the backlog grows."
+              title="Came in vs finished"
+              aside={<KpiPill icon="calendar" value="12 w" label="Last 12 weeks" />}
             />
-            {last12w.data ? (
-              <ThroughputArea weekly={last12w.data.weekly} />
-            ) : (
-              <LoadingBlock rows={4} />
-            )}
+            {weeks.data ? <ThroughputArea weekly={weeks.data.weekly} /> : <LoadingBlock rows={4} />}
           </Card>
         </Rise>
-        <Rise index={5}>
-          <Card className="flex h-full flex-col">
-            <PanelHeader
-              title="On time"
-              subtitle="Last 7 days"
-              help="Share of deadlines met: cases reported done by their deadline, out of those done in the 7 days plus those still open whose deadline passed in them. Open now and past deadline are counted at this moment."
-            />
-            <div className="flex flex-1 items-center justify-center">
-              <Gauge
-                value={last7.data?.current.onTimeRate ?? null}
-                caption="of the deadlines met"
-              />
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <MiniStat label="Open now" value={openNow} />
-              <MiniStat
-                label="Past deadline"
-                value={<span className={overdueNow > 0 ? 'text-negative' : ''}>{overdueNow}</span>}
-              />
-            </div>
+        <Rise index={9}>
+          <Card className="h-full">
+            <PanelHeader title="Work mix" />
+            {o ? <WorkMix mix={o.mix} plannedRate={o.plannedRate} /> : <LoadingBlock rows={3} />}
           </Card>
         </Rise>
       </div>
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Rise index={6}>
+        <Rise index={10}>
           <Card>
-            <PanelHeader
-              title="Buildings"
-              subtitle={`Ranked by on time · last 12 weeks, ${formatDate(quarter.from)} – ${formatDate(quarter.to)}`}
-              help="Each building's share of deadlines met in the last 12 weeks. Open and late are counted now. A long list scrolls inside the card."
-            />
-            {last12w.data ? (
+            <PanelHeader title="Buildings" />
+            {o ? (
               <div className="-mr-2 max-h-[360px] overflow-y-auto pr-2">
-                <BuildingLeague buildings={last12w.data.byBuilding} />
+                <BuildingLeague buildings={o.byBuilding} />
               </div>
             ) : (
               <LoadingBlock rows={3} />
             )}
           </Card>
         </Rise>
-        <Rise index={7}>
+        <Rise index={11}>
           <Card>
-            <PanelHeader
-              title="Emergency response"
-              subtitle={`Last 12 weeks · ${formatDate(quarter.from)} – ${formatDate(quarter.to)}`}
-              help="Average time from when a case became an emergency to the staff acknowledging it, and to the technician reporting it fixed."
-            />
-            {last12w.data ? (
-              <EmergencyResponse e={last12w.data.emergency} />
+            <PanelHeader title="Problem assets" />
+            {failures.data ? (
+              <ProblemAssets assets={failures.data.problemAssets} limit={5} />
+            ) : failures.error ? (
+              <ErrorBlock
+                what="the assets"
+                message={failures.error.message}
+                onRetry={() => void failures.refetch()}
+              />
             ) : (
               <LoadingBlock rows={3} />
             )}
           </Card>
         </Rise>
       </div>
-      <Rise index={8}>
-        <AttentionList limit={8} viewAll />
+      <Rise index={12}>
+        <AttentionList limit={5} viewAll />
       </Rise>
     </div>
   )

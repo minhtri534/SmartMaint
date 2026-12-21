@@ -88,7 +88,7 @@ function NewPlanForm({
   const create = useMaintenanceMutation(maintenanceApi.createPlan)
   const plan = useForm<PlanFormValues>({
     resolver: zodResolver(planSchema),
-    defaultValues: { name: '', description: '', startDate: '', endDate: '' },
+    defaultValues: { name: '', description: '', startDate: '', endDate: '', autoAddAssets: true },
   })
   const trigger = useForm<TriggerFormValues>({
     resolver: zodResolver(triggerSchema),
@@ -126,21 +126,13 @@ function NewPlanForm({
     <form onSubmit={onSubmit} noValidate className="flex max-w-[1040px] flex-col gap-6">
       <PageHeader
         above={<BackLink to={paths.plans}>Maintenance plans</BackLink>}
-        title="New maintenance plan"
-        description="The building manager approves it before any work order is made. Add more triggers after saving."
+        title="New plan"
       />
       <PlanSection register={plan.register} errors={plan.formState.errors} />
-      <FormSection
-        title="First trigger"
-        description="The maintenance of one asset type: its checklist, how often and which assets. One work order per asset at each due day."
-      >
+      <FormSection title="First trigger">
         <TriggerFields form={trigger} types={types} checklists={checklists} />
       </FormSection>
-      <FormSection
-        wide
-        title="Assets and locations"
-        description="Choose the location, then its asset, and the dates. The technician opens once the row is complete; empty means you assign each work order."
-      >
+      <FormSection wide title="Assets">
         <TriggerAssetRows
           form={trigger}
           technicians={technicians}
@@ -190,6 +182,7 @@ function EditPlanForm({ plan: p }: { plan: PlanDetail }) {
       description: p.description ?? '',
       startDate: p.startDate,
       endDate: p.endDate ?? '',
+      autoAddAssets: p.autoAddAssets,
     },
   })
 
@@ -206,12 +199,8 @@ function EditPlanForm({ plan: p }: { plan: PlanDetail }) {
     >
       <PageHeader
         above={<BackLink to={planDetailPath(p.id)}>{p.name}</BackLink>}
-        title={p.expired ? 'Extend or edit plan' : 'Edit plan'}
-        description={
-          approved
-            ? 'Moving only the end date keeps the plan running. Any other change sends it back to the building manager. Triggers are edited on their own page.'
-            : 'The building manager approves it before any work order is made. Triggers are edited on their own page.'
-        }
+        title={p.expired ? 'Extend plan' : 'Edit plan'}
+        description={approved ? 'Only a later end date keeps it running.' : undefined}
       />
       <PlanSection register={register} errors={errors} />
       <FormActions error={save.error && <Alert>{save.error.message}</Alert>}>
@@ -235,23 +224,18 @@ function PlanSection({
   errors: FieldErrors<PlanFormValues>
 }) {
   return (
-    <FormSection
-      title="Plan"
-      description="What the plan is and when it runs. Every trigger works inside these dates."
-    >
+    <FormSection title="Plan">
       <div className="flex flex-col gap-4">
         <TextField
           label="Title *"
           placeholder="e.g. Split AC service · Tower A"
-          hint="Work orders are titled “Preventive: title”."
           error={errors.name?.message}
           {...register('name')}
         />
         <TextArea
           label="Description"
-          placeholder="e.g. Ask the tenant before entering; bring spare filters."
+          placeholder="e.g. Bring spare filters"
           rows={2}
-          hint="Copied into every work order for the technician."
           error={errors.description?.message}
           {...register('description')}
         />
@@ -265,11 +249,17 @@ function PlanSection({
           <TextField
             label="End date"
             type="date"
-            hint="Empty: no end. Move it later to extend."
+            hint="Empty: no end"
             error={errors.endDate?.message}
             {...register('endDate')}
           />
         </div>
+        {/* Council 21/12 (comment 6): new assets of the plan's types join it on their own. */}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="accent-primary size-4" {...register('autoAddAssets')} />
+          <Icon name="auto" className="text-accent size-4" />
+          Auto-add new assets
+        </label>
       </div>
     </FormSection>
   )
@@ -291,5 +281,6 @@ function toPlanRequest(v: PlanFormValues): PlanRequest {
     description: v.description.trim() === '' ? null : v.description.trim(),
     startDate: v.startDate,
     endDate: v.endDate === '' ? null : v.endDate,
+    autoAddAssets: v.autoAddAssets,
   }
 }

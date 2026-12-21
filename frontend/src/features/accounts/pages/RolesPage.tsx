@@ -1,27 +1,31 @@
 import { ROLE_LABELS, ROLES, type Role } from '@/shared/types/role'
-import { Card, PageHeader } from '@/shared/ui'
+import { Badge, Card, Icon, PageHeader } from '@/shared/ui'
+import { ROLE_ICONS } from '../role-icon'
 
-/** What each role does and sees (SRS role matrix, Leader decisions 12/10 and 28/10). Read only. */
-const ROLE_SCOPE: Record<Role, { does: string; sees: string }> = {
+/**
+ * What each role does and sees (SRS role matrix, Leader decisions 12/10 and 28/10), as short tags (council 21/12,
+ * look E: fewer words).
+ */
+const ROLE_SCOPE: Record<Role, { does: string[]; sees: string }> = {
   customer: {
-    does: 'Reports problems, follows them, cancels before review, rates the repair.',
-    sees: 'Own requests and the cases they follow. Reports problems in any building.',
+    does: ['Report', 'Follow', 'Cancel', 'Rate'],
+    sees: 'Own requests, any building',
   },
   staff: {
-    does: 'Reviews, approves or rejects requests, assigns technicians, verifies and closes work.',
-    sees: 'The cases of the buildings assigned to them (primary or backup). No shared queue.',
+    does: ['Review', 'Assign', 'Verify', 'Close'],
+    sees: 'Assigned buildings',
   },
   technician: {
-    does: 'Accepts or declines work, starts, pauses and completes it.',
-    sees: 'The work assigned to them, and cases they declined (read only).',
+    does: ['Accept', 'Decline', 'Repair', 'Complete'],
+    sees: 'Assigned work',
   },
   manager: {
-    does: 'Approves maintenance plans; follows cases and statistics.',
-    sees: 'Everything in the buildings assigned to them, read only for cases.',
+    does: ['Approve plans', 'Approve setup', 'Statistics'],
+    sees: 'Assigned buildings, read only',
   },
   admin: {
-    does: 'Creates and manages accounts, SLA hours; reads the audit log.',
-    sees: 'No case content (BR-11).',
+    does: ['Accounts', 'SLA', 'Catalog', 'Audit log'],
+    sees: 'No case content',
   },
 }
 
@@ -29,22 +33,30 @@ const ROLE_SCOPE: Record<Role, { does: string; sees: string }> = {
 export function RolesPage() {
   return (
     <div className="flex max-w-[860px] flex-col gap-5">
-      <PageHeader
-        title="Roles"
-        description="Five fixed roles. A role is chosen when the account is created."
-      />
+      <PageHeader title="Roles" />
       <Card padding="none">
         <ul className="flex flex-col">
           {ROLES.map((r) => (
             <li
               key={r}
-              className="border-rule grid gap-1 border-b px-5 py-4 last:border-0 md:grid-cols-[180px_minmax(0,1fr)] md:gap-4"
+              className="border-rule flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-5 py-4 last:border-0"
             >
-              <div className="font-medium">{ROLE_LABELS[r]}</div>
-              <div className="text-sm">
-                <p>{ROLE_SCOPE[r].does}</p>
-                <p className="text-muted mt-1">{ROLE_SCOPE[r].sees}</p>
-              </div>
+              <span className="flex w-60 flex-none items-center gap-3 font-medium">
+                <Icon name={ROLE_ICONS[r]} className="text-muted size-5" />
+                {ROLE_LABELS[r]}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                {ROLE_SCOPE[r].does.map((d) => (
+                  <Badge key={d} tone="accent">
+                    {d}
+                  </Badge>
+                ))}
+              </span>
+              <span title="Sees" className="text-muted flex items-center gap-1.5 text-xs">
+                <Icon name="search" className="size-3.5" />
+                <span className="sr-only">Sees:</span>
+                {ROLE_SCOPE[r].sees}
+              </span>
             </li>
           ))}
         </ul>

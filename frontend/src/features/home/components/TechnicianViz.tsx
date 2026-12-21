@@ -10,7 +10,8 @@ import { EASE_SNAP } from '@/shared/utils/motion'
 /*
  * Technician home pieces (17/11): a technician plans the week and races deadlines. The planner puts each job on
  * the day it is planned to start (solid) or, when nobody planned it, on the day it is due (outlined); late jobs sit
- * on today in red. The rings count down the deadlines that are closest.
+ * on today in red. The rings count down the deadlines that are closest. Council 21/12: icons and times, no sentences;
+ * a busy day shows 3 jobs and "+N more".
  */
 
 const DAY = 86_400_000
@@ -26,7 +27,18 @@ function short(ms: number) {
   return formatDuration(Math.abs(ms)).split(' ').slice(0, 2).join(' ')
 }
 
-export function WeekPlanner({ cases, now }: { cases: CaseSummary[]; now: number }) {
+/** Jobs shown in one day before "+N" (council 21/12: long lists end with a count). */
+const PER_DAY = 3
+
+export function WeekPlanner({
+  cases,
+  now,
+  moreTo,
+}: {
+  cases: CaseSummary[]
+  now: number
+  moreTo: string
+}) {
   const reduce = useReducedMotion()
   const today = new Date(now)
   today.setHours(0, 0, 0, 0)
@@ -72,7 +84,7 @@ export function WeekPlanner({ cases, now }: { cases: CaseSummary[]; now: number 
               <div className="text-[17px] leading-6 font-semibold tabular-nums">{d.getDate()}</div>
             </div>
             <div className="flex min-h-24 flex-col gap-1.5">
-              {columns[i]!.map((s, j) => {
+              {columns[i]!.slice(0, PER_DAY).map((s, j) => {
                 const kind = groupStyle(groupOf(s.c.serviceTypeName))
                 return (
                   <motion.div
@@ -100,31 +112,48 @@ export function WeekPlanner({ cases, now }: { cases: CaseSummary[]; now: number 
                         <Icon name={kind.icon} className="mt-px size-3 flex-none" />
                         <span className="line-clamp-2 font-medium break-words">{s.c.title}</span>
                       </span>
-                      <span className="mt-0.5 block truncate opacity-80">
-                        {s.kind === 'late'
-                          ? 'late'
-                          : `${s.kind === 'planned' ? 'starts' : 'due'} ${formatTime(new Date(s.at).toISOString())}`}
+                      <span className="mt-0.5 flex items-center gap-1 truncate tabular-nums opacity-80">
+                        <Icon
+                          name={s.kind === 'planned' ? 'calendar' : 'clock'}
+                          className="size-3"
+                        />
+                        {s.kind === 'late' ? 'Late' : formatTime(new Date(s.at).toISOString())}
                       </span>
                     </Link>
                   </motion.div>
                 )
               })}
+              {columns[i]!.length > PER_DAY && (
+                <Link
+                  to={moreTo}
+                  className="text-accent-ink px-1.5 text-[11px] font-semibold hover:underline"
+                >
+                  +{columns[i]!.length - PER_DAY} more
+                </Link>
+              )}
             </div>
           </div>
         ))}
       </div>
       <div className="border-rule flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-3 text-xs">
         <span className="text-muted flex items-center gap-1.5">
-          <span className="bg-accent-soft border-accent/30 size-3 rounded border" /> planned start
+          <span className="bg-accent-soft border-accent/30 size-3 rounded border" /> Start
         </span>
         <span className="text-muted flex items-center gap-1.5">
-          <span className="border-control size-3 rounded border border-dashed" /> deadline
+          <span className="border-control size-3 rounded border border-dashed" /> Due
         </span>
         <span className="text-muted flex items-center gap-1.5">
-          <span className="bg-pill-negative-bg border-negative/40 size-3 rounded border" /> late
+          <span className="bg-pill-negative-bg border-negative/40 size-3 rounded border" /> Late
         </span>
         {anytime.length > 0 && (
-          <span className="text-muted ml-auto">{anytime.length} more with no date yet</span>
+          <Link
+            to={moreTo}
+            title="No date yet"
+            className="bg-active text-pill-neutral-ink ml-auto flex h-6 items-center gap-1 rounded-full px-2 font-semibold tabular-nums"
+          >
+            <Icon name="calendar" className="text-muted size-3.5" />+{anytime.length}
+            <span className="sr-only">with no date yet</span>
+          </Link>
         )}
       </div>
     </div>
@@ -183,8 +212,9 @@ function Ring({ c, index }: { c: CaseSummary; index: number }) {
         <div className="group-hover:text-accent-ink truncate text-[13.5px] font-semibold transition-colors">
           {c.title}
         </div>
-        <div className="text-muted truncate text-xs">
-          <span className="font-mono">{c.code}</span> · {c.location.roomName}
+        <div className="text-muted mt-0.5 flex items-center gap-1 truncate text-xs">
+          <Icon name="pin" className="size-3.5" />
+          {c.location.roomName}
         </div>
       </div>
     </Link>
@@ -198,7 +228,7 @@ export function DeadlineRings({ cases }: { cases: CaseSummary[] }) {
     .sort((a, b) => a.sla.remaining - b.sla.remaining)
     .slice(0, 3)
   if (racing.length === 0) {
-    return <EmptyBlock>No clock is running. A deadline starts when you start the work.</EmptyBlock>
+    return <EmptyBlock>No deadline running.</EmptyBlock>
   }
   return (
     <ul className="flex flex-col gap-3">

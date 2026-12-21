@@ -9,11 +9,17 @@ using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Core;
 using SmartMaint.Api.Modules.Ai.Dtos;
 using SmartMaint.Api.Modules.Cases;
+using SmartMaint.Api.Modules.Schedule;
 
 namespace SmartMaint.Api.Modules.Ai;
 
 internal sealed partial class AiService(
-    AppDbContext db, IAiGateway ai, ICaseService cases, ICurrentUser currentUser, TimeProvider clock) : IAiService
+    AppDbContext db,
+    IAiGateway ai,
+    ICaseService cases,
+    ICurrentUser currentUser,
+    TimeProvider clock,
+    IScheduleService? schedule = null) : IAiService
 {
     public const string RequestContext = "case_request";
     public const int MaxTips = 3;

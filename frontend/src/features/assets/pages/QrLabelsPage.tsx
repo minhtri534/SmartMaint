@@ -2,10 +2,12 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { paths, qrLandingPath } from '@/app/paths'
 import { useAuth } from '@/features/auth'
+import { TreePill } from '@/features/facilities'
 import {
   Button,
   EmptyBlock,
   ErrorBlock,
+  Icon,
   LinkButton,
   LoadingBlock,
   PageHeader,
@@ -48,20 +50,18 @@ export function QrLabelsPage() {
           }
           title="QR labels"
           description={
-            assets.data
-              ? `${labels.length} ${labels.length === 1 ? 'label' : 'labels'} ready to print`
-              : undefined
+            assets.data && <TreePill icon="qr" value={labels.length} label="Labels to print" />
           }
           actions={
             <Button variant="primary" disabled={labels.length === 0} onClick={() => window.print()}>
-              Print
+              <Icon name="qr" /> Print
             </Button>
           }
         />
         {!onlyAsset && (
           <Select
             label="Building"
-            placeholder="All my buildings (first 100 assets)"
+            placeholder="All buildings"
             className="mt-4 max-w-80"
             value={buildingId ?? ''}
             onChange={(e) => setBuildingId(Number(e.target.value) || undefined)}
@@ -84,7 +84,7 @@ export function QrLabelsPage() {
           onRetry={() => void assets.refetch()}
         />
       ) : labels.length === 0 ? (
-        <EmptyBlock>No asset in service here.</EmptyBlock>
+        <EmptyBlock>No asset here.</EmptyBlock>
       ) : (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 print:grid-cols-3">
           {labels.map((a) => (
@@ -103,7 +103,7 @@ export function QrLabelsPage() {
               <div className="text-muted text-xs leading-tight">
                 {a.location.buildingName} · {a.location.floorName} · {a.location.roomName}
               </div>
-              <div className="text-muted text-[11px]">Scan to report a problem</div>
+              <div className="text-muted text-[11px]">Scan to report</div>
             </li>
           ))}
         </ul>

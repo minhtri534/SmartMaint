@@ -1,7 +1,12 @@
-// Public API of the analytics feature (flow F6, Hùng). The home pages reuse the tiles and the attention list.
-export { AnalyticsPage, KpiTiles } from './pages/AnalyticsPage'
+// Public API of the analytics feature (flow F6, Hùng). The home pages reuse the tiles, the charts and the attention list.
+export { AnalyticsPage } from './pages/AnalyticsPage'
 export { AttentionList } from './components/AttentionList'
+export { KpiGrid } from './components/KpiGrid'
+export { KpiPill, type PillTone } from './components/KpiPill'
+export { ProblemAssets } from './components/ProblemAssets'
 export { StatStrip, type StatItem } from './components/StatStrip'
-export { useOverview } from './hooks'
+export { BuildingLeague, ThroughputArea } from './components/TeamViz'
+export { WorkMix } from './components/WorkMix'
+export { useFailures, useOverview } from './hooks'
 export type { Overview } from './types'
 export { analyticsKeys } from './api'

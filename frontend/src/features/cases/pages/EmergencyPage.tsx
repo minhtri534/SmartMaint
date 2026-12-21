@@ -5,13 +5,16 @@ import {
   EmptyBlock,
   ErrorBlock,
   FilterSelect,
+  Icon,
   LoadingBlock,
   PageHeader,
   SearchInput,
   Tabs,
 } from '@/shared/ui'
 import { formatDateTime, formatDuration } from '@/shared/utils/format'
+import { TreePill } from '@/features/facilities/components/TreeLook'
 import { StatusBadge } from '../components/CaseBadges'
+import { AlertPill, PillRow } from '../components/CaseLook'
 import { SlaCell } from '../components/SlaTrack'
 import { useCases } from '../hooks'
 import { FINAL_STATUSES, type CaseSummary } from '../types'
@@ -62,10 +65,14 @@ export function EmergencyPage() {
       <PageHeader
         title="Emergencies"
         description={
-          cases.data &&
-          (open.length === 0
-            ? 'No open emergency.'
-            : `${open.length} open, ${waiting} not acknowledged yet.`)
+          cases.data && (
+            <PillRow>
+              <TreePill icon="siren" value={open.length} label="Open" />
+              {waiting > 0 && (
+                <AlertPill icon="bell" value={waiting} label="Not acknowledged yet" />
+              )}
+            </PillRow>
+          )
         }
       />
       <Tabs
@@ -130,9 +137,15 @@ export function EmergencyPage() {
                   >
                     {c.title}
                   </Link>
-                  <div className="text-muted mt-0.5 truncate text-[13px]">
-                    <span className="font-mono text-xs">{c.code}</span> · {c.location.roomName},{' '}
-                    {c.location.buildingName} · {formatDateTime(c.emergency!.startedAt)}
+                  <div
+                    className="text-muted mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px]"
+                    title={`Started ${formatDateTime(c.emergency!.startedAt)}`}
+                  >
+                    <span className="font-mono text-xs">{c.code}</span>
+                    <Icon name="pin" className="text-faint size-3.5 flex-none" />
+                    <span className="truncate">
+                      {c.location.roomName}, {c.location.buildingName}
+                    </span>
                   </div>
                 </td>
                 <td className="hidden py-3 pr-4 md:table-cell">
@@ -147,7 +160,13 @@ export function EmergencyPage() {
                   <div className="flex flex-col items-start gap-1">
                     <StatusBadge status={c.status} />
                     {c.technician && (
-                      <span className="text-muted text-xs">{c.technician.fullName}</span>
+                      <span
+                        className="text-muted flex items-center gap-1 text-xs"
+                        title="Technician"
+                      >
+                        <Icon name="wrench" className="size-3.5" />
+                        {c.technician.fullName}
+                      </span>
                     )}
                   </div>
                 </td>

@@ -28,8 +28,8 @@ public sealed class AssetChangeTests : F1TestBase
     }
 
     private AssetChangeService Sut => new(
-        Db, Me, Scope, new AssetService(Db, Me, Scope, Audit, Clock), new FacilityService(Db, Scope, Audit, Clock),
-        new NotificationService(Db, Me, Clock), Audit, Clock);
+        Db, Me, Scope, new AssetService(Db, Me, Scope, Audit, new FakeFileStorage(), Clock), new FacilityService(Db, Scope, Audit, Clock),
+        new NotificationService(Db, Me, Clock), Audit, new FakeFileStorage(), PlanAutoAdd, Clock);
 
     private static ChangeItemRequest Line(AssetChangeKind kind, string key) =>
         new(kind, key, null, null, null, null, null, null, null, null, null, null, null);

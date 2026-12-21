@@ -6,3 +6,5 @@ export { PlansPage } from './pages/PlansPage'
 export { TriggerDetailPage } from './pages/TriggerDetailPage'
 export { TriggerFormPage } from './pages/TriggerFormPage'
 export { maintenanceKeys } from './api'
+// Council 21/12: marks an asset that joined a plan on its own (also on the asset page).
+export { AutoAddedMark } from './components/AutoAddedMark'

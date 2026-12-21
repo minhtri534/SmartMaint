@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { accountDetailPath, paths } from '@/app/paths'
+import { TreePill } from '@/features/facilities'
 import { ROLE_LABELS, ROLES, type Role } from '@/shared/types/role'
 import {
   Button,
@@ -15,7 +16,8 @@ import {
 } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { formatRelative } from '@/shared/utils/format'
-import { AccountStatusBadge } from '../components/AccountBadges'
+import { AccountStatusBadge, RoleMark } from '../components/AccountBadges'
+import { ROLE_ICONS } from '../role-icon'
 import { useAccounts } from '../hooks'
 import { STATUS_LABELS, type AccountListFilters, type AccountStatus } from '../types'
 
@@ -35,14 +37,16 @@ export function AccountListPage() {
       <PageHeader
         title="Accounts"
         description={
-          data
-            ? `${data.totalCount} ${data.totalCount === 1 ? 'account matches' : 'accounts match'}` +
-              (locked > 0 ? `, ${locked} locked on this page` : '')
-            : undefined
+          data && (
+            <span className="flex flex-wrap items-center gap-1.5">
+              <TreePill icon="users" value={data.totalCount} label="Accounts" />
+              {locked > 0 && <TreePill icon="key" value={locked} label="Locked, this page" />}
+            </span>
+          )
         }
         actions={
           <LinkButton to={paths.accountNew} variant="primary">
-            New account
+            <Icon name="plus" /> New account
           </LinkButton>
         }
       />
@@ -51,7 +55,7 @@ export function AccountListPage() {
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput
           label="Search accounts"
-          placeholder="Name, e-mail or phone"
+          placeholder="Search"
           value={filters.search ?? ''}
           onChange={(e) => set({ search: e.target.value || undefined })}
         />
@@ -92,7 +96,7 @@ export function AccountListPage() {
           onRetry={() => void accounts.refetch()}
         />
       ) : data!.items.length === 0 ? (
-        <EmptyBlock>No account matches these filters.</EmptyBlock>
+        <EmptyBlock>No account.</EmptyBlock>
       ) : (
         <>
           <table className="hidden w-full text-left text-sm md:table">
@@ -133,24 +137,24 @@ export function AccountListPage() {
             </thead>
             <tbody>
               {data!.items.map((a) => (
-                <tr key={a.id} className="border-rule border-b align-top last:border-0">
-                  <td className="py-3 pr-4">
+                <tr key={a.id} className="border-rule border-b last:border-0">
+                  <td className="py-2.5 pr-4">
                     <Link
                       to={accountDetailPath(a.id)}
                       className="text-ink font-medium underline-offset-2 hover:underline"
                     >
                       {a.fullName}
                     </Link>
-                    <div className="text-muted mt-0.5 text-[13px]">
-                      {/* the e-mail signs in; the phone is contact information */}
-                      {[a.email, a.phoneNumber].filter(Boolean).join(' · ') || 'No e-mail'}
-                    </div>
+                    {/* the e-mail signs in */}
+                    <div className="text-muted mt-0.5 truncate text-[13px]">{a.email ?? '—'}</div>
                   </td>
-                  <td className="py-3 pr-4">{ROLE_LABELS[a.role]}</td>
-                  <td className="py-3 pr-4">
+                  <td className="py-2.5 pr-4">
+                    <RoleMark role={a.role} />
+                  </td>
+                  <td className="py-2.5 pr-4">
                     <AccountStatusBadge account={a} />
                   </td>
-                  <td className="text-muted py-3 text-right tabular-nums">
+                  <td className="text-muted py-2.5 text-right tabular-nums">
                     {a.lastLoginAt ? formatRelative(a.lastLoginAt) : '—'}
                   </td>
                 </tr>
@@ -160,39 +164,43 @@ export function AccountListPage() {
 
           <ul className="flex flex-col md:hidden">
             {data!.items.map((a) => (
-              <li key={a.id} className="border-rule border-b py-3 last:border-0">
-                <div className="flex items-start justify-between gap-3">
-                  <Link to={accountDetailPath(a.id)} className="min-w-0 font-medium">
-                    {a.fullName}
-                  </Link>
+              <li key={a.id} className="border-rule border-b py-2.5 last:border-0">
+                <Link to={accountDetailPath(a.id)} className="flex items-center gap-3">
+                  <Icon name={ROLE_ICONS[a.role]} className="text-muted size-5" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{a.fullName}</span>
+                    <span className="text-muted block truncate text-[13px]">{a.email ?? '—'}</span>
+                  </span>
                   <AccountStatusBadge account={a} />
-                </div>
-                <div className="text-muted mt-1 text-[13px]">
-                  {a.email ?? a.phoneNumber ?? 'No e-mail'} · {ROLE_LABELS[a.role]} ·{' '}
-                  {a.lastLoginAt ? formatRelative(a.lastLoginAt) : 'never signed in'}
-                </div>
+                </Link>
               </li>
             ))}
           </ul>
 
           {lastPage > 1 && (
-            <div className="flex items-center justify-end gap-2 text-sm">
-              <span className="text-muted tabular-nums">
-                Page {filters.page} of {lastPage}
-              </span>
+            <div className="flex items-center justify-end gap-1 text-sm">
               <Button
                 variant="ghost"
+                aria-label="Previous page"
+                title="Previous page"
+                className="w-8 px-0"
                 disabled={filters.page <= 1}
                 onClick={() => setFilters((f) => ({ ...f, page: f.page - 1 }))}
               >
-                Previous
+                <Icon name="back" />
               </Button>
+              <span className="text-muted tabular-nums">
+                {filters.page} / {lastPage}
+              </span>
               <Button
                 variant="ghost"
+                aria-label="Next page"
+                title="Next page"
+                className="w-8 px-0"
                 disabled={filters.page >= lastPage}
                 onClick={() => setFilters((f) => ({ ...f, page: f.page + 1 }))}
               >
-                Next
+                <Icon name="chevron" />
               </Button>
             </div>
           )}

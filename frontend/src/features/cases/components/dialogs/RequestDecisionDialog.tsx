@@ -24,7 +24,7 @@ export function RequestDecisionDialog({ caseId, open, onClose }: Props) {
       onClose={onClose}
       title="Needs an outside party"
       wide
-      description="The staff read this and arrange the outside party. The case waits on hold."
+      description="The case waits on hold."
     >
       <RequestForm caseId={caseId} onDone={onClose} />
     </Dialog>

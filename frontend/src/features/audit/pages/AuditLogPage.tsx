@@ -1,10 +1,13 @@
 import { useState } from 'react'
+import { ROLE_ICONS } from '@/features/accounts'
+import { TreePill } from '@/features/facilities'
 import {
   Button,
   controlClass,
   EmptyBlock,
   ErrorBlock,
   FilterSelect,
+  Icon,
   LoadingBlock,
   PageHeader,
 } from '@/shared/ui'
@@ -38,11 +41,7 @@ export function AuditLogPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Audit log"
-        description={
-          data
-            ? `${data.totalCount} recorded ${data.totalCount === 1 ? 'action' : 'actions'} match`
-            : undefined
-        }
+        description={data && <TreePill icon="log" value={data.totalCount} label="Actions" />}
       />
 
       {/* One 32px filter row (16/11): who, what, which action, then the day range. */}
@@ -87,7 +86,7 @@ export function AuditLogPage() {
             </option>
           ))}
         </FilterSelect>
-        <span className="text-muted ml-1">From</span>
+        <Icon name="calendar" className="text-muted ml-1" />
         <input
           type="date"
           aria-label="From"
@@ -95,7 +94,7 @@ export function AuditLogPage() {
           onChange={(e) => set({ from: e.target.value || undefined })}
           className={controlClass() + ' h-8 max-w-36'}
         />
-        <span className="text-muted">to</span>
+        <span className="text-muted">–</span>
         <input
           type="date"
           aria-label="To"
@@ -124,7 +123,7 @@ export function AuditLogPage() {
           onRetry={() => void rows.refetch()}
         />
       ) : data!.items.length === 0 ? (
-        <EmptyBlock>No recorded action matches these filters.</EmptyBlock>
+        <EmptyBlock>No action.</EmptyBlock>
       ) : (
         <>
           <ul className="flex flex-col">
@@ -133,23 +132,29 @@ export function AuditLogPage() {
             ))}
           </ul>
           {lastPage > 1 && (
-            <div className="flex items-center justify-end gap-2 text-sm">
-              <span className="text-muted tabular-nums">
-                Page {filters.page} of {lastPage}
-              </span>
+            <div className="flex items-center justify-end gap-1 text-sm">
               <Button
                 variant="ghost"
+                aria-label="Previous page"
+                title="Previous page"
+                className="w-8 px-0"
                 disabled={filters.page <= 1}
                 onClick={() => setFilters((f) => ({ ...f, page: f.page - 1 }))}
               >
-                Previous
+                <Icon name="back" />
               </Button>
+              <span className="text-muted tabular-nums">
+                {filters.page} / {lastPage}
+              </span>
               <Button
                 variant="ghost"
+                aria-label="Next page"
+                title="Next page"
+                className="w-8 px-0"
                 disabled={filters.page >= lastPage}
                 onClick={() => setFilters((f) => ({ ...f, page: f.page + 1 }))}
               >
-                Next
+                <Icon name="chevron" />
               </Button>
             </div>
           )}
@@ -171,18 +176,25 @@ function subject(row: AuditRow) {
 
 function AuditItem({ row }: { row: AuditRow }) {
   return (
-    <li className="border-rule border-b py-3 last:border-0">
-      <details>
-        <summary className="flex cursor-pointer list-none items-start justify-between gap-3 text-sm">
-          <span>
+    <li className="border-rule border-b py-2.5 last:border-0">
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm">
+          <span className="flex min-w-0 items-center gap-2">
             {/* a value the page does not know yet prints as sent instead of crashing the page */}
-            <span className="font-medium">{row.actorName}</span>{' '}
-            <span className="text-muted text-xs">
-              ({ROLE_LABELS[row.actorRole] ?? row.actorRole})
-            </span>{' '}
-            · {OPERATION_LABELS[row.operation] ?? row.operation}{' '}
-            {(TARGET_LABELS[row.targetType] ?? row.targetType).toLowerCase()}{' '}
-            <span className="font-mono text-xs">{subject(row)}</span>
+            <Icon
+              name="chevron"
+              className="text-muted size-3.5 transition-transform group-open:rotate-90"
+            />
+            <span title={ROLE_LABELS[row.actorRole] ?? row.actorRole} className="flex">
+              <Icon name={ROLE_ICONS[row.actorRole] ?? 'users'} className="text-muted" />
+              <span className="sr-only">{ROLE_LABELS[row.actorRole] ?? row.actorRole}</span>
+            </span>
+            <span className="min-w-0">
+              <span className="font-medium">{row.actorName}</span> ·{' '}
+              {OPERATION_LABELS[row.operation] ?? row.operation}{' '}
+              {(TARGET_LABELS[row.targetType] ?? row.targetType).toLowerCase()}{' '}
+              <span className="font-mono text-xs">{subject(row)}</span>
+            </span>
           </span>
           <span className="text-muted flex-none tabular-nums">
             {formatDateTime(row.occurredAt)}

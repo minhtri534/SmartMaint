@@ -47,11 +47,7 @@ export function ChangePasswordPage() {
       <h1 className="text-title font-semibold tracking-[-0.01em]">
         {forced ? 'Set your own password' : 'Change password'}
       </h1>
-      {forced && (
-        <p className="text-muted mt-1 text-sm">
-          You are using a temporary password. Choose a new one to continue.
-        </p>
-      )}
+      {forced && <p className="text-muted mt-1 text-sm">Temporary password: choose your own.</p>}
 
       <form onSubmit={onSubmit} noValidate className="mt-6 flex flex-col gap-4">
         {showGenericError && <Alert>{changePassword.error.message}</Alert>}
@@ -66,7 +62,7 @@ export function ChangePasswordPage() {
           label="New password"
           type="password"
           autoComplete="new-password"
-          hint="At least 8 characters, with an uppercase letter, a lowercase letter and a number."
+          hint="8+ characters · A–Z · a–z · 0–9"
           error={errors.newPassword?.message}
           {...register('newPassword')}
         />

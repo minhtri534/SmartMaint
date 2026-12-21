@@ -150,7 +150,7 @@ export function CaseActions({ caseDetail }: { caseDetail: CaseDetail }) {
         open={open === 'outsource'}
         onClose={onClose}
         title="Hand to an outside party"
-        description="Agree the job with the party outside the system first. The case waits on hold; mark the tasks they do in Tasks, then let the technician continue with Edit."
+        description="Agree the job with them first. The case waits on hold."
         confirmLabel="Hand over"
         loading={outsource.isPending}
         error={outsource.error?.message}
@@ -167,8 +167,8 @@ export function CaseActions({ caseDetail }: { caseDetail: CaseDetail }) {
         title="Cancel case"
         description={
           user?.role === 'customer'
-            ? 'You can cancel while the case is still waiting for review.'
-            : 'The customer and the technician (if any) are notified.'
+            ? 'Only while it waits for review.'
+            : 'The customer and the technician are told.'
         }
         label="Reason"
         confirmLabel="Cancel case"
@@ -180,7 +180,7 @@ export function CaseActions({ caseDetail }: { caseDetail: CaseDetail }) {
         open={open === 'decline'}
         onClose={onClose}
         title="Decline job"
-        description="The case goes back to the staff. Declines and reasons are visible to the manager."
+        description="The case goes back to the staff."
         label="Why can't you take it?"
         placeholder="e.g. Not my specialty / already fully booked today"
         confirmLabel="Decline"
@@ -192,7 +192,7 @@ export function CaseActions({ caseDetail }: { caseDetail: CaseDetail }) {
         open={open === 'report_not_fixed'}
         onClose={onClose}
         title="Still not fixed"
-        description="The staff of the building decide whether to reopen the case. You can do this within 7 days of closing."
+        description="Within 7 days of closing. The staff decide."
         label="What is still wrong?"
         placeholder="e.g. The AC blows warm air again since this morning."
         confirmLabel="Send"
@@ -203,7 +203,7 @@ export function CaseActions({ caseDetail }: { caseDetail: CaseDetail }) {
         open={open === 'reopen'}
         onClose={onClose}
         title="Reopen the case"
-        description="The same technician gets it back and must accept it again. The deadline starts over when work restarts."
+        description="Back to the same technician. The deadline starts over."
         label="Why is it reopened?"
         placeholder="e.g. The customer says the AC blows warm air again."
         confirmLabel="Reopen"
@@ -225,7 +225,7 @@ export function CaseActions({ caseDetail }: { caseDetail: CaseDetail }) {
         open={open === 'accept_not_fixed'}
         onClose={onClose}
         title="Reopen for the customer"
-        description="The same technician gets the case back and must accept it again. The deadline starts over when work restarts."
+        description="Back to the same technician. The deadline starts over."
         confirmLabel="Reopen"
         loading={acceptNotFixed.isPending}
         error={acceptNotFixed.error?.message}

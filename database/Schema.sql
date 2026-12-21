@@ -4438,3 +4438,277 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE rooms ADD kind character varying(32) NOT NULL DEFAULT 'leased';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE cases ADD affected_quantity integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE buildings ADD area_m2 numeric(10,2);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE buildings ADD basement_floors integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE buildings ADD stair_count integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE buildings ADD year_in_use integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE assets ADD install_date date;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE assets ADD model character varying(100);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE assets ADD photo_path character varying(300);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE assets ADD quantity integer NOT NULL DEFAULT 1;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE assets ADD serial_number character varying(100);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE assets ADD specs jsonb;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE assets ADD year_made integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_types ADD tracking character varying(32) NOT NULL DEFAULT 'item';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD area_m2 numeric(10,2);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD basement_floors integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD install_date date;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD model character varying(100);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD photo_path character varying(300);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD quantity integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD room_kind character varying(32);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD serial_number character varying(100);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD specs jsonb;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD stair_count integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD year_in_use integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_change_items ADD year_made integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE rooms ADD CONSTRAINT ck_rooms_kind CHECK (kind IN ('leased', 'common', 'technical'));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE buildings ADD CONSTRAINT ck_buildings_area_m2 CHECK (area_m2 IS NULL OR area_m2 > 0);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE buildings ADD CONSTRAINT ck_buildings_basement_floors CHECK (basement_floors IS NULL OR basement_floors BETWEEN 0 AND 10);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE buildings ADD CONSTRAINT ck_buildings_stair_count CHECK (stair_count IS NULL OR stair_count BETWEEN 0 AND 50);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE buildings ADD CONSTRAINT ck_buildings_year_in_use CHECK (year_in_use IS NULL OR year_in_use BETWEEN 1900 AND 2100);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE assets ADD CONSTRAINT ck_assets_quantity CHECK (quantity BETWEEN 1 AND 100000);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE assets ADD CONSTRAINT ck_assets_year_made CHECK (year_made IS NULL OR year_made BETWEEN 1950 AND 2100);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    ALTER TABLE asset_types ADD CONSTRAINT ck_asset_types_tracking CHECK (tracking IN ('item', 'bulk'));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221080443_AddAssetDetailsAndRoomKinds') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261221080443_AddAssetDetailsAndRoomKinds', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221085529_AddPlanAutoAddAssets') THEN
+    ALTER TABLE maintenance_work_order_assets ADD auto_added boolean NOT NULL DEFAULT FALSE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221085529_AddPlanAutoAddAssets') THEN
+    ALTER TABLE maintenance_plans ADD auto_add_assets boolean NOT NULL DEFAULT TRUE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261221085529_AddPlanAutoAddAssets') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261221085529_AddPlanAutoAddAssets', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+

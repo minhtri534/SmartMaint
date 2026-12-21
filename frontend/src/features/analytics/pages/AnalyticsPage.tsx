@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { caseDetailPath } from '@/app/paths'
+import { caseDetailPath, paths } from '@/app/paths'
 import { useAuth } from '@/features/auth'
 import {
   Alert,
@@ -10,13 +10,10 @@ import {
   ErrorBlock,
   FilterDate,
   FilterSelect,
-  Gauge,
-  KpiCard,
+  Icon,
   LoadingBlock,
-  MiniStat,
   PageHeader,
   PanelHeader,
-  PerformanceChart,
   Rise,
   Segmented,
   SortHeader,
@@ -24,15 +21,18 @@ import {
   Tabs,
   Dialog,
   DialogActions,
-  type KpiCardProps,
   type SortState,
 } from '@/shared/ui'
 import { errorText } from '@/lib/api-error'
-import { formatDate, formatDateTime, formatVnd } from '@/shared/utils/format'
+import { formatDateTime, formatVnd } from '@/shared/utils/format'
 import { AttentionList } from '../components/AttentionList'
 import { BarList } from '../components/Bars'
 import { ColumnChart } from '../components/ColumnChart'
-import { PieChart } from '../components/PieChart'
+import { KpiGrid } from '../components/KpiGrid'
+import { KpiPill } from '../components/KpiPill'
+import { ProblemAssets } from '../components/ProblemAssets'
+import { BuildingLeague, ThroughputArea } from '../components/TeamViz'
+import { WorkMix } from '../components/WorkMix'
 import { hours, minutes, percent } from '../format'
 import { useChart, useExport, useFailures, useOverview, useTechnicianStats } from '../hooks'
 import type {
@@ -83,16 +83,18 @@ export function AnalyticsPage() {
     to: params.get('to') || defaults.to,
     buildingId: params.get('building') ? Number(params.get('building')) : undefined,
   }
+  // Council 21/12: high level first, then one level down (people, assets, the action list), the trends last.
   const tabs: { value: Tab; label: string }[] = [
     { value: 'overview', label: 'Overview' },
+    // Technicians and Assets read manager-only endpoints.
     ...(isManager
       ? [
-          { value: 'charts' as const, label: 'Charts' },
           { value: 'technicians' as const, label: 'Technicians' },
+          { value: 'failures' as const, label: 'Assets' },
         ]
       : []),
-    { value: 'failures', label: 'Failures and assets' },
     { value: 'attention', label: 'Needs attention' },
+    ...(isManager ? [{ value: 'charts' as const, label: 'Trends' }] : []),
   ]
   const tab = tabs.find((t) => t.value === params.get('tab'))?.value ?? 'overview'
   const set = (patch: Record<string, string>) => {
@@ -116,7 +118,6 @@ export function AnalyticsPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Analytics"
-        description={`${formatDate(filters.from!)} – ${formatDate(filters.to!)}. Duplicates are not counted.`}
         actions={
           <>
             <div className="flex flex-wrap items-center gap-2">
@@ -175,7 +176,7 @@ export function AnalyticsPage() {
       {tab === 'technicians' && isManager && (
         <TechniciansTab filters={filters} sort={technicianSort} set={set} />
       )}
-      {tab === 'failures' && <FailuresTab filters={filters} />}
+      {tab === 'failures' && isManager && <FailuresTab filters={filters} />}
       {tab === 'attention' && <AttentionList />}
     </div>
   )
@@ -185,6 +186,7 @@ export function AnalyticsPage() {
 
 function OverviewTab({ filters, isManager }: { filters: AnalyticsFilters; isManager: boolean }) {
   const q = useOverview(filters)
+  const failures = useFailures(filters, isManager)
   if (q.isPending) return <LoadingBlock rows={6} />
   if (q.error)
     return (
@@ -197,207 +199,68 @@ function OverviewTab({ filters, isManager }: { filters: AnalyticsFilters; isMana
   // While a new period loads, the old numbers stay, dimmed.
   return (
     <div className={q.isPlaceholderData ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
-      <OverviewView o={q.data} isManager={isManager} />
+      <OverviewView o={q.data} isManager={isManager} failures={failures} />
     </div>
   )
-}
-
-const HELP = {
-  reported: 'Requests reported in the period. Duplicates are not counted.',
-  firstResponse:
-    "Average time from a report to the staff's first decision (approve or reject). For an emergency: from the moment it became one to the staff acknowledging it.",
-  resolution:
-    'Average time from the start of work (the technician sets In progress; an emergency: the moment it became one) to the technician reporting it done. Waiting before the work starts is not counted.',
-  onTime:
-    'Share of deadlines met: cases reported done by their deadline, out of those done in the period plus those still open whose deadline passed in the period.',
-  reopened: 'Share of the cases done in the period that were reopened at least once.',
-  rating: 'Average of the stars customers gave to the cases they rated in the period.',
-  declined: 'How many times technicians declined a job in the period.',
 }
 
 /**
- * Exported for the Manager home (MGR-01 uses the same numbers). Meeting note 18/11: totals and averages of the period,
- * no comparison with the one before; each tile explains itself behind its "?". `compact` keeps the ones the home shows.
+ * Council 21/12, comment 8: the same tiles as the Manager home (formulas in their tooltips), came in vs finished per
+ * week, planned vs reactive work, the buildings by SLA met and the assets that fail most. Duplicates are not counted.
  */
-export function KpiTiles({
+function OverviewView({
   o,
   isManager,
-  compact = false,
+  failures,
 }: {
   o: Overview
   isManager: boolean
-  compact?: boolean
+  failures: ReturnType<typeof useFailures>
 }) {
-  const c = o.current
-  const cards: (Omit<KpiCardProps, 'index'> & { full?: boolean })[] = [
-    { label: 'Reported', value: c.reported, icon: 'requests', hue: 'orange', help: HELP.reported },
-    {
-      label: 'First response',
-      value: minutes(c.avgFirstResponseMinutes),
-      icon: 'clock',
-      hue: 'blue',
-      hint: 'report → first decision',
-      help: HELP.firstResponse,
-    },
-    {
-      label: 'Resolution',
-      value: hours(c.avgResolutionHours),
-      icon: 'wrench',
-      hue: 'violet',
-      hint: 'start of work → done',
-      help: HELP.resolution,
-    },
-    {
-      label: 'On time',
-      value: percent(c.onTimeRate),
-      icon: 'checklist',
-      hue: 'green',
-      help: HELP.onTime,
-      full: true,
-    },
-    {
-      label: 'Reopened',
-      value: percent(c.reopenRate),
-      icon: 'swap',
-      hue: 'red',
-      help: HELP.reopened,
-      full: true,
-    },
-    ...(isManager
-      ? [
-          {
-            label: 'Rating',
-            value: c.avgRating === null ? '—' : `${c.avgRating.toFixed(1)} / 5`,
-            icon: 'users' as const,
-            hue: 'green' as const,
-            hint:
-              c.ratings === 0
-                ? 'no rating yet'
-                : `average stars of ${c.ratings} ${c.ratings === 1 ? 'rating' : 'ratings'}`,
-            help: HELP.rating,
-          },
-        ]
-      : []),
-    {
-      label: 'Jobs declined',
-      value: c.technicianDeclines,
-      icon: 'swap',
-      hue: 'blue',
-      hint: 'by technicians',
-      help: HELP.declined,
-    },
-  ]
-  const shown = compact ? cards.filter((k) => !k.full) : cards
-  return (
-    <div
-      className={
-        compact
-          ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 xl:grid-cols-5'
-          : 'grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4'
-      }
-    >
-      {shown.map(({ full: _full, ...k }, i) => (
-        <KpiCard key={k.label} index={i} {...k} />
-      ))}
-    </div>
-  )
-}
-
-function OverviewView({ o, isManager }: { o: Overview; isManager: boolean }) {
-  const holdTotal = o.holdTime.reduce((n, h) => n + h.totalHours, 0)
   return (
     <div className="flex flex-col gap-5">
-      <KpiTiles o={o} isManager={isManager} />
-
+      <KpiGrid o={o} isManager={isManager} />
       <div className="grid items-stretch gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Rise index={6}>
+        <Rise index={8}>
           <Card className="h-full">
-            <PanelHeader
-              title="Cases per week"
-              help="Each week of the period: the cases reported (bars) and the cases reported done (line)."
-            />
-            <PerformanceChart
-              data={o.weekly.map((w) => {
-                const label = new Date(w.weekStart).toLocaleDateString('en-GB', {
-                  day: 'numeric',
-                  month: 'short',
-                })
-                return { label, title: `Week of ${label}`, bar: w.reported, line: w.completed }
-              })}
-              barName="Reported"
-              lineName="Completed"
-            />
+            <PanelHeader title="Came in vs finished" />
+            <ThroughputArea weekly={o.weekly} />
           </Card>
         </Rise>
-        <Rise index={7}>
-          <Card className="flex h-full flex-col">
-            <PanelHeader title="On time" help={HELP.onTime} />
-            <div className="flex flex-1 items-center justify-center">
-              <Gauge value={o.current.onTimeRate} caption="finished by the deadline" />
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <MiniStat label="Completed" value={o.current.completed} />
-              <MiniStat label="Reopened" value={percent(o.current.reopenRate)} />
-            </div>
+        <Rise index={9}>
+          <Card className="h-full">
+            <PanelHeader title="Work mix" />
+            <WorkMix mix={o.mix} plannedRate={o.plannedRate} />
           </Card>
         </Rise>
       </div>
-
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className={isManager ? 'grid items-start gap-5 lg:grid-cols-2' : 'grid gap-5'}>
         <Card>
-          <PanelHeader
-            title="Time on hold"
-            help="Hours cases spent on hold in the period, by why they were put on hold."
-          />
-          {o.holdTime.length === 0 ? (
-            <EmptyBlock>No case was put on hold.</EmptyBlock>
-          ) : (
-            <PieChart
-              unit="hours on hold"
-              totalText={hours(holdTotal)}
-              slices={o.holdTime.map((h) => ({
-                key: h.reason,
-                label: `${h.reason} (${h.times}×)`,
-                value: h.totalHours,
-                valueText: hours(h.totalHours),
-              }))}
-            />
-          )}
+          <PanelHeader title="Buildings" />
+          <div className="-mr-2 max-h-[360px] overflow-y-auto pr-2">
+            <BuildingLeague buildings={o.byBuilding} />
+          </div>
         </Card>
-        <Card>
-          <PanelHeader
-            title="By building"
-            help="Reported and on time in the period; open and overdue are counted now."
-          />
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-border text-muted border-b text-xs">
-                <th className="h-9 pr-3 font-normal">Building</th>
-                <th className="h-9 pr-3 text-right font-normal">Reported</th>
-                <th className="h-9 pr-3 text-right font-normal">On time</th>
-                <th className="h-9 pr-3 text-right font-normal">Open</th>
-                <th className="h-9 text-right font-normal">Overdue</th>
-              </tr>
-            </thead>
-            <tbody className="tabular-nums">
-              {o.byBuilding.map((b) => (
-                <tr key={b.buildingId} className="border-rule border-b last:border-0">
-                  <td className="py-2.5 pr-3">{b.name}</td>
-                  <td className="py-2.5 pr-3 text-right">{b.reported}</td>
-                  <td className="py-2.5 pr-3 text-right">{percent(b.onTimeRate)}</td>
-                  <td className="py-2.5 pr-3 text-right">{b.openNow}</td>
-                  <td
-                    className={
-                      b.overdueNow > 0 ? 'text-negative py-2.5 text-right' : 'py-2.5 text-right'
-                    }
-                  >
-                    {b.overdueNow}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
+        {isManager && (
+          <Card>
+            <PanelHeader title="Problem assets" />
+            {failures.data ? (
+              <ProblemAssets
+                assets={failures.data.problemAssets}
+                limit={5}
+                moreTo={`${paths.analytics}?tab=failures`}
+              />
+            ) : failures.error ? (
+              <ErrorBlock
+                what="the assets"
+                message={errorText(failures.error)}
+                onRetry={() => void failures.refetch()}
+              />
+            ) : (
+              <LoadingBlock rows={3} />
+            )}
+          </Card>
+        )}
       </div>
     </div>
   )
@@ -405,44 +268,17 @@ function OverviewView({ o, isManager }: { o: Overview; isManager: boolean }) {
 
 // ----- Charts (meeting note 18/11) -----
 
-const TOPICS = {
-  cases: {
-    label: 'Cases',
-    metrics: [
-      ['CasesReported', 'Reported'],
-      ['CasesCompleted', 'Completed'],
-      ['CasesLate', 'Late'],
-    ],
-  },
-  technicians: {
-    label: 'Technicians',
-    metrics: [
-      ['TechnicianCompleted', 'Completed'],
-      ['TechnicianOnTime', 'On time'],
-      ['TechnicianLabourHours', 'Labour hours'],
-    ],
-  },
-  staff: {
-    label: 'Staff',
-    metrics: [
-      ['StaffDecisions', 'Requests decided'],
-      ['StaffFirstResponse', 'First response time'],
-    ],
-  },
-  costs: {
-    label: 'Costs',
-    metrics: [
-      ['CostTotal', 'By building'],
-      ['CostByFault', 'By fault category'],
-      // Leader 09/12: planned maintenance apart from incidents and emergencies.
-      ['CostByKind', 'By case kind'],
-    ],
-  },
-} as const satisfies Record<
-  string,
-  { label: string; metrics: readonly (readonly [ChartMetric, string])[] }
->
-type Topic = keyof typeof TOPICS
+/**
+ * Council 21/12: the trends a manager needs and the screens above do not already show (8 of the 11 old metrics
+ * repeated the tiles, the week chart or the technician table): SLA met, the backlog, and the costs three ways.
+ */
+const METRICS: readonly (readonly [ChartMetric, string])[] = [
+  ['SlaMet', 'SLA met'],
+  ['Backlog', 'Backlog'],
+  ['CostByKind', 'Cost by kind'],
+  ['CostTotal', 'Cost by building'],
+  ['CostByFault', 'Cost by fault'],
+]
 
 const STEPS: { value: ChartStep; label: string }[] = [
   { value: 'Day', label: 'Day' },
@@ -451,17 +287,14 @@ const STEPS: { value: ChartStep; label: string }[] = [
 ]
 
 interface ChartChoice {
-  topic: Topic
   metric: ChartMetric
   step: ChartStep
 }
 
 function chartChoiceOf(params: URLSearchParams): ChartChoice {
-  const topic = (Object.keys(TOPICS) as Topic[]).find((t) => t === params.get('topic')) ?? 'cases'
-  const metrics = TOPICS[topic].metrics as readonly (readonly [ChartMetric, string])[]
-  const metric = metrics.find(([m]) => m === params.get('metric'))?.[0] ?? metrics[0]![0]
+  const metric = METRICS.find(([m]) => m === params.get('metric'))?.[0] ?? METRICS[0]![0]
   const step = STEPS.find((s) => s.value === params.get('step'))?.value ?? 'Week'
-  return { topic, metric, step }
+  return { metric, step }
 }
 
 /** How one value of the chart reads, by its unit. */
@@ -493,8 +326,7 @@ function ChartsTab({
   set: (patch: Record<string, string>) => void
 }) {
   const q = useChart({ ...filters, metric: choice.metric, step: choice.step })
-  const metrics = TOPICS[choice.topic].metrics as readonly (readonly [ChartMetric, string])[]
-  const metricLabel = metrics.find(([m]) => m === choice.metric)?.[1] ?? ''
+  const metricLabel = METRICS.find(([m]) => m === choice.metric)?.[1] ?? ''
   // The window buttons set From – To.
   const windows = [
     { value: '1w', label: '1 week', range: () => rangeBack(0, 7) },
@@ -504,11 +336,6 @@ function ChartsTab({
 
   return (
     <div className="flex flex-col gap-4">
-      <Tabs
-        items={(Object.keys(TOPICS) as Topic[]).map((t) => ({ value: t, label: TOPICS[t].label }))}
-        value={choice.topic}
-        onChange={(t) => set({ topic: t, metric: '' })}
-      />
       <div className="flex flex-wrap items-center gap-2">
         <FilterSelect
           label="Show"
@@ -516,7 +343,7 @@ function ChartsTab({
           value={choice.metric}
           onChange={(e) => set({ metric: e.target.value })}
         >
-          {metrics.map(([m, label]) => (
+          {METRICS.map(([m, label]) => (
             <option key={m} value={m}>
               {label}
             </option>
@@ -560,10 +387,7 @@ function ChartsTab({
           }
         >
           <Card>
-            <PanelHeader
-              title={`${TOPICS[choice.topic].label}: ${metricLabel.toLowerCase()}`}
-              subtitle={`Each ${choice.step.toLowerCase()}, ${formatDate(q.data.period.from)} – ${formatDate(q.data.period.to)}`}
-            />
+            <PanelHeader title={metricLabel} />
             <ColumnChart
               axis={(v) => valueText(q.data.unit, v)}
               columns={q.data.points.map((p) => {
@@ -583,10 +407,7 @@ function ChartsTab({
             />
           </Card>
           <Card>
-            <PanelHeader
-              title={`By ${q.data.breakdownBy.toLowerCase()}`}
-              subtitle="The whole period"
-            />
+            <PanelHeader title={`By ${q.data.breakdownBy.toLowerCase()}`} />
             {q.data.breakdown.length === 0 ? (
               <EmptyBlock>Nothing in this period.</EmptyBlock>
             ) : (
@@ -609,23 +430,15 @@ function ChartsTab({
 
 // ----- ANA-02 -----
 
+// Council 21/12: avg time (= labour / completed) and reopened (inside first-time fix) are gone.
 type TechnicianKey =
-  | 'name'
-  | 'completed'
-  | 'avgTime'
-  | 'onTime'
-  | 'reopened'
-  | 'rating'
-  | 'labour'
-  | 'open'
-  | 'declined'
+  'name' | 'completed' | 'onTime' | 'firstTimeFix' | 'rating' | 'labour' | 'open' | 'declined'
 
 const TECHNICIAN_VALUES: Record<TechnicianKey, (t: TechnicianRow) => string | number | null> = {
   name: (t) => t.technician.fullName,
   completed: (t) => t.completed,
-  avgTime: (t) => t.avgCompletionHours,
   onTime: (t) => t.onTimeRate,
-  reopened: (t) => t.reopenRate,
+  firstTimeFix: (t) => t.firstTimeFixRate ?? null,
   rating: (t) => t.avgRating,
   labour: (t) => t.laborHours,
   open: (t) => t.openNow,
@@ -646,7 +459,6 @@ function DeclinesDialog({ row, onClose }: { row: TechnicianRow | null; onClose: 
       open={row !== null}
       onClose={onClose}
       title={row ? `Declines · ${row.technician.fullName} (${row.declines})` : 'Declines'}
-      description="Newest first, in the chosen period."
     >
       <ul className="divide-rule flex flex-col divide-y">
         {row?.declineList.map((d) => (
@@ -696,7 +508,7 @@ function TechniciansTab({
         onRetry={() => void q.refetch()}
       />
     )
-  if (q.data.length === 0) return <EmptyBlock>No technician worked in this period.</EmptyBlock>
+  if (q.data.length === 0) return <EmptyBlock>No technicians in this period.</EmptyBlock>
   const rows = sortRows(q.data, sort, TECHNICIAN_VALUES)
   const head = (key: TechnicianKey, label: string, align: 'left' | 'right' = 'right') => (
     <SortHeader sortKey={key} sort={sort} onSort={onSort} align={align} className="h-10">
@@ -708,51 +520,57 @@ function TechniciansTab({
       padding="none"
       className={'overflow-x-auto transition-opacity' + (q.isPlaceholderData ? ' opacity-60' : '')}
     >
-      <table className="w-full min-w-[760px] text-left text-sm">
+      <table className="w-full min-w-[640px] text-left text-sm">
         <thead>
           <tr className="border-border text-muted border-b text-xs [&>th:first-child]:pl-4">
             {head('name', 'Technician', 'left')}
             {head('completed', 'Completed')}
-            {head('avgTime', 'Avg time')}
-            {head('onTime', 'On time')}
-            {head('reopened', 'Reopened')}
+            {head('onTime', 'SLA met')}
+            {head('firstTimeFix', 'First-time fix')}
             {head('rating', 'Rating')}
             {head('labour', 'Labour')}
             {head('open', 'Open now')}
-            {head('declined', 'Declined')}
           </tr>
         </thead>
         <tbody className="tabular-nums">
           {rows.map((t) => (
-            <tr key={t.technician.id} className="border-rule border-b align-top last:border-0">
+            <tr key={t.technician.id} className="border-rule border-b last:border-0">
               <td className="px-4 py-3">
-                {t.technician.fullName}
-                {t.fewCases && (
-                  <div className="text-muted text-xs">Under 5 cases: not reliable yet</div>
-                )}
+                <span className="flex items-center gap-2">
+                  <span className="min-w-0 truncate">{t.technician.fullName}</span>
+                  {t.fewCases && (
+                    <span
+                      role="img"
+                      aria-label="Under 5 cases: the rates are not reliable yet"
+                      title="Under 5 cases: the rates are not reliable yet"
+                    >
+                      <Icon name="info" className="text-muted size-4" />
+                    </span>
+                  )}
+                  {/* Leader 09/12: the reasons open from the count; council 21/12: as a pill. */}
+                  {t.declines > 0 && (
+                    <button
+                      type="button"
+                      className="rounded-full"
+                      aria-label={`Show the ${t.declines} declines of ${t.technician.fullName}`}
+                      onClick={() => setOpened(t)}
+                    >
+                      <KpiPill
+                        icon="swap"
+                        value={t.declines}
+                        tone={t.declines >= 3 ? 'warn' : 'neutral'}
+                        label={`${t.declines} jobs declined`}
+                      />
+                    </button>
+                  )}
+                </span>
               </td>
               <td className="py-3 pr-4 text-right">{t.completed}</td>
-              <td className="py-3 pr-4 text-right">{hours(t.avgCompletionHours)}</td>
               <td className="py-3 pr-4 text-right">{percent(t.onTimeRate)}</td>
-              <td className="py-3 pr-4 text-right">{percent(t.reopenRate)}</td>
-              <td className="py-3 pr-4 text-right">{t.avgRating ?? '—'}</td>
+              <td className="py-3 pr-4 text-right">{percent(t.firstTimeFixRate ?? null)}</td>
+              <td className="py-3 pr-4 text-right">{t.avgRating?.toFixed(1) ?? '—'}</td>
               <td className="py-3 pr-4 text-right">{t.laborHours} h</td>
               <td className="py-3 pr-4 text-right">{t.openNow}</td>
-              <td className="py-3 pr-4 text-right">
-                {/* Leader 09/12: the reasons open from the count instead of sitting under it. */}
-                {t.declines > 0 ? (
-                  <button
-                    type="button"
-                    className="underline underline-offset-2"
-                    aria-label={`Show the ${t.declines} declines of ${t.technician.fullName}`}
-                    onClick={() => setOpened(t)}
-                  >
-                    {t.declines}
-                  </button>
-                ) : (
-                  t.declines
-                )}
-              </td>
             </tr>
           ))}
         </tbody>
@@ -769,86 +587,35 @@ function FailuresTab({ filters }: { filters: AnalyticsFilters }) {
   if (q.isPending) return <LoadingBlock rows={5} />
   if (q.error)
     return (
-      <ErrorBlock
-        what="the failures"
-        message={errorText(q.error)}
-        onRetry={() => void q.refetch()}
-      />
+      <ErrorBlock what="the assets" message={errorText(q.error)} onRetry={() => void q.refetch()} />
     )
   const f = q.data
   return (
     <div
       className={
-        'flex flex-col gap-5 transition-opacity' + (q.isPlaceholderData ? ' opacity-60' : '')
+        'grid items-start gap-5 transition-opacity lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]' +
+        (q.isPlaceholderData ? ' opacity-60' : '')
       }
     >
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card>
-          <PanelHeader
-            title="By fault category"
-            help="Cases reported in the period, split by fault category. Rejected and cancelled cases are not counted."
-          />
-          {f.byServiceType.length === 0 ? (
-            <EmptyBlock>No case in this period.</EmptyBlock>
-          ) : (
-            <PieChart
-              unit="cases"
-              slices={f.byServiceType.map((s) => ({
-                key: s.id,
-                label: s.name,
-                value: s.cases,
-              }))}
-            />
-          )}
-        </Card>
-        <Card>
-          <PanelHeader
-            title="By asset type"
-            help="The same cases, split by the type of the asset that had the problem."
-          />
-          {f.byAssetType.length === 0 ? (
-            <EmptyBlock>No case in this period.</EmptyBlock>
-          ) : (
-            <PieChart
-              unit="cases"
-              slices={f.byAssetType.map((g) => ({ key: g.group, label: g.group, value: g.cases }))}
-            />
-          )}
-        </Card>
-      </div>
       <Card>
-        <PanelHeader title="Problem assets" subtitle="Most repaired first" />
-        {f.problemAssets.length === 0 ? (
-          <EmptyBlock>No asset was repaired in this period.</EmptyBlock>
+        <PanelHeader title="By fault" />
+        {f.byServiceType.length === 0 ? (
+          <EmptyBlock>No case in this period.</EmptyBlock>
         ) : (
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-border text-muted border-b text-xs">
-                <th className="h-9 pr-4 font-normal">Asset</th>
-                <th className="h-9 pr-4 text-right font-normal">Repairs</th>
-                <th className="h-9 pr-4 text-right font-normal">Last 30 days</th>
-                <th className="hidden h-9 text-right font-normal md:table-cell">Warranty</th>
-              </tr>
-            </thead>
-            <tbody className="tabular-nums">
-              {f.problemAssets.map((a) => (
-                <tr key={a.id} className="border-rule border-b align-top last:border-0">
-                  <td className="py-2.5 pr-4">
-                    {a.name}
-                    <div className="text-muted text-[13px]">
-                      {a.typeName} · {a.location}
-                    </div>
-                  </td>
-                  <td className="py-2.5 pr-4 text-right">{a.repairs}</td>
-                  <td className="py-2.5 pr-4 text-right">{a.repairsLast30Days}</td>
-                  <td className="hidden py-2.5 text-right md:table-cell">
-                    {a.underWarranty ? 'yes' : 'no'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <BarList
+            unit="cases"
+            rows={f.byServiceType.map((s) => ({
+              key: s.id,
+              label: s.name,
+              value: s.cases,
+              detail: s.avgResolutionHours === null ? undefined : hours(s.avgResolutionHours),
+            }))}
+          />
         )}
+      </Card>
+      <Card>
+        <PanelHeader title="Problem assets" />
+        <ProblemAssets assets={f.problemAssets} />
       </Card>
     </div>
   )

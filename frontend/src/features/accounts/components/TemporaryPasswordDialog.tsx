@@ -28,8 +28,8 @@ export function TemporaryPasswordDialog({ name, email, password, onClose }: Prop
       title={password ? 'Temporary password' : 'Temporary password sent'}
       description={
         password
-          ? `The e-mail could not be sent: give this password to ${name} yourself. They must change it the first time they sign in.`
-          : `${name} gets it at ${email}, with how to sign in. They must change it the first time they sign in.`
+          ? `E-mail failed: give it to ${name} yourself.`
+          : `Sent to ${email}. ${name} changes it at the first sign-in.`
       }
     >
       {password && (
@@ -40,7 +40,7 @@ export function TemporaryPasswordDialog({ name, email, password, onClose }: Prop
               {copied ? 'Copied' : 'Copy'}
             </Button>
           </div>
-          <Alert tone="notice">This is the only time the password is shown.</Alert>
+          <Alert tone="notice">Shown only once.</Alert>
         </>
       )}
       <DialogActions>

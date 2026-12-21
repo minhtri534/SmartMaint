@@ -21,6 +21,9 @@ public class Case : AuditableEntity
     public long? AssetId { get; set; }
     public Asset? Asset { get; set; }
 
+    /// <summary>NOT IN ERD v5 (council 21/12): for a lot (bulk asset), how many of it are broken.</summary>
+    public int? AffectedQuantity { get; set; }
+
     public long CategoryId { get; set; }
     public CaseCategory Category { get; set; } = null!;
 

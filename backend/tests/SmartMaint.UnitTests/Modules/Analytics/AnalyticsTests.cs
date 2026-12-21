@@ -391,7 +391,7 @@ public sealed class AnalyticsTests : CaseTestBase
         using var book = new XLWorkbook(new MemoryStream(content));
 
         Assert.EndsWith(".xlsx", name);
-        Assert.Equal(["Overview", "By building", "Time on hold", "Cases"], book.Worksheets.Select(w => w.Name));
+        Assert.Equal(["Overview", "By building", "Work mix", "Cases"], book.Worksheets.Select(w => w.Name));
         Assert.Equal("AC, room 501", book.Worksheet("Cases").Cell(2, 2).GetString());
         Assert.Equal("Pending", book.Worksheet("Cases").Cell(2, 8).GetString());
     }

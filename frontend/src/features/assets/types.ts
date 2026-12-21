@@ -1,3 +1,6 @@
+import type { AssetInfo, AssetTracking, RoomKind } from '@/features/asset-changes/types'
+import type { FrequencyUnit, PlanStatus } from '@/features/maintenance/types'
+
 /** Mirrors backend Modules/Assets/Dtos. ERD: Assets (+ NOT IN ERD v5 RetiredAt). */
 
 export interface AssetLocation {
@@ -7,6 +10,7 @@ export interface AssetLocation {
   roomId: number
   roomName: string
   floorId: number
+  roomKind: RoomKind
 }
 
 export interface AssetSummary {
@@ -24,6 +28,10 @@ export interface AssetSummary {
   hasCopyright: boolean
   retiredAt: string | null
   openCases: number
+  /** Council 21/12: a bulk type is kept as lots; quantity is 1 for an item. */
+  tracking: AssetTracking
+  quantity: number
+  info: AssetInfo | null
 }
 
 /** 'propose_change': staff of the building, put the asset in a change list (meeting note 18/11). */
@@ -49,6 +57,21 @@ export interface AssetDetail extends AssetSummary {
   repairsLast12Months: number
   frequentFailure: boolean
   allowedActions: AssetAction[]
+  /** Council 21/12: the maintenance plans it is on. Staff and managers only (absent / null for other roles). */
+  plans?: AssetPlan[] | null
+}
+
+/** A maintenance plan the asset is on; nextDueDate is empty while the plan waits for approval or after its end. */
+export interface AssetPlan {
+  planId: number
+  planName: string
+  status: PlanStatus
+  frequency: number
+  frequencyType: FrequencyUnit
+  nextDueDate: string | null
+  technicianName: string | null
+  /** It joined the plan on its own when it was approved. */
+  autoAdded: boolean
 }
 
 export interface AssetPage {

@@ -123,6 +123,20 @@ public class AssetChangeItem : AuditableEntity
     public bool? HasCopyright { get; set; }
     public DateOnly? WarrantyEndDate { get; set; }
 
+    // Council 21/12: the new building specs, room kind and asset details, carried until the line is applied.
+    public decimal? AreaM2 { get; set; }
+    public int? BasementFloors { get; set; }
+    public int? StairCount { get; set; }
+    public int? YearInUse { get; set; }
+    public RoomKind? RoomKind { get; set; }
+    public int? Quantity { get; set; }
+    public string? SerialNumber { get; set; }
+    public string? Model { get; set; }
+    public int? YearMade { get; set; }
+    public DateOnly? InstallDate { get; set; }
+    public string? PhotoPath { get; set; }
+    public List<AssetSpec> Specs { get; set; } = [];
+
     /// <summary>What the line changes, as it read when it was saved ("Floor 5 · 501 · AC 501"): kept after a delete.</summary>
     public string? TargetLabel { get; set; }
 }

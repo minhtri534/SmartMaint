@@ -105,6 +105,12 @@ internal sealed partial class CaseService(
             throw CaseErrors.FaultNotForAsset();
         }
 
+        // Council 21/12: a lot (bulk asset) records how many of it are broken; an item is always one.
+        if (request.AffectedQuantity is { } affected && (affected < 1 || affected > asset.Quantity))
+        {
+            throw CaseErrors.AffectedQuantityOutOfRange(asset.Quantity);
+        }
+
         // The customer's choice. Even an emergency waits in Pending until the staff approve it (meeting note 18/11).
         var urgency = request.Urgency ?? CasePriority.Normal;
         var priority = await db.PriorityLevels.SingleAsync(p => p.Code == urgency, cancellationToken);
@@ -115,6 +121,7 @@ internal sealed partial class CaseService(
             RequestingCustomerId = currentUser.Id,
             RoomId = room.Id,
             AssetId = asset.Id,
+            AffectedQuantity = asset.Quantity > 1 ? request.AffectedQuantity : null,
             CategoryId = category.Id,
             Title = request.Title.Trim(),
             Description = request.Description.Trim(),

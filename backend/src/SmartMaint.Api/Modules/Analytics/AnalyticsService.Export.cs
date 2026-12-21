@@ -27,22 +27,29 @@ internal sealed partial class AnalyticsService
                     Sheet(book, "Overview", ["Figure", "Value"],
                     [
                         ["Period", $"{period.From:yyyy-MM-dd} to {period.To:yyyy-MM-dd}"],
-                        ["Reported", k.Reported],
-                        ["Completed", k.Completed],
-                        ["Rejected", k.Rejected],
-                        ["Cancelled", k.Cancelled],
+                        ["Open now", o.Backlog.Open],
+                        ["Late now", o.Backlog.Late],
+                        [$"Open over {AgedAfterDays} days", o.Backlog.Aged],
+                        ["SLA met (%)", Percent(k.OnTimeRate)],
                         ["First response (minutes, report to first decision)", k.AvgFirstResponseMinutes],
-                        ["Resolution (hours, start of work to done)", k.AvgResolutionHours],
-                        ["On time (%)", Percent(k.OnTimeRate)],
-                        ["Reopened (%)", Percent(k.ReopenRate)],
+                        ["Emergency acknowledged (minutes)", o.Emergency.AvgAcknowledgeMinutes],
+                        ["MTTR (hours, start of work to done)", k.AvgResolutionHours],
+                        ["PM on time (%)", Percent(o.Preventive.OnTimeRate)],
+                        ["First-time fix (%)", Percent(k.FirstTimeFixRate)],
+                        ["Planned work (%)", Percent(o.PlannedRate)],
+                        ["Cost (VND)", o.CostTotal],
+                        ["Cost per work order (VND)", o.CostPerWorkOrder],
                         ["Average rating (stars)", k.AvgRating],
                         ["Ratings", k.Ratings],
-                        ["Jobs declined", k.TechnicianDeclines],
                     ]);
-                    Sheet(book, "By building", ["Building", "Reported", "Completed", "On time (%)", "Open now", "Overdue now"],
+                    Sheet(book, "By building", ["Building", "Reported", "Completed", "SLA met (%)", "Open now", "Late now"],
                         o.ByBuilding.Select(b => new object?[] { b.Name, b.Reported, b.Completed, Percent(b.OnTimeRate), b.OpenNow, b.OverdueNow }));
-                    Sheet(book, "Time on hold", ["Reason", "Times", "Total hours", "Average hours"],
-                        o.HoldTime.Select(h => new object?[] { h.Reason, h.Times, h.TotalHours, h.AvgHours }));
+                    Sheet(book, "Work mix", ["Kind", "Work orders completed"],
+                    [
+                        ["Preventive maintenance", o.Mix.Preventive],
+                        ["Incident", o.Mix.Incident],
+                        ["Emergency", o.Mix.Emergency],
+                    ]);
                     break;
                 }
 
@@ -62,10 +69,10 @@ internal sealed partial class AnalyticsService
                 {
                     var rows = SortTechnicians(await TechniciansAsync(query, cancellationToken), query.Sort, query.Descending);
                     Sheet(book, "Technicians",
-                        ["Technician", "Completed", "Avg hours", "On time (%)", "Reopened (%)", "Avg rating", "Labour hours", "Open now", "Declined"],
+                        ["Technician", "Completed", "SLA met (%)", "First-time fix (%)", "Avg rating", "Labour hours", "Open now", "Declined"],
                         rows.Select(t => new object?[]
                         {
-                            t.Technician.FullName, t.Completed, t.AvgCompletionHours, Percent(t.OnTimeRate), Percent(t.ReopenRate),
+                            t.Technician.FullName, t.Completed, Percent(t.OnTimeRate), Percent(t.FirstTimeFixRate),
                             t.AvgRating, t.LaborHours, t.OpenNow, t.Declines,
                         }));
                     break;
@@ -76,9 +83,11 @@ internal sealed partial class AnalyticsService
                     var f = await FailuresAsync(query, cancellationToken);
                     Sheet(book, "By fault category", ["Fault category", "Cases", "Avg resolution hours"],
                         f.ByServiceType.Select(s => new object?[] { s.Name, s.Cases, s.AvgResolutionHours }));
-                    Sheet(book, "By asset type", ["Asset type", "Cases"], f.ByAssetType.Select(g => new object?[] { g.Group, g.Cases }));
-                    Sheet(book, "Problem assets", ["Asset", "Location", "Type", "Repairs", "Repairs in 30 days", "Under warranty"],
-                        f.ProblemAssets.Select(a => new object?[] { a.Name, a.Location, a.TypeName, a.Repairs, a.RepairsLast30Days, a.UnderWarranty ? "yes" : "no" }));
+                    Sheet(book, "Problem assets", ["Asset", "Location", "Type", "Repairs", "Repairs in 30 days", "MTBF (days)", "Under warranty"],
+                        f.ProblemAssets.Select(a => new object?[]
+                        {
+                            a.Name, a.Location, a.TypeName, a.Repairs, a.RepairsLast30Days, a.MtbfDays, a.UnderWarranty ? "yes" : "no",
+                        }));
                     break;
                 }
 
@@ -121,6 +130,7 @@ internal sealed partial class AnalyticsService
             "avgTime" => t => t.AvgCompletionHours,
             "onTime" => t => t.OnTimeRate,
             "reopened" => t => t.ReopenRate,
+            "firstTimeFix" => t => t.FirstTimeFixRate,
             "rating" => t => t.AvgRating,
             "labour" => t => t.LaborHours,
             "open" => t => t.OpenNow,

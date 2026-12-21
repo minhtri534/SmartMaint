@@ -1,3 +1,4 @@
+using SmartMaint.Api.Entities.Buildings;
 using Microsoft.EntityFrameworkCore;
 using SmartMaint.Api.Common.Security;
 using SmartMaint.Api.Data;
@@ -121,7 +122,10 @@ internal sealed class MaintenancePlanService(
             throw MaintenanceErrors.StartInPast();
         }
 
-        var plan = new MaintenanceTrigger { StaffId = currentUser.Id, Status = TriggerStatus.PendingApproval };
+        var plan = new MaintenanceTrigger
+        {
+            StaffId = currentUser.Id, Status = TriggerStatus.PendingApproval, AutoAddAssets = request.AutoAddAssets ?? true,
+        };
         ApplyPlan(plan, request.Name, request.Description, request.StartDate, request.EndDate);
         var (buildingId, typeId) = await CheckTriggerAsync(plan, null, request.Trigger, cancellationToken);
         var trigger = new MaintenanceWorkOrderDetail();
@@ -142,10 +146,20 @@ internal sealed class MaintenancePlanService(
         var plan = await FindAsync(id, PlanAction.Edit, cancellationToken);
         var name = request.Name.Trim();
         var description = Clean(request.Description);
+        var autoAdd = request.AutoAddAssets ?? plan.AutoAddAssets;
+        var switchMoved = autoAdd != plan.AutoAddAssets;
+        plan.AutoAddAssets = autoAdd;
         if (name == plan.Name && description == plan.Description && request.StartDate == plan.StartDate
             && request.EndDate == plan.EndDate)
         {
-            return await GetAsync(id, cancellationToken); // nothing changed: keep the approval
+            // Nothing else changed: keep the approval. The auto-add switch alone needs none (council 21/12).
+            if (switchMoved)
+            {
+                Audit(plan, AuditOperation.Update, autoAdd ? "auto add on" : "auto add off");
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            return await GetAsync(id, cancellationToken);
         }
 
         CheckWindow(plan.Details, request.StartDate, request.EndDate);
@@ -392,11 +406,17 @@ internal sealed class MaintenancePlanService(
         var assetIds = request.Assets.Select(a => a.AssetId).Distinct().ToList();
         var assets = await db.Assets.AsNoTracking()
             .Where(a => assetIds.Contains(a.Id) && a.RetiredAt == null)
-            .Select(a => new { a.Id, a.TypeId, a.Room.Floor.BuildingId })
+            .Select(a => new { a.Id, a.TypeId, a.Room.Floor.BuildingId, a.Type.Tracking })
             .ToListAsync(cancellationToken);
         if (assets.Count != assetIds.Count)
         {
             throw MaintenanceErrors.UnknownAsset();
+        }
+
+        // Council 21/12: only assets tracked one by one are serviced on a plan; a lot (bulk) is repaired on a case.
+        if (assets.Any(a => a.Tracking == AssetTracking.Bulk))
+        {
+            throw Assets.AssetErrors.BulkInPlan();
         }
 
         var typeId = request.AssetTypeId ?? assets[0].TypeId;
@@ -566,7 +586,8 @@ internal sealed class MaintenancePlanService(
                     .Select(a => new PlanAssetResponse(
                         a.AssetId, a.Asset.Name, a.Asset.Room.RoomNumber,
                         a.Technician is null ? null : new PersonRef(a.Technician.Id, a.Technician.FullName),
-                        a.StartTime, a.EndTime, a.LastDueDate, MaintenanceSchedule.NextDue(a, d), a.Asset.IsRetired))
+                        a.StartTime, a.EndTime, a.LastDueDate, MaintenanceSchedule.NextDue(a, d), a.Asset.IsRetired,
+                        a.AutoAdded))
                     .ToList();
                 return new PlanTriggerResponse(
                     d.Id, d.AssetTypeId, d.AssetType.Name, d.ChecklistId, d.Checklist.Name, d.Checklist.Tasks.Count, d.EstimatedHours, d.PriorityLevel.Code,
@@ -587,6 +608,6 @@ internal sealed class MaintenancePlanService(
             p.ApprovingManager is null ? null : new PersonRef(p.ApprovingManager.Id, p.ApprovingManager.FullName),
             p.StartDate, p.EndDate,
             p.Description, p.RejectReason, p.CreatedAt, p.LastPaused, p.LastTriggered, p.ArchivedAt,
-            triggers, workOrders.Values.Sum(), AllowedActions(p));
+            triggers, workOrders.Values.Sum(), AllowedActions(p), p.AutoAddAssets);
     }
 }

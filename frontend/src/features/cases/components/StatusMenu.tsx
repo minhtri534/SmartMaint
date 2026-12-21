@@ -112,7 +112,7 @@ function CompleteDialog({
         <p className="text-muted mt-3 text-sm">
           {open_ > 0 && `${open_} ${open_ === 1 ? 'task is' : 'tasks are'} not done yet. `}
           {hours === 0 && 'No work hours recorded. '}
-          You can still go back and add them, or complete now.
+          Complete anyway?
         </p>
       )}
       {complete.error && (

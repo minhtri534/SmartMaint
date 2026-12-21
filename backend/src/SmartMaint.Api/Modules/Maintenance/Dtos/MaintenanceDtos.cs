@@ -47,12 +47,21 @@ public sealed record TriggerRequest(
     IReadOnlyList<TriggerAssetRequest> Assets,
     long? AssetTypeId = null);
 
-/// <summary>PM-02, the plan itself. Its end date (empty = no end) is the end of every trigger; moving it extends.</summary>
-public sealed record PlanRequest(string Name, string? Description, DateOnly StartDate, DateOnly? EndDate);
+/// <summary>
+/// PM-02, the plan itself. Its end date (empty = no end) is the end of every trigger; moving it extends.
+/// <see cref="AutoAddAssets"/> (council 21/12): new assets of its types join it by themselves; empty = keep as it is.
+/// Turning it on or off alone keeps the approval.
+/// </summary>
+public sealed record PlanRequest(
+    string Name, string? Description, DateOnly StartDate, DateOnly? EndDate, bool? AutoAddAssets = null);
 
-/// <summary>PM-02, a new plan: the plan and its first trigger (a plan always has one, it gives the plan's building).</summary>
+/// <summary>
+/// PM-02, a new plan: the plan and its first trigger (a plan always has one, it gives the plan's building).
+/// <see cref="AutoAddAssets"/>: empty = on.
+/// </summary>
 public sealed record NewPlanRequest(
-    string Name, string? Description, DateOnly StartDate, DateOnly? EndDate, TriggerRequest Trigger);
+    string Name, string? Description, DateOnly StartDate, DateOnly? EndDate, TriggerRequest Trigger,
+    bool? AutoAddAssets = null);
 
 public sealed record RejectPlanRequest(string Reason);
 
@@ -80,7 +89,8 @@ public sealed record PlanAssetResponse(
     DateOnly? EndDate,
     DateOnly? LastDueDate,
     DateOnly? NextDueDate,
-    bool IsRetired);
+    bool IsRetired,
+    bool AutoAdded = false);
 
 /// <summary>One trigger of a plan. Expired = the plan has an end date and no due day is left before it.</summary>
 public sealed record PlanTriggerResponse(
@@ -118,7 +128,8 @@ public record PlanSummaryResponse(
     PersonRef Staff,
     PersonRef? ApprovingManager,
     DateOnly StartDate,
-    DateOnly? EndDate);
+    DateOnly? EndDate,
+    bool AutoAddAssets = true);
 
 /// <summary>PM-03. The work orders are on their own tab (<see cref="PlanWorkOrderResponse"/>).</summary>
 public sealed record PlanDetailResponse(
@@ -143,10 +154,11 @@ public sealed record PlanDetailResponse(
     DateTimeOffset? ArchivedAt,
     IReadOnlyList<PlanTriggerResponse> Triggers,
     int WorkOrderCount,
-    IReadOnlyList<PlanAction> AllowedActions)
+    IReadOnlyList<PlanAction> AllowedActions,
+    bool AutoAddAssets = true)
     : PlanSummaryResponse(
         Id, Name, Status, Expired, Every, BuildingId, BuildingName, AssetCount, NextDueDate, Staff, ApprovingManager,
-        StartDate, EndDate);
+        StartDate, EndDate, AutoAddAssets);
 
 /// <summary>A work order the plan made (a case): the "Work orders" tab, newest due day first.</summary>
 public sealed record PlanWorkOrderResponse(

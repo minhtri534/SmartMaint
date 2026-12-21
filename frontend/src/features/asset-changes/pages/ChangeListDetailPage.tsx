@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate, useParams } from 'react-router'
-import { useFacilityTree } from '@/features/facilities'
+import { TreePill, useFacilityTree } from '@/features/facilities'
 import { assetChangeEditPath, assetDetailPath, paths } from '@/app/paths'
 import {
   Alert,
@@ -12,6 +12,8 @@ import {
   Dialog,
   DialogActions,
   ErrorBlock,
+  Icon,
+  type IconName,
   LinkButton,
   LoadingBlock,
   PageHeader,
@@ -37,7 +39,7 @@ export function ChangeListDetailPage() {
   if (list.error)
     return (
       <ErrorBlock
-        what="the change list"
+        what="the setup request"
         message={list.error.message}
         onRetry={() => void list.refetch()}
       />
@@ -50,22 +52,22 @@ type Confirm = 'submit' | 'withdraw' | 'approve' | 'delete'
 const CONFIRMS: Record<Confirm, { title: string; text: string; label: string }> = {
   submit: {
     title: 'Send for approval',
-    text: 'The managers of the buildings are told. You can no longer change the list unless a manager rejects it.',
+    text: 'The managers are told. Locked unless a manager rejects it.',
     label: 'Send',
   },
   withdraw: {
-    title: 'Take back change list',
-    text: 'The list goes back to Draft and the managers are told. You can change it, split it or send it again.',
+    title: 'Take back setup request',
+    text: 'Back to Draft; the managers are told.',
     label: 'Take back',
   },
   approve: {
-    title: 'Approve change list',
-    text: 'Every change is made now, all together. If one cannot be made, none is.',
+    title: 'Approve setup request',
+    text: 'All changes are made now, or none.',
     label: 'Approve',
   },
   delete: {
-    title: 'Delete change list',
-    text: 'The list and its lines are deleted. Nothing in the building changes.',
+    title: 'Delete setup request',
+    text: 'Nothing in the building changes.',
     label: 'Delete',
   },
 }
@@ -94,16 +96,18 @@ function ListView({ l }: { l: ChangeListDetail }) {
       <PageHeader
         above={
           <LinkButton variant="ghost" to={paths.assetChanges} className="-ml-3">
-            Asset changes
+            Setup requests
           </LinkButton>
         }
         title={l.title}
         description={
-          <>
-            <span className="font-mono">{l.code}</span> ·{' '}
-            {l.buildingNames.join(', ') || 'no building'} · {l.itemCount}{' '}
-            {l.itemCount === 1 ? 'change' : 'changes'} by {l.staff.fullName}
-          </>
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="text-ink font-mono text-xs">{l.code}</span>
+            <ChangeListStatusBadge status={l.status} />
+            <TreePill icon="building" value={l.buildingNames.join(', ') || '—'} label="Buildings" />
+            <TreePill icon="swap" value={l.itemCount} label="Changes" />
+            <TreePill icon="users" value={l.staff.fullName} label="Staff" />
+          </span>
         }
         actions={
           <>
@@ -114,81 +118,77 @@ function ListView({ l }: { l: ChangeListDetail }) {
             )}
             {can('reject') && (
               <Button variant="secondary" onClick={() => setRejecting(true)}>
-                Reject
+                <Icon name="close" /> Reject
               </Button>
             )}
             {can('edit') && (
               <LinkButton variant="secondary" to={assetChangeEditPath(l.id)}>
-                Edit
+                <Icon name="compose" /> Edit
               </LinkButton>
             )}
             {can('withdraw') && (
               <Button variant="secondary" onClick={() => open('withdraw')}>
-                Take back
+                <Icon name="back" /> Take back
               </Button>
             )}
             {can('submit') && (
               <Button variant="primary" disabled={problems > 0} onClick={() => open('submit')}>
-                Send for approval
+                <Icon name="send" /> Send
               </Button>
             )}
             {can('approve') && (
               <Button variant="primary" disabled={problems > 0} onClick={() => open('approve')}>
-                Approve
+                <Icon name="checkCircle" /> Approve
               </Button>
             )}
           </>
         }
       />
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <ChangeListStatusBadge status={l.status} />
-        {l.submittedAt && <span className="text-muted">Sent {formatDateTime(l.submittedAt)}</span>}
-        {l.reviewer && l.reviewedAt && (
-          <span className="text-muted">
-            {l.status === 'approved' ? 'Approved' : 'Rejected'} by {l.reviewer.fullName},{' '}
-            {formatDate(l.reviewedAt)}
-          </span>
-        )}
-      </div>
+      {(l.submittedAt || (l.reviewer && l.reviewedAt)) && (
+        <div className="text-muted flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          {l.submittedAt && (
+            <span className="flex items-center gap-1.5" title="Sent">
+              <Icon name="send" /> {formatDateTime(l.submittedAt)}
+            </span>
+          )}
+          {l.reviewer && l.reviewedAt && (
+            <span
+              className="flex items-center gap-1.5"
+              title={l.status === 'approved' ? 'Approved by' : 'Rejected by'}
+            >
+              <Icon name={l.status === 'approved' ? 'checkCircle' : 'close'} />
+              {l.reviewer.fullName}, {formatDate(l.reviewedAt)}
+            </span>
+          )}
+        </div>
+      )}
 
       {problems > 0 && (
         <Alert>
-          {problems} {problems === 1 ? 'change cannot' : 'changes cannot'} be made as the building
-          is now (see the lines marked below).{' '}
-          {can('edit') ? 'Edit the list to fix them.' : 'Reject the list so the staff fix it.'}
+          {problems} {problems === 1 ? 'change cannot' : 'changes cannot'} be made now.{' '}
+          {can('edit') ? 'Edit to fix.' : 'Reject so the staff fix it.'}
         </Alert>
       )}
       {l.status === 'rejected' && l.rejectReason && (
-        <Alert tone="notice">
-          Rejected: {l.rejectReason}
-          {can('edit') && ' Edit the list and send it again.'}
-        </Alert>
+        <Alert tone="notice">Rejected: {l.rejectReason}</Alert>
       )}
-      {l.status === 'draft' && (
-        <Alert tone="info">Draft: only you see it until you send it for approval.</Alert>
-      )}
-      {l.status === 'pending' && !can('approve') && (
-        <Alert tone="info">
-          Waiting for a manager of {l.buildingNames.join(', ')}.
-          {can('withdraw') &&
-            ' If no manager looks after all of these buildings, take the list back and send one list per building.'}
-        </Alert>
-      )}
-      {l.status === 'approved' && (
-        <Alert tone="info">Approved: every change below is in place.</Alert>
+      {l.status === 'draft' && <Alert tone="info">Only you see this draft.</Alert>}
+      {l.status === 'pending' && !can('approve') && can('withdraw') && (
+        <Alert tone="info">No manager for all of these buildings? Take it back and split it.</Alert>
       )}
       {l.note && (
-        <div className="text-sm">
-          <div className="text-muted mb-1 text-xs">Note</div>
-          <p className="whitespace-pre-line">{l.note}</p>
-        </div>
+        <p className="flex items-start gap-2 text-sm whitespace-pre-line">
+          <Icon name="chat" className="text-muted mt-0.5" />
+          <span className="sr-only">Note:</span>
+          {l.note}
+        </p>
       )}
 
       <Tabs
         items={[
-          { value: 'tree', label: 'On the tree' },
-          { value: 'lines', label: 'All changes', count: l.items.length },
+          { value: 'tree', label: 'Tree' },
+          { value: 'lines', label: 'Changes', count: l.items.length },
         ]}
         value={view}
         onChange={setView}
@@ -236,8 +236,8 @@ function ListView({ l }: { l: ChangeListDetail }) {
         <Dialog
           open
           onClose={() => setRejecting(false)}
-          title="Reject change list"
-          description="The staff member reads your reason, fixes the list and sends it again."
+          title="Reject setup request"
+          description="The staff fix it and send it again."
         >
           <RejectForm listId={l.id} onDone={() => setRejecting(false)} />
         </Dialog>
@@ -273,21 +273,34 @@ function ItemRow({
             ? (i.name ?? '')
             : (i.targetLabel ?? 'Deleted since')
   const moved = i.kind === 'edit_asset' && (parent || (i.at && i.roomId !== i.at.roomId))
-  const details = [
+  const details: { icon: IconName; value: string; label: string }[] = []
+  const add = (ok: unknown, icon: IconName, value: string, label: string) => {
+    if (ok) details.push({ icon, value, label })
+  }
+  add(
     (i.kind === 'add_floor' || i.kind === 'add_room' || i.kind === 'add_asset') && where,
-    (i.kind === 'add_building' || i.kind === 'edit_building') && `Address: ${i.address ?? 'none'}`,
-    i.kind === 'edit_building' && `Name: ${i.name}`,
-    (i.kind === 'rename_floor' || i.kind === 'rename_room') && `New name: ${i.name}`,
-    i.kind === 'edit_asset' && i.name && `Name: ${i.name}`,
-    moved && (parent ? `Moves ${where}` : 'Moves to another room (see the tree)'),
-    isAsset && i.typeName && `Type: ${i.typeName}`,
-    isAsset && `Maker: ${i.manufacturerName ?? 'unknown'}`,
-    isAsset && `Warranty: ${i.warrantyEndDate ? formatDate(i.warrantyEndDate) : 'none'}`,
-    isAsset && i.hasCopyright && 'Copyrighted',
-  ].filter(Boolean)
+    'pin',
+    where || '',
+    'Where',
+  )
+  add(i.kind === 'add_building' || i.kind === 'edit_building', 'pin', i.address ?? '—', 'Address')
+  add(i.kind === 'edit_building', 'building', i.name ?? '', 'Name')
+  add(i.kind === 'rename_floor' || i.kind === 'rename_room', 'compose', i.name ?? '', 'New name')
+  add(i.kind === 'edit_asset' && i.name, 'compose', i.name ?? '', 'Name')
+  add(moved, 'swap', parent ? (where ?? '') : 'Another room', 'Moves')
+  add(isAsset && i.typeName, 'box', i.typeName ?? '', 'Type')
+  add(isAsset && (i.quantity ?? 1) > 1, 'layers', `×${i.quantity}`, 'Lot')
+  add(isAsset, 'truck', i.manufacturerName ?? '—', 'Maker')
+  add(
+    isAsset && i.warrantyEndDate,
+    'shield',
+    i.warrantyEndDate ? formatDate(i.warrantyEndDate) : '',
+    'Warranty until',
+  )
+  add(isAsset && i.hasCopyright, 'key', 'Maker only', 'Copyrighted')
 
   return (
-    <li className="border-rule flex gap-4 border-b px-5 py-4 last:border-0">
+    <li className="border-rule flex gap-4 border-b px-5 py-3 last:border-0">
       <span className="text-muted w-6 flex-none pt-0.5 text-right text-sm tabular-nums">
         {i.position}.
       </span>
@@ -315,7 +328,13 @@ function ItemRow({
             <span className="font-medium">{what}</span>
           )}
         </div>
-        {details.length > 0 && <p className="text-muted text-[13px]">{details.join(' · ')}</p>}
+        {details.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {details.map((d) => (
+              <TreePill key={d.label} icon={d.icon} value={d.value} label={d.label} />
+            ))}
+          </div>
+        )}
         {i.problem && <p className="text-negative text-[13px]">{i.problem}</p>}
       </div>
     </li>
@@ -340,7 +359,7 @@ function RejectForm({ listId, onDone }: { listId: number; onDone: () => void }) 
     >
       <TextArea
         label="Reason *"
-        placeholder="e.g. Room 503 is called 5-03 on the floor plans."
+        placeholder="e.g. Room 503 is 5-03 on the plans."
         rows={3}
         error={errors.reason?.message}
         {...register('reason')}

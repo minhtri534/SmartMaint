@@ -204,15 +204,35 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("has_copyright");
 
+                    b.Property<DateOnly?>("InstallDate")
+                        .HasColumnType("date")
+                        .HasColumnName("install_date");
+
                     b.Property<long?>("ManufacturerId")
                         .HasColumnType("bigint")
                         .HasColumnName("manufacturer_id");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("model");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
                         .HasColumnName("name");
+
+                    b.Property<string>("PhotoPath")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("photo_path");
+
+                    b.Property<int>("Quantity")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("quantity");
 
                     b.Property<DateTimeOffset?>("RetiredAt")
                         .HasColumnType("timestamp with time zone")
@@ -221,6 +241,11 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Property<long>("RoomId")
                         .HasColumnType("bigint")
                         .HasColumnName("room_id");
+
+                    b.Property<string>("SerialNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("serial_number");
 
                     b.Property<long>("TypeId")
                         .HasColumnType("bigint")
@@ -236,6 +261,10 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("warranty_end_date");
 
+                    b.Property<int?>("YearMade")
+                        .HasColumnType("integer")
+                        .HasColumnName("year_made");
+
                     b.HasKey("Id")
                         .HasName("pk_assets");
 
@@ -250,7 +279,12 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasDatabaseName("ix_assets_room_id_name")
                         .HasFilter("retired_at IS NULL");
 
-                    b.ToTable("assets", (string)null);
+                    b.ToTable("assets", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_assets_quantity", "quantity BETWEEN 1 AND 100000");
+
+                            t.HasCheckConstraint("ck_assets_year_made", "year_made IS NULL OR year_made BETWEEN 1950 AND 2100");
+                        });
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Buildings.AssetCategory", b =>
@@ -315,9 +349,18 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("address");
 
+                    b.Property<decimal?>("AreaM2")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("area_m2");
+
                     b.Property<long?>("AssetId")
                         .HasColumnType("bigint")
                         .HasColumnName("asset_id");
+
+                    b.Property<int?>("BasementFloors")
+                        .HasColumnType("integer")
+                        .HasColumnName("basement_floors");
 
                     b.Property<long?>("BuildingId")
                         .HasColumnType("bigint")
@@ -336,6 +379,10 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Property<bool?>("HasCopyright")
                         .HasColumnType("boolean")
                         .HasColumnName("has_copyright");
+
+                    b.Property<DateOnly?>("InstallDate")
+                        .HasColumnType("date")
+                        .HasColumnName("install_date");
 
                     b.Property<string>("Key")
                         .IsRequired()
@@ -357,6 +404,11 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("manufacturer_id");
 
+                    b.Property<string>("Model")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("model");
+
                     b.Property<string>("Name")
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
@@ -367,13 +419,36 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("parent_key");
 
+                    b.Property<string>("PhotoPath")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("photo_path");
+
                     b.Property<int>("Position")
                         .HasColumnType("integer")
                         .HasColumnName("position");
 
+                    b.Property<int?>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
                     b.Property<long?>("RoomId")
                         .HasColumnType("bigint")
                         .HasColumnName("room_id");
+
+                    b.Property<string>("RoomKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("room_kind");
+
+                    b.Property<string>("SerialNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("serial_number");
+
+                    b.Property<int?>("StairCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("stair_count");
 
                     b.Property<string>("TargetLabel")
                         .HasMaxLength(300)
@@ -393,6 +468,14 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Property<DateOnly?>("WarrantyEndDate")
                         .HasColumnType("date")
                         .HasColumnName("warranty_end_date");
+
+                    b.Property<int?>("YearInUse")
+                        .HasColumnType("integer")
+                        .HasColumnName("year_in_use");
+
+                    b.Property<int?>("YearMade")
+                        .HasColumnType("integer")
+                        .HasColumnName("year_made");
 
                     b.HasKey("Id")
                         .HasName("pk_asset_change_items");
@@ -535,6 +618,14 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<string>("Tracking")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("item")
+                        .HasColumnName("tracking");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -551,7 +642,10 @@ namespace SmartMaint.Api.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_asset_types_code");
 
-                    b.ToTable("asset_types", (string)null);
+                    b.ToTable("asset_types", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_asset_types_tracking", "tracking IN ('item', 'bulk')");
+                        });
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Buildings.Building", b =>
@@ -567,6 +661,15 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("address");
+
+                    b.Property<decimal?>("AreaM2")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("area_m2");
+
+                    b.Property<int?>("BasementFloors")
+                        .HasColumnType("integer")
+                        .HasColumnName("basement_floors");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -584,11 +687,19 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<int?>("StairCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("stair_count");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<int?>("YearInUse")
+                        .HasColumnType("integer")
+                        .HasColumnName("year_in_use");
 
                     b.HasKey("Id")
                         .HasName("pk_buildings");
@@ -598,7 +709,16 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasDatabaseName("ix_buildings_name")
                         .HasFilter("deleted_at IS NULL");
 
-                    b.ToTable("buildings", (string)null);
+                    b.ToTable("buildings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_buildings_area_m2", "area_m2 IS NULL OR area_m2 > 0");
+
+                            t.HasCheckConstraint("ck_buildings_basement_floors", "basement_floors IS NULL OR basement_floors BETWEEN 0 AND 10");
+
+                            t.HasCheckConstraint("ck_buildings_stair_count", "stair_count IS NULL OR stair_count BETWEEN 0 AND 50");
+
+                            t.HasCheckConstraint("ck_buildings_year_in_use", "year_in_use IS NULL OR year_in_use BETWEEN 1900 AND 2100");
+                        });
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Buildings.Floor", b =>
@@ -736,6 +856,14 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("floor_id");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("leased")
+                        .HasColumnName("kind");
+
                     b.Property<string>("RoomNumber")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -756,7 +884,10 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasDatabaseName("ix_rooms_floor_id_room_number")
                         .HasFilter("deleted_at IS NULL");
 
-                    b.ToTable("rooms", (string)null);
+                    b.ToTable("rooms", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_rooms_kind", "kind IN ('leased', 'common', 'technical')");
+                        });
                 });
 
             modelBuilder.Entity("SmartMaint.Api.Entities.Buildings.StaffBuildingAssignment", b =>
@@ -804,6 +935,10 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasPrecision(6, 2)
                         .HasColumnType("numeric(6,2)")
                         .HasColumnName("actual_completion_hours");
+
+                    b.Property<int?>("AffectedQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("affected_quantity");
 
                     b.Property<long?>("AssetId")
                         .HasColumnType("bigint")
@@ -2325,6 +2460,12 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("archived_at");
 
+                    b.Property<bool>("AutoAddAssets")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("auto_add_assets");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -2404,6 +2545,10 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Property<long>("AssetId")
                         .HasColumnType("bigint")
                         .HasColumnName("asset_id");
+
+                    b.Property<bool>("AutoAdded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("auto_added");
 
                     b.Property<DateOnly?>("EndTime")
                         .HasColumnType("date")
@@ -2726,9 +2871,38 @@ namespace SmartMaint.Api.Data.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_assets_asset_types_type_id");
 
+                    b.OwnsMany("SmartMaint.Api.Entities.Buildings.AssetSpec", "Specs", b1 =>
+                        {
+                            b1.Property<long>("AssetId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<string>("Value")
+                                .IsRequired();
+
+                            b1.HasKey("AssetId", "__synthesizedOrdinal")
+                                .HasName("pk_assets");
+
+                            b1.ToTable("assets");
+
+                            b1
+                                .ToJson("specs")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("AssetId")
+                                .HasConstraintName("fk_assets_assets_asset_id");
+                        });
+
                     b.Navigation("Manufacturer");
 
                     b.Navigation("Room");
+
+                    b.Navigation("Specs");
 
                     b.Navigation("Type");
                 });
@@ -2778,6 +2952,33 @@ namespace SmartMaint.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_asset_change_items_asset_types_type_id");
 
+                    b.OwnsMany("SmartMaint.Api.Entities.Buildings.AssetSpec", "Specs", b1 =>
+                        {
+                            b1.Property<long>("AssetChangeItemId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<string>("Value")
+                                .IsRequired();
+
+                            b1.HasKey("AssetChangeItemId", "__synthesizedOrdinal")
+                                .HasName("pk_asset_change_items");
+
+                            b1.ToTable("asset_change_items");
+
+                            b1
+                                .ToJson("specs")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("AssetChangeItemId")
+                                .HasConstraintName("fk_asset_change_items_asset_change_items_asset_change_item_id");
+                        });
+
                     b.Navigation("Asset");
 
                     b.Navigation("Building");
@@ -2789,6 +2990,8 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Navigation("Manufacturer");
 
                     b.Navigation("Room");
+
+                    b.Navigation("Specs");
 
                     b.Navigation("Type");
                 });
