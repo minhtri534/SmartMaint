@@ -48,6 +48,12 @@ const PATHS = {
   pin: 'M12 21s6-5.4 6-10.5a6 6 0 0 0-12 0C6 15.6 12 21 12 21z M12 12.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   arrowRight: 'M5 12h14 M13 6l6 6-6 6',
   trendUp: 'M4 16l6-6 4 4 6-6 M14 8h6v6',
+  // Council 21/12: the manager KPI tiles.
+  star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z',
+  target: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 12h.01',
+  checkCircle: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8.5 12.5l2.3 2.3 4.7-5',
+  shieldCheck: 'M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z M9 12l2 2 4-4',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 11v5 M12 8h.01',
   money: 'M4 7h16v10H4z M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M7 10v.01 M17 14v.01',
   // Council 21/12: the building tree shows icons and numbers instead of words.
   layers: 'M12 3l9 5-9 5-9-5z M3 13l9 5 9-5',

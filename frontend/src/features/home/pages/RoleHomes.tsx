@@ -1,7 +1,17 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { caseDetailPath, paths } from '@/app/paths'
-import { AttentionList, KpiTiles, useOverview } from '@/features/analytics'
+import {
+  AttentionList,
+  BuildingLeague,
+  KpiGrid,
+  KpiPill,
+  ProblemAssets,
+  ThroughputArea,
+  useFailures,
+  useOverview,
+  WorkMix,
+} from '@/features/analytics'
 import {
   FINAL_STATUSES,
   isOverdue,
@@ -15,19 +25,17 @@ import {
   CardHeader,
   EmptyBlock,
   ErrorBlock,
-  Gauge,
   KpiCard,
   LinkButton,
   LoadingBlock,
-  MiniStat,
   PageHeader,
   PanelHeader,
   Rise,
+  Segmented,
 } from '@/shared/ui'
-import { formatDate, formatDateTime, formatRelative } from '@/shared/utils/format'
+import { formatDateTime, formatRelative } from '@/shared/utils/format'
 import { BuildingFloors } from '../components/BuildingFloors'
 import { BreakdownDonut, RequestTracker } from '../components/CustomerViz'
-import { BuildingLeague, EmergencyResponse, ThroughputArea } from '../components/ManagerViz'
 import { CasePipeline, UrgencyMix } from '../components/StaffViz'
 import { DeadlineRings, WeekPlanner } from '../components/TechnicianViz'
 
@@ -37,7 +45,7 @@ import { DeadlineRings, WeekPlanner } from '../components/TechnicianViz'
  *   Customer   — "where is my request?"            → a parcel-style tracker per open request, what breaks most
  *   Technician — "what do I do this week?"         → a 7-day planner and the deadlines running out
  *   Staff      — "where is the work stuck?"        → the case pipeline by stage, the urgency mix, the floor map
- *   Manager    — "is the team keeping up?"         → KPIs, throughput in vs out, building league, emergency speed
+ *   Manager    — "is the team keeping up?"         → KPI tiles, came in vs finished, work mix, buildings, problem assets
  * Every number links to the list behind it. Counts come from the cases the role may see; trends and on-time rates
  * from the F6 analytics (same definitions). The page title stays a noun with a finding under it.
  */
@@ -420,118 +428,111 @@ export function StaffHome() {
 // ----- MGR-01 -----
 
 /** Manager: "Is the team keeping up, and where not?" Read only (BR-12). */
+type HomePeriod = '7' | '30' | '90'
+
+const HOME_PERIODS: { value: HomePeriod; label: string }[] = [
+  { value: '7', label: '7 d' },
+  { value: '30', label: '30 d' },
+  { value: '90', label: '90 d' },
+]
+
+/**
+ * Council 21/12, comment 8: the KPIs a maintenance manager reads (SMRP / FM practice), one period chip for all of them
+ * (open and late are counted now), few words: tiles, came in vs finished, the work mix, the buildings, the assets that
+ * fail most, what needs attention.
+ */
 export function ManagerHome() {
-  // Both ranges are fixed when the page opens (no clock reads while rendering).
-  const [week] = useState(() => ({ from: localDate(-6), to: localDate(0) }))
-  // The weekly points start on a Monday: begin 11 Mondays before this week's, so the chart holds exactly 12 weeks.
-  const [quarter] = useState(() => ({
-    from: localDate(-(((new Date().getDay() + 6) % 7) + 77)),
-    to: localDate(0),
+  // The ranges are fixed when the page opens (no clock reads while rendering).
+  const [ranges] = useState(() => ({
+    '7': { from: localDate(-6), to: localDate(0) },
+    '30': { from: localDate(-29), to: localDate(0) },
+    '90': { from: localDate(-89), to: localDate(0) },
+    // The weekly points start on a Monday: begin 11 Mondays before this week's, so the chart holds exactly 12 weeks.
+    weeks: { from: localDate(-(((new Date().getDay() + 6) % 7) + 77)), to: localDate(0) },
   }))
-  const last7 = useOverview(week)
-  const last12w = useOverview(quarter)
-  const openNow = last7.data?.byBuilding.reduce((n, b) => n + b.openNow, 0) ?? 0
-  const overdueNow = last7.data?.byBuilding.reduce((n, b) => n + b.overdueNow, 0) ?? 0
+  const [period, setPeriod] = useState<HomePeriod>('30')
+  const overview = useOverview(ranges[period])
+  const weeks = useOverview(ranges.weeks)
+  const failures = useFailures(ranges[period])
+  const o = overview.data
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        title="This week"
-        description={
-          last7.data &&
-          `${last7.data.current.reported} reported in the last 7 days; ${sentence(
-            [
-              [openNow, 'open now'],
-              [overdueNow, 'past the deadline'],
-            ],
-            'nothing open now.',
-          )}`
+        title="Overview"
+        actions={
+          <>
+            <Segmented label="Period" value={period} onChange={setPeriod} options={HOME_PERIODS} />
+            <LinkButton to={paths.analytics}>Full dashboard</LinkButton>
+          </>
         }
-        actions={<LinkButton to={paths.analytics}>See full dashboard</LinkButton>}
       />
-      {last7.isPending ? (
+      {overview.isPending ? (
         <LoadingBlock rows={2} />
-      ) : last7.error ? (
+      ) : overview.error ? (
         <ErrorBlock
           what="the numbers"
-          message={last7.error.message}
-          onRetry={() => void last7.refetch()}
+          message={overview.error.message}
+          onRetry={() => void overview.refetch()}
         />
       ) : (
-        <KpiTiles o={last7.data} isManager compact />
+        <div
+          className={
+            overview.isPlaceholderData ? 'opacity-60 transition-opacity' : 'transition-opacity'
+          }
+        >
+          <KpiGrid o={overview.data} isManager />
+        </div>
       )}
       <div className="grid items-stretch gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Rise index={4}>
+        <Rise index={8}>
           <Card className="h-full">
             <PanelHeader
-              title="Keeping up"
-              subtitle={`Last 12 weeks · ${formatDate(quarter.from)} – ${formatDate(quarter.to)}`}
-              help="Cases reported each week (came in) against cases reported done (finished). When more come in than are finished, the backlog grows."
+              title="Came in vs finished"
+              aside={<KpiPill icon="calendar" value="12 w" label="Last 12 weeks" />}
             />
-            {last12w.data ? (
-              <ThroughputArea weekly={last12w.data.weekly} />
-            ) : (
-              <LoadingBlock rows={4} />
-            )}
+            {weeks.data ? <ThroughputArea weekly={weeks.data.weekly} /> : <LoadingBlock rows={4} />}
           </Card>
         </Rise>
-        <Rise index={5}>
-          <Card className="flex h-full flex-col">
-            <PanelHeader
-              title="On time"
-              subtitle="Last 7 days"
-              help="Share of deadlines met: cases reported done by their deadline, out of those done in the 7 days plus those still open whose deadline passed in them. Open now and past deadline are counted at this moment."
-            />
-            <div className="flex flex-1 items-center justify-center">
-              <Gauge
-                value={last7.data?.current.onTimeRate ?? null}
-                caption="of the deadlines met"
-              />
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <MiniStat label="Open now" value={openNow} />
-              <MiniStat
-                label="Past deadline"
-                value={<span className={overdueNow > 0 ? 'text-negative' : ''}>{overdueNow}</span>}
-              />
-            </div>
+        <Rise index={9}>
+          <Card className="h-full">
+            <PanelHeader title="Work mix" />
+            {o ? <WorkMix mix={o.mix} plannedRate={o.plannedRate} /> : <LoadingBlock rows={3} />}
           </Card>
         </Rise>
       </div>
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Rise index={6}>
+        <Rise index={10}>
           <Card>
-            <PanelHeader
-              title="Buildings"
-              subtitle={`Ranked by on time · last 12 weeks, ${formatDate(quarter.from)} – ${formatDate(quarter.to)}`}
-              help="Each building's share of deadlines met in the last 12 weeks. Open and late are counted now. A long list scrolls inside the card."
-            />
-            {last12w.data ? (
+            <PanelHeader title="Buildings" />
+            {o ? (
               <div className="-mr-2 max-h-[360px] overflow-y-auto pr-2">
-                <BuildingLeague buildings={last12w.data.byBuilding} />
+                <BuildingLeague buildings={o.byBuilding} />
               </div>
             ) : (
               <LoadingBlock rows={3} />
             )}
           </Card>
         </Rise>
-        <Rise index={7}>
+        <Rise index={11}>
           <Card>
-            <PanelHeader
-              title="Emergency response"
-              subtitle={`Last 12 weeks · ${formatDate(quarter.from)} – ${formatDate(quarter.to)}`}
-              help="Average time from when a case became an emergency to the staff acknowledging it, and to the technician reporting it fixed."
-            />
-            {last12w.data ? (
-              <EmergencyResponse e={last12w.data.emergency} />
+            <PanelHeader title="Problem assets" />
+            {failures.data ? (
+              <ProblemAssets assets={failures.data.problemAssets} limit={5} />
+            ) : failures.error ? (
+              <ErrorBlock
+                what="the assets"
+                message={failures.error.message}
+                onRetry={() => void failures.refetch()}
+              />
             ) : (
               <LoadingBlock rows={3} />
             )}
           </Card>
         </Rise>
       </div>
-      <Rise index={8}>
-        <AttentionList limit={8} viewAll />
+      <Rise index={12}>
+        <AttentionList limit={5} viewAll />
       </Rise>
     </div>
   )

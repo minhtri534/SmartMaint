@@ -30,6 +30,8 @@ export interface KpiSet {
   /** How many ratings avgRating averages (managers only). */
   ratings: number
   technicianDeclines: number
+  /** Council 21/12: done and never reopened (nor a "not fixed" report accepted or waiting), of the done. */
+  firstTimeFixRate?: number | null
 }
 
 export interface Overview {
@@ -61,6 +63,15 @@ export interface Overview {
     openNow: number
     overdueNow: number
   }[]
+  /** Council 21/12, counted now: open work, past its deadline, open incidents older than 7 days. */
+  backlog: { open: number; late: number; aged: number }
+  /** Work orders completed in the period by kind. */
+  mix: { preventive: number; incident: number; emergency: number }
+  /** Preventive share of mix (planned vs reactive). */
+  plannedRate: number | null
+  /** Managers only (null for the staff). */
+  costTotal: number | null
+  costPerWorkOrder: number | null
 }
 
 /** ANA-02. fewCases: under 5 completed, the rates are not reliable yet. */
@@ -77,6 +88,7 @@ export interface TechnicianRow {
   /** Leader 09/12: every decline of the period, newest first (opened from the count). */
   declineList: DeclineItem[]
   fewCases: boolean
+  firstTimeFixRate?: number | null
 }
 
 export interface DeclineItem {
@@ -99,6 +111,8 @@ export interface Failures {
     repairs: number
     repairsLast30Days: number
     underWarranty: boolean
+    /** Mean days between failures (2 reports or more). */
+    mtbfDays?: number | null
   }[]
 }
 
@@ -138,6 +152,8 @@ export type ChartMetric =
   | 'CostTotal'
   | 'CostByFault'
   | 'CostByKind'
+  | 'SlaMet'
+  | 'Backlog'
 
 export type ChartStep = 'Day' | 'Week' | 'Month'
 
