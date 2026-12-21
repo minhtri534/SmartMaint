@@ -24,7 +24,7 @@ export function WorkHoursDialog({ caseDetail, open, onClose }: Props) {
       open={open}
       onClose={onClose}
       title="Work hours"
-      description="The clock runs while the case is In progress. Type the total if it is wrong."
+      description="Fix the total if it is wrong."
     >
       <HoursForm caseDetail={caseDetail} onDone={onClose} />
     </Dialog>
@@ -61,7 +61,7 @@ function HoursForm({ caseDetail, onDone }: { caseDetail: CaseDetail; onDone: () 
       <TextField
         label="Total hours"
         inputMode="decimal"
-        hint="e.g. 1.5 for an hour and a half."
+        hint="e.g. 1.5"
         error={errors.hours?.message}
         {...register('hours')}
       />

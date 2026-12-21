@@ -26,6 +26,8 @@ import {
 import { formatAssetCode } from '@/shared/utils/asset-code'
 import { formatDateTime } from '@/shared/utils/format'
 import { casesApi } from '../api'
+import { TreePill } from '@/features/facilities/components/TreeLook'
+import { IconAction, IconLine } from '../components/CaseLook'
 import { ReassignDialog } from '../components/dialogs/ReassignDialog'
 import { TechnicianPicker } from '../components/TechnicianPicker'
 import { useCase, useCaseMutation, useServiceTypes, useTechnicians } from '../hooks'
@@ -89,8 +91,7 @@ export function WorkOrderFormPage() {
       <div className="flex flex-col gap-5">
         <PageHeader above={above} title={title} />
         <Alert tone="info">
-          This case can no longer be {mode === 'approve' ? 'approved' : 'edited'}. Go back to the
-          case to see where it is.
+          This case can no longer be {mode === 'approve' ? 'approved' : 'edited'}.
         </Alert>
       </div>
     )
@@ -239,11 +240,6 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
       <PageHeader
         above={above}
         title={mode === 'approve' ? 'Approve and assign' : `Edit ${c.code}`}
-        description={
-          mode === 'approve'
-            ? 'Check the request, choose the technician and plan the work. The technician is told at once.'
-            : 'Change what is needed. Only status changes are kept in the history.'
-        }
       />
 
       <form
@@ -294,33 +290,27 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
             {urgency !== 'emergency' && c.isEmergencyFlow && (
               <Alert tone="info">Not an emergency: the case goes back to the normal flow.</Alert>
             )}
-            <dl className="border-rule grid gap-3 border-t pt-4 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-muted text-xs">Location</dt>
-                <dd>
-                  {c.location.roomName}
-                  <span className="text-muted">
-                    {' '}
-                    · {c.location.buildingName} · {c.location.floorName}
-                  </span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted text-xs">Asset</dt>
-                <dd>
-                  {c.asset ? (
-                    <>
-                      {c.asset.name}{' '}
-                      <span className="text-muted font-mono text-xs">
-                        {formatAssetCode(c.asset.id)}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-muted">Not specified</span>
-                  )}
-                </dd>
-              </div>
-            </dl>
+            <div className="border-rule grid gap-3 border-t pt-4 text-sm sm:grid-cols-2">
+              <IconLine icon="pin" label="Location">
+                {c.location.roomName}
+                <span className="text-muted">
+                  {' '}
+                  · {c.location.buildingName} · {c.location.floorName}
+                </span>
+              </IconLine>
+              <IconLine icon="box" label="Asset">
+                {c.asset ? (
+                  <>
+                    {c.asset.name}{' '}
+                    <span className="text-muted font-mono text-xs">
+                      {formatAssetCode(c.asset.id)}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-muted">Not specified</span>
+                )}
+              </IconLine>
+            </div>
           </Section>
 
           <Section title="Who and when">
@@ -338,10 +328,9 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
               />
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-sm">
-                  <div className="text-muted text-xs">Technician</div>
+                <IconLine icon="wrench" label="Technician" className="text-sm">
                   {c.technician?.fullName ?? <span className="text-muted">Not assigned</span>}
-                </div>
+                </IconLine>
                 {c.allowedActions.includes('reassign') && (
                   <Button variant="secondary" onClick={() => setReassigning(true)}>
                     {c.technician ? 'Reassign' : 'Assign a technician'}
@@ -356,11 +345,7 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
               <TextField
                 label="Planned start"
                 type="datetime-local"
-                hint={
-                  errors.plannedStartAt
-                    ? undefined
-                    : 'The expected due time is this plus the SLA hours of the urgency.'
-                }
+                hint={errors.plannedStartAt ? undefined : 'Deadline counts from here.'}
                 error={errors.plannedStartAt?.message}
                 {...register('plannedStartAt')}
               />
@@ -375,10 +360,6 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
           </Section>
 
           <Section title="Tasks">
-            <p className="text-muted -mt-2 text-sm">
-              Each task is one piece of work the technician reports on. No task: one named after the
-              case.
-            </p>
             {errors.tasks?.message && (
               <p className="text-negative text-xs">{errors.tasks.message}</p>
             )}
@@ -407,15 +388,18 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
                       {...register(`tasks.${i}.description`)}
                     />
                     {done ? (
-                      <span className="text-muted text-xs sm:mt-8">Has a result</span>
+                      <span className="justify-self-start sm:mt-7">
+                        <TreePill icon="checkCircle" value="Done" label="Has a result" />
+                      </span>
                     ) : (
-                      <Button
-                        variant="ghost"
-                        className="justify-self-start sm:mt-6"
-                        onClick={() => tasks.remove(i)}
-                      >
-                        Remove
-                      </Button>
+                      <span className="justify-self-start sm:mt-5">
+                        <IconAction
+                          icon="close"
+                          danger
+                          label={`Remove task ${i + 1}`}
+                          onClick={() => tasks.remove(i)}
+                        />
+                      </span>
                     )}
                   </li>
                 )
@@ -427,6 +411,7 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
                 className="-ml-3"
                 onClick={() => tasks.append({ id: '', name: '', description: '' })}
               >
+                <Icon name="plus" className="size-4" />
                 Add a task
               </Button>
             </div>
@@ -467,9 +452,9 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
                 />
               )}
               {statusChange === 'close' && (
-                <p className="text-muted text-sm">
-                  Close only after checking the tasks, the photos and the costs. The customer is
-                  asked to rate the repair.
+                <p className="text-muted flex items-center gap-1.5 text-sm">
+                  <Icon name="checklist" className="size-4" />
+                  Tasks, photos and costs checked?
                 </p>
               )}
             </Section>
@@ -493,9 +478,13 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
         <div className="flex flex-col gap-6">
           <Card>
             <CardHeader title="Reported" aside={formatDateTime(c.submittedAt)} />
-            <p className="text-sm">
+            <IconLine
+              icon={c.isPreventive ? 'calendar' : 'compose'}
+              label="Reported by"
+              className="text-sm"
+            >
               {c.requester?.fullName ?? (c.isPreventive ? 'Maintenance plan' : '—')}
-            </p>
+            </IconLine>
             {c.photos.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-2">
                 {c.photos
@@ -511,14 +500,6 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
                   ))}
               </div>
             )}
-          </Card>
-          <Card>
-            <CardHeader title="What happens next" />
-            <p className="text-muted text-sm">
-              {mode === 'approve'
-                ? 'The technician is told and accepts or declines the job.'
-                : 'The technician is told about the changes. Reassigning a job that was already accepted continues it in a new case linked to this one.'}
-            </p>
           </Card>
         </div>
       </form>

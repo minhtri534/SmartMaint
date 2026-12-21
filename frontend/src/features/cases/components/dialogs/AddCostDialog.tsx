@@ -27,7 +27,7 @@ export function AddCostDialog({ caseId, cost, open, onClose }: Props) {
       open={open}
       onClose={onClose}
       title={cost ? 'Edit cost' : 'Add a cost'}
-      description="Something you paid for this case, with the receipt."
+      description="With the receipt."
     >
       {open && <CostForm caseId={caseId} cost={cost} onDone={onClose} />}
     </Dialog>
@@ -97,7 +97,7 @@ function CostForm({ caseId, cost, onDone }: { caseId: number; cost?: Cost; onDon
       <TextField
         label="Receipt number"
         placeholder="e.g. R-102"
-        hint="The number, a photo of the receipt, or both."
+        hint="Number, photo or both."
         error={errors.receiptCode?.message}
         {...register('receiptCode')}
       />
