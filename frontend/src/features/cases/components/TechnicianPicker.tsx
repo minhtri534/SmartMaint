@@ -73,9 +73,7 @@ export function TechnicianPicker({
       {!suggestedIds && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-muted text-[13px]">
-            {available.length === 0
-              ? 'Every technician is working on a job right now.'
-              : `Free now, the ones who fit this job first (${available.length} free).`}
+            {available.length === 0 ? 'Nobody is free now.' : `${available.length} free now`}
           </p>
           <Button
             variant="secondary"

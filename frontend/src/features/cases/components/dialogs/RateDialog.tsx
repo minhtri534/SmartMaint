@@ -16,12 +16,7 @@ interface Props {
 /** DLG-14 Rate the service (F3 step ⑫): optional, once per case. */
 export function RateDialog({ caseId, open, onClose }: Props) {
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="Rate the service"
-      description="Optional. You can rate each case once."
-    >
+    <Dialog open={open} onClose={onClose} title="Rate the service" description="Once per case.">
       <RateForm caseId={caseId} onDone={onClose} />
     </Dialog>
   )

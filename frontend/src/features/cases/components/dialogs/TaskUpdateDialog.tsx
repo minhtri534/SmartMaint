@@ -172,7 +172,7 @@ function TaskForm({
             captions={captions}
             onPicked={setPicked}
             error={errors.photos?.message}
-            hint="Up to 5. You can add a caption when you confirm each photo."
+            hint="Up to 5, with captions."
           />
         )}
       />

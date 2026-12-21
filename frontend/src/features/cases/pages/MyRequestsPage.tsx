@@ -1,13 +1,15 @@
 import { paths } from '@/app/paths'
 import { LinkButton, PageHeader } from '@/shared/ui'
+import { TreePill } from '@/features/facilities/components/TreeLook'
 import { CaseListCard, type CaseTab } from '../components/CaseListCard'
+import { PillRow } from '../components/CaseLook'
 import { useCases } from '../hooks'
 import { FINAL_STATUSES, type CaseSummary } from '../types'
 
 const isOpen = (c: CaseSummary) => !FINAL_STATUSES.includes(c.status)
 
 const TABS = [
-  { value: 'open', label: 'Open', match: isOpen, emptyText: 'You have no open requests.' },
+  { value: 'open', label: 'Open', match: isOpen, emptyText: 'No open requests.' },
   {
     value: 'finished',
     label: 'Finished',
@@ -18,7 +20,7 @@ const TABS = [
     value: 'all',
     label: 'All',
     match: () => true,
-    emptyText: 'You have not reported anything yet.',
+    emptyText: 'Nothing reported yet.',
   },
 ] as const satisfies readonly [CaseTab, ...CaseTab[]]
 
@@ -33,9 +35,12 @@ export function MyRequestsPage() {
       <PageHeader
         title="My requests"
         description={
-          cases.data
-            ? `${open.length} open, ${inWork} with a technician`
-            : 'Problems you reported in your building'
+          cases.data && (
+            <PillRow>
+              <TreePill icon="requests" value={open.length} label="Open" />
+              <TreePill icon="wrench" value={inWork} label="With a technician" />
+            </PillRow>
+          )
         }
         actions={
           <LinkButton to={paths.newRequest} variant="primary">

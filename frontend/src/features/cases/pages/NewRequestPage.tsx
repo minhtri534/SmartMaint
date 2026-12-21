@@ -8,6 +8,8 @@ import {
   Button,
   Card,
   CardHeader,
+  Icon,
+  type IconName,
   LinkButton,
   PageHeader,
   Select,
@@ -17,6 +19,7 @@ import {
 import { applyFieldErrors } from '@/shared/utils/apply-field-errors'
 import { formatAssetCode, parseAssetCode } from '@/shared/utils/asset-code'
 import { useAssistantAction, type AssistantCard } from '@/features/assistant'
+import { TreeTile } from '@/features/facilities/components/TreeLook'
 import { casesApi } from '../api'
 import { AssetSearch } from '../components/AssetSearch'
 import { PhotoPicker } from '../components/PhotoPicker'
@@ -48,9 +51,9 @@ const EMPTY: NewRequestFormValues = {
 /** What each urgency means for the customer (F3 section 3.2). */
 const URGENCY_HINTS: Record<Urgency, string> = {
   emergency: 'Danger to people or the building',
-  high: 'A whole room or service is down',
-  normal: 'Something is broken but work can go on',
-  low: 'Cosmetic or can wait',
+  high: 'A room or service is down',
+  normal: 'Broken, work can go on',
+  low: 'Can wait',
 }
 
 /**
@@ -287,9 +290,12 @@ export function NewRequestPage() {
       <PageHeader
         title={fromId ? 'Submit again' : 'New request'}
         description={
-          fromId
-            ? `Filled in from ${source.data?.code ?? 'your rejected request'}. Add what was missing and send it again.`
-            : "Your building's facility staff reviews it during office hours."
+          fromId ? (
+            <span className="flex items-center gap-1.5">
+              <Icon name="back" className="size-3.5" />
+              <span>{source.data?.code ?? '…'}</span>
+            </span>
+          ) : undefined
         }
       />
 
@@ -300,11 +306,11 @@ export function NewRequestPage() {
       >
         <Card padding="none" className="flex flex-col">
           <section className="flex flex-col gap-4 p-5 sm:p-6">
-            <h2 className="text-section font-semibold">Which asset, and where?</h2>
+            <SectionTitle icon="box">Asset</SectionTitle>
             <div className="flex flex-col gap-2">
               <div className="flex items-end gap-2">
                 <TextField
-                  label="Asset code"
+                  label="Asset code (on the QR label)"
                   placeholder="AS-000012"
                   className="min-w-0 flex-1 sm:max-w-72"
                   autoComplete="off"
@@ -331,17 +337,11 @@ export function NewRequestPage() {
                   Find
                 </Button>
               </div>
-              {found ? (
-                <p className="text-positive text-xs">
-                  {found.name} · {found.location.roomName}, {found.location.floorName}. The place
-                  below is filled in.
+              {found && (
+                <p className="text-positive flex items-center gap-1.5 text-xs">
+                  <Icon name="checkCircle" className="size-3.5" />
+                  {found.name} · {found.location.roomName}, {found.location.floorName}
                 </p>
-              ) : (
-                !codeError && (
-                  <p className="text-muted text-xs">
-                    Printed under the QR label on the asset. No code? Find it by place below.
-                  </p>
-                )
               )}
             </div>
 
@@ -405,7 +405,7 @@ export function NewRequestPage() {
                 <TextField
                   label="How many are broken?"
                   inputMode="numeric"
-                  hint={`This asset is a lot of ${lotSize}.`}
+                  hint={`Lot of ${lotSize}`}
                   error={errors.affectedQuantity?.message}
                   {...register('affectedQuantity')}
                 />
@@ -414,9 +414,9 @@ export function NewRequestPage() {
           </section>
 
           <section className="border-border flex flex-col gap-4 border-t p-5 sm:p-6">
-            <h2 className="text-section font-semibold">What is wrong?</h2>
+            <SectionTitle icon="wrench">Problem</SectionTitle>
             <TextField
-              label="Short title"
+              label="Title"
               placeholder="e.g. Air conditioner blows warm air"
               error={errors.title?.message}
               {...register('title')}
@@ -427,9 +427,7 @@ export function NewRequestPage() {
               placeholder="What happens, exactly where, and since when?"
               // Leader 09/12: "Other" is for a fault not in the list; the staff may change it on approval.
               hint={
-                otherFault
-                  ? 'You chose Other: describe the problem fully here. The staff sets the category.'
-                  : undefined
+                otherFault ? 'Other: describe it fully, the staff sets the category.' : undefined
               }
               error={errors.description?.message}
               {...register('description')}
@@ -451,7 +449,7 @@ export function NewRequestPage() {
               </Select>
               <Select
                 label="Urgency"
-                hint={`${URGENCY_HINTS[urgency as Urgency]}. The staff checks it when approving.`}
+                hint={URGENCY_HINTS[urgency as Urgency]}
                 error={errors.urgency?.message}
                 {...register('urgency')}
                 value={urgency}
@@ -464,10 +462,7 @@ export function NewRequestPage() {
               </Select>
             </div>
             {urgency === 'emergency' && (
-              <Alert tone="info">
-                The staff confirms an emergency before work starts. If anyone is in danger, call the
-                building hotline now.
-              </Alert>
+              <Alert tone="info">Anyone in danger? Call the building hotline now.</Alert>
             )}
             <Controller
               control={control}
@@ -478,7 +473,7 @@ export function NewRequestPage() {
                   value={field.value}
                   onChange={field.onChange}
                   error={errors.photos?.message}
-                  hint="Optional, up to 5."
+                  hint="Up to 5"
                 />
               )}
             />
@@ -501,22 +496,18 @@ export function NewRequestPage() {
 
         <div className="flex flex-col gap-6">
           <Card>
-            <CardHeader title="What happens next" />
+            <CardHeader title="Next" />
             <ol className="flex flex-col">
               {NEXT_STEPS.map((step, i) => (
-                <li key={step.title} className="relative pb-4 pl-5 last:pb-0">
+                <li key={step.title} className="relative flex items-center gap-3 pb-4 last:pb-0">
                   {i < NEXT_STEPS.length - 1 && (
                     <span
-                      className="bg-rule absolute top-3 bottom-0 left-[3px] w-0.5"
+                      className="bg-rule absolute top-10 bottom-0 left-[19px] w-0.5"
                       aria-hidden="true"
                     />
                   )}
-                  <span
-                    className="bg-control absolute top-1.5 left-0 size-2 rounded-full"
-                    aria-hidden="true"
-                  />
-                  <div className="text-sm font-medium">{step.title}</div>
-                  <p className="text-muted text-sm">{step.text}</p>
+                  <TreeTile icon={step.icon} />
+                  <span className="text-sm font-medium">{step.title}</span>
                 </li>
               ))}
             </ol>
@@ -527,21 +518,21 @@ export function NewRequestPage() {
   )
 }
 
-/** F3 steps ② to ⑫ as the customer sees them. */
-const NEXT_STEPS = [
-  {
-    title: 'The facility staff reviews it',
-    text: 'Checks the fault and urgency, then approves it or sends it back with the reason.',
-  },
-  {
-    title: 'A technician is assigned',
-    text: 'The deadline depends on the urgency the staff confirmed.',
-  },
-  {
-    title: 'The work is checked, then closed',
-    text: 'You can rate it, or report "not fixed" within 7 days.',
-  },
-] as const
+/** F3 steps ② to ⑫ as the customer sees them: one icon and a few words each. */
+const NEXT_STEPS: readonly { title: string; icon: IconName }[] = [
+  { title: 'Staff reviews it', icon: 'shieldCheck' },
+  { title: 'A technician fixes it', icon: 'wrench' },
+  { title: 'Checked, closed, you rate it', icon: 'star' },
+]
+
+function SectionTitle({ icon, children }: { icon: IconName; children: string }) {
+  return (
+    <h2 className="text-section flex items-center gap-2 font-semibold">
+      <Icon name={icon} className="text-muted size-4.5" />
+      {children}
+    </h2>
+  )
+}
 
 function findRoom(buildings: Building[], roomId: number) {
   for (const b of buildings) {

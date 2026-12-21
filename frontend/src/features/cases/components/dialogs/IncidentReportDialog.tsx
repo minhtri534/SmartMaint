@@ -20,7 +20,7 @@ export function IncidentReportDialog({ caseDetail, open, onClose }: Props) {
       onClose={onClose}
       title="Post-incident report"
       wide
-      description="What the incident cost and what to change so it does not happen again."
+      description="Cost and how to prevent it."
     >
       <ReportForm caseDetail={caseDetail} onDone={onClose} />
     </Dialog>

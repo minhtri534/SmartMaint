@@ -1,5 +1,7 @@
 import { PageHeader } from '@/shared/ui'
+import { TreePill } from '@/features/facilities/components/TreeLook'
 import { CaseListCard, type CaseTab } from '../components/CaseListCard'
+import { AlertPill, PillRow } from '../components/CaseLook'
 import { useAuth } from '@/features/auth'
 import { useCases } from '../hooks'
 import { isOverdue } from '../sla'
@@ -32,15 +34,17 @@ export function WorkOrdersPage() {
       sort: byNextJob,
       note: (rows) => {
         const waiting = rows.filter((c) => WAITING.includes(c.status)).length
-        return waiting ? `${waiting} waiting for your answer` : null
+        return waiting ? (
+          <TreePill icon="bell" value={waiting} label="Waiting for your answer" />
+        ) : null
       },
-      emptyText: 'Nothing to do. New jobs from the staff appear here.',
+      emptyText: 'Nothing to do.',
     },
     {
       value: 'done',
-      label: 'Done, waiting for check',
+      label: 'Done',
       match: (c) => mine(c) && c.status === 'completed',
-      emptyText: 'No finished work waiting for the staff.',
+      emptyText: 'Nothing waits for a check.',
     },
     {
       value: 'closed',
@@ -50,16 +54,21 @@ export function WorkOrdersPage() {
     },
   ] as const satisfies readonly [CaseTab, ...CaseTab[]]
 
-  const waiting = cases.data?.filter((c) => mine(c) && WAITING.includes(c.status)).length ?? 0
+  const mineNow = cases.data?.filter((c) => mine(c)) ?? []
+  const waiting = mineNow.filter((c) => WAITING.includes(c.status)).length
+  const overdue = mineNow.filter((c) => IN_HAND.includes(c.status) && isOverdue(c)).length
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         title="My work orders"
         description={
-          cases.data
-            ? `${waiting} new ${waiting === 1 ? 'job' : 'jobs'} waiting for your answer`
-            : undefined
+          cases.data && (
+            <PillRow>
+              <TreePill icon="bell" value={waiting} label="New jobs waiting for your answer" />
+              {overdue > 0 && <AlertPill icon="clock" value={overdue} label="Overdue" />}
+            </PillRow>
+          )
         }
       />
       {/* Meeting 07/11: the technician sees when each job is planned to start. */}

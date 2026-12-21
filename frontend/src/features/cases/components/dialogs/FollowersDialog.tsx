@@ -24,7 +24,7 @@ export function FollowersDialog({
       onClose={onClose}
       wide
       title="Followers"
-      description="Customers who see this case and are told about it."
+      description="They see the case and get its news."
     >
       {open && <FollowersForm caseId={caseDetail.id} onDone={onClose} />}
     </Dialog>
