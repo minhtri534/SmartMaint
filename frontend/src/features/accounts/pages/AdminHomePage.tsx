@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { paths } from '@/app/paths'
-import { ROLE_LABELS, type Role } from '@/shared/types/role'
+import { ROLE_LABELS } from '@/shared/types/role'
 import {
   Card,
   EmptyBlock,
@@ -16,6 +16,7 @@ import {
 } from '@/shared/ui'
 import { formatRelative } from '@/shared/utils/format'
 import { useAdminOverview } from '../hooks'
+import { ROLE_ICONS } from '../role-icon'
 
 const OPERATION_WORDS: Record<string, string> = {
   sign_in: 'signed in',
@@ -54,13 +55,6 @@ const TARGET_ICONS: Record<string, IconName> = {
   floor: 'layers',
   room: 'door',
   asset: 'box',
-}
-const ROLE_ICONS: Record<Role, IconName> = {
-  customer: 'door',
-  staff: 'building',
-  technician: 'wrench',
-  manager: 'chart',
-  admin: 'shield',
 }
 
 /** How many recent actions the card shows; the audit log has the rest. */

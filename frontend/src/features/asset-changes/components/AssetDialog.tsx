@@ -138,14 +138,14 @@ export function AssetDialog({
           onChange={setTypeId}
           options={types.map((t) => ({
             value: String(t.id),
-            label: `${t.categoryName} · ${t.name}${t.tracking === 'bulk' ? ' (counted as lots)' : ''}`,
+            label: `${t.categoryName} · ${t.name}${t.tracking === 'bulk' ? ' (lot)' : ''}`,
           }))}
         />
         {bulk && (
           <TextField
-            label="Quantity in this lot"
+            label="Quantity"
             inputMode="numeric"
-            hint="One code for the whole lot, e.g. 24 ceiling lights of corridor 5. A case says how many broke."
+            hint="One code for the whole lot"
             value={quantity}
             error={show(errors.quantity)}
             onChange={(e) => setQuantity(e.target.value)}
@@ -204,12 +204,12 @@ export function AssetDialog({
             checked={copyright}
             onChange={(e) => setCopyright(e.target.checked)}
           />
-          Copyrighted: only the manufacturer may service it
+          Manufacturer service only
         </label>
         <PhotoPicker
           label="Photo"
           max={1}
-          hint="Optional, one photo of the asset or its name plate."
+          hint="Optional"
           value={photo?.startsWith('data:') ? [photo] : []}
           onChange={(p) => setPhoto(p[0] ?? null)}
           saved={
@@ -254,7 +254,7 @@ export function AssetDialog({
               className="self-start"
               onClick={() => setSpecs((all) => [...all, { name: '', value: '' }])}
             >
-              <Icon name="plus" /> Add a spec
+              <Icon name="plus" /> Add spec
             </Button>
           )}
         </fieldset>

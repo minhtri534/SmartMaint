@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { assetChangeDetailPath, paths } from '@/app/paths'
 import { useAuth } from '@/features/auth'
+import { TreePill } from '@/features/facilities'
 import {
   EmptyBlock,
   ErrorBlock,
+  Icon,
   LinkButton,
   LoadingBlock,
   PageHeader,
@@ -21,7 +23,7 @@ import type { ChangeListStatus } from '../types'
 
 const TABS = [
   { value: 'draft', label: 'Drafts', roles: ['staff'] },
-  { value: 'pending', label: 'Waiting for approval', roles: ['staff', 'manager'] },
+  { value: 'pending', label: 'Waiting', roles: ['staff', 'manager'] },
   { value: 'rejected', label: 'Rejected', roles: ['staff', 'manager'] },
   { value: 'approved', label: 'Approved', roles: ['staff', 'manager'] },
 ] as const satisfies readonly { value: ChangeListStatus; label: string; roles: readonly string[] }[]
@@ -67,15 +69,18 @@ export function ChangeListsPage() {
       <PageHeader
         title="Setup requests"
         description={
-          lists.data &&
-          (isStaff
-            ? `Floors, rooms and assets change through these lists. ${waiting} waiting for a manager.`
-            : `${waiting} ${waiting === 1 ? 'list waits' : 'lists wait'} for your approval.`)
+          lists.data && (
+            <TreePill
+              icon="clock"
+              value={waiting}
+              label={isStaff ? 'Waiting for a manager' : 'Waiting for your approval'}
+            />
+          )
         }
         actions={
           isStaff && (
             <LinkButton variant="primary" to={paths.assetChangeDraft}>
-              New setup request
+              <Icon name="plus" /> New setup request
             </LinkButton>
           )
         }
@@ -91,7 +96,7 @@ export function ChangeListsPage() {
       />
       <SearchInput
         label="Search setup requests"
-        placeholder="Title, code or staff member"
+        placeholder="Search"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
@@ -104,7 +109,7 @@ export function ChangeListsPage() {
           onRetry={() => void lists.refetch()}
         />
       ) : rows.length === 0 ? (
-        <EmptyBlock>No setup request here.</EmptyBlock>
+        <EmptyBlock>Nothing here.</EmptyBlock>
       ) : (
         <table className="w-full text-left text-sm">
           <thead>
@@ -134,24 +139,33 @@ export function ChangeListsPage() {
           </thead>
           <tbody>
             {rows.map((l) => (
-              <tr key={l.id} className="border-rule border-b align-top last:border-0">
-                <td className="max-w-[420px] py-3 pr-4">
+              <tr key={l.id} className="border-rule border-b last:border-0">
+                <td className="max-w-[420px] py-2.5 pr-4">
                   <Link
                     to={assetChangeDetailPath(l.id)}
                     className="text-ink block truncate font-medium underline-offset-2 hover:underline"
                   >
                     {l.title}
                   </Link>
-                  <div className="text-muted mt-0.5 text-[13px]">
-                    <span className="font-mono">{l.code}</span> · {l.itemCount}{' '}
-                    {l.itemCount === 1 ? 'change' : 'changes'} · by {l.staff.fullName}
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="text-muted font-mono text-xs">{l.code}</span>
+                    <TreePill icon="swap" value={l.itemCount} label="Changes" />
+                    <TreePill icon="users" value={l.staff.fullName} label="Staff" />
                   </div>
                 </td>
-                <td className="hidden py-3 pr-4 md:table-cell">{l.buildingNames.join(', ')}</td>
-                <td className="py-3 pr-4">
+                <td className="hidden py-2.5 pr-4 md:table-cell">
+                  <span className="flex items-center gap-1.5" title={l.buildingNames.join(', ')}>
+                    <Icon name="building" className="text-muted" />
+                    {l.buildingNames[0] ?? '—'}
+                    {l.buildingNames.length > 1 && (
+                      <span className="text-muted text-xs">+{l.buildingNames.length - 1}</span>
+                    )}
+                  </span>
+                </td>
+                <td className="py-2.5 pr-4">
                   <ChangeListStatusBadge status={l.status} />
                 </td>
-                <td className="py-3 text-right whitespace-nowrap tabular-nums">
+                <td className="text-muted py-2.5 text-right whitespace-nowrap tabular-nums">
                   {formatDate(l.updatedAt)}
                 </td>
               </tr>

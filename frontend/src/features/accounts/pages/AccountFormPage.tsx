@@ -16,6 +16,7 @@ import {
   ErrorBlock,
   FormActions,
   FormSection,
+  Icon,
   LinkButton,
   LoadingBlock,
   PageHeader,
@@ -196,17 +197,12 @@ function AccountForm({
       <PageHeader
         title={TITLES[mode]}
         description={
-          mode === 'edit'
-            ? `${account!.fullName} · ${ROLE_LABELS[account!.role]}`
-            : 'There is no self-registration: the system makes a temporary password the user changes at first sign-in.'
+          mode === 'edit' ? `${account!.fullName} · ${ROLE_LABELS[account!.role]}` : undefined
         }
       />
 
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
-        <FormSection
-          title="Account"
-          description="Who the person is. They sign in with the e-mail; the phone is only for contact."
-        >
+        <FormSection title="Account">
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField
               label="Full name"
@@ -216,16 +212,14 @@ function AccountForm({
             <TextField
               label="E-mail"
               type="email"
-              hint={
-                mode === 'create' ? 'Signs in; the temporary password is sent here' : 'Signs in'
-              }
+              hint={mode === 'create' ? 'Signs in; gets the temporary password' : 'Signs in'}
               error={errors.email?.message}
               {...register('email')}
             />
             <TextField
               label="Phone"
               type="tel"
-              hint="Optional; contact only"
+              hint="Optional"
               error={errors.phoneNumber?.message}
               {...register('phoneNumber')}
             />
@@ -309,15 +303,12 @@ function RoleDetailsCard({
 
   if (role === 'technician') {
     return (
-      <FormSection
-        title="Technician"
-        description="The rate prices their labour on a case; the specialties tell the staff what they can repair."
-      >
+      <FormSection title="Technician">
         <div className="flex flex-col gap-4">
           <TextField
             label="Hourly rate (VND)"
             inputMode="decimal"
-            hint="Optional, used for labour cost"
+            hint="Optional"
             className="max-w-60"
             error={errors.hourlyRate?.message}
             {...register('hourlyRate')}
@@ -332,11 +323,7 @@ function RoleDetailsCard({
   return (
     <FormSection
       title="Buildings"
-      description={
-        role === 'staff'
-          ? 'Each building has one primary and at most one backup staff member. Taking a place that is held replaces that person.'
-          : 'The manager sees the cases and plans of these buildings.'
-      }
+      aside={role === 'staff' ? '1 primary + 1 backup each' : undefined}
     >
       <ul className="-my-2.5 flex flex-col">
         {buildings.map((b) => {
@@ -354,6 +341,7 @@ function RoleDetailsCard({
                   className="accent-primary size-4"
                   {...register('buildingIds')}
                 />
+                <Icon name="building" className="text-muted" />
                 {b.name}
               </label>
               {role === 'staff' && chosen && (
@@ -404,7 +392,7 @@ function SpecialtyPicker({
     <div className="flex flex-col gap-3">
       <span className="text-sm font-medium">Specialties</span>
       {chosen.length === 0 ? (
-        <p className="text-muted text-sm">None yet.</p>
+        <p className="text-muted text-sm">None.</p>
       ) : (
         <ul className="border-border rounded-card flex flex-col border">
           {chosen.map((id) => (
@@ -412,13 +400,18 @@ function SpecialtyPicker({
               key={id}
               className="border-rule flex items-center justify-between gap-3 border-b px-3 py-2 text-sm last:border-0"
             >
-              {specialties.find((s) => String(s.id) === id)?.name ?? `#${id}`}
+              <span className="flex items-center gap-2">
+                <Icon name="wrench" className="text-muted" />
+                {specialties.find((s) => String(s.id) === id)?.name ?? `#${id}`}
+              </span>
               <Button
                 variant="ghost"
-                className="text-muted! hover:text-negative!"
+                aria-label={`Remove ${specialties.find((s) => String(s.id) === id)?.name ?? 'specialty'}`}
+                title="Remove"
+                className="text-muted! hover:text-negative! w-8 px-0"
                 onClick={() => field.onChange(chosen.filter((c) => c !== id))}
               >
-                Remove
+                <Icon name="close" />
               </Button>
             </li>
           ))}
@@ -471,19 +464,26 @@ function PlaceNote({
 
   let warning: string | null = null
   if (wasPrimary && (!chosen || !primary)) {
-    warning = 'This person is the primary here: choose another primary for this building first.'
+    warning = 'Is the primary here: choose another primary first.'
   } else if (chosen && primary && oldPrimary) {
-    warning = `Replaces ${oldPrimary.fullName} as primary; ${oldPrimary.fullName} becomes the backup${
-      oldBackup ? ` and ${oldBackup.fullName} leaves this building` : ''
-    }.`
+    warning = `${oldPrimary.fullName} becomes backup${oldBackup ? `, ${oldBackup.fullName} leaves` : ''}.`
   } else if (chosen && !primary && oldBackup) {
-    warning = `Replaces ${oldBackup.fullName} as backup; ${oldBackup.fullName} leaves this building.`
+    warning = `${oldBackup.fullName} leaves.`
   }
 
   return (
-    <p className="text-muted basis-full pl-6 text-xs">
-      Primary: {staff.primary?.fullName ?? 'none'} · Backup: {staff.backup?.fullName ?? 'none'}
-      {warning && <span className="text-warning block pt-0.5">{warning}</span>}
+    <p className="text-muted flex basis-full flex-wrap items-center gap-x-3 gap-y-0.5 pl-6 text-xs">
+      <span title="Primary" className="flex items-center gap-1">
+        <Icon name="star" className="size-3.5" />
+        <span className="sr-only">Primary:</span>
+        {staff.primary?.fullName ?? '—'}
+      </span>
+      <span title="Backup" className="flex items-center gap-1">
+        <Icon name="users" className="size-3.5" />
+        <span className="sr-only">Backup:</span>
+        {staff.backup?.fullName ?? '—'}
+      </span>
+      {warning && <span className="text-warning basis-full">{warning}</span>}
     </p>
   )
 }
