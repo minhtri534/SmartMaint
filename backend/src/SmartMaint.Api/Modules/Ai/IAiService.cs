@@ -1,4 +1,5 @@
 using SmartMaint.Api.Modules.Ai.Dtos;
+using SmartMaint.Api.Modules.Schedule.Dtos;
 
 namespace SmartMaint.Api.Modules.Ai;
 
@@ -15,6 +16,9 @@ public interface IAiService
 
     /// <summary>Staff choosing a technician: who fits this case best, and why.</summary>
     Task<TechnicianSuggestionResponse> SuggestTechnicianAsync(TechnicianSuggestionRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Staff or manager planning a job: one AI sentence on why the first suggested slot is a good pick.</summary>
+    Task<SlotExplanationResponse> ExplainSlotAsync(SlotSuggestionRequest request, CancellationToken cancellationToken);
 
     /// <summary>The caller's latest chat, to show again when the assistant opens.</summary>
     Task<ChatThreadResponse> GetLatestChatAsync(CancellationToken cancellationToken);

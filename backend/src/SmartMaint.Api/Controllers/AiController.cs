@@ -3,6 +3,7 @@ using SmartMaint.Api.Common.Security;
 using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Modules.Ai;
 using SmartMaint.Api.Modules.Ai.Dtos;
+using SmartMaint.Api.Modules.Schedule.Dtos;
 
 namespace SmartMaint.Api.Controllers;
 
@@ -32,6 +33,16 @@ public sealed class AiController(IAiService ai) : ControllerBase
     public Task<TechnicianSuggestionResponse> TechnicianSuggestion(
         TechnicianSuggestionRequest request, CancellationToken cancellationToken) =>
         ai.SuggestTechnicianAsync(request, cancellationToken);
+
+    /// <summary>
+    /// Council 21/12 (comment 7): one sentence on why the first suggested slot (POST api/schedule/suggestions with the
+    /// same body) is a good pick. Available = false when the AI is off or failed.
+    /// </summary>
+    [HttpPost("slot-explanation")]
+    [AuthorizeRoles(UserRole.Staff, UserRole.Manager)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<SlotExplanationResponse> SlotExplanation(SlotSuggestionRequest request, CancellationToken cancellationToken) =>
+        ai.ExplainSlotAsync(request, cancellationToken);
 
     /// <summary>The caller's latest conversation with the assistant (shown again when the chat opens).</summary>
     [HttpGet("chat")]

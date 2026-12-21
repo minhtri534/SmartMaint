@@ -14,6 +14,7 @@ using SmartMaint.Api.Modules.Maintenance;
 using SmartMaint.Api.Modules.Notifications;
 using SmartMaint.Api.Modules.PriorityLevels;
 using SmartMaint.Api.Modules.Realtime;
+using SmartMaint.Api.Modules.Schedule;
 
 namespace SmartMaint.Api.Modules;
 
@@ -51,6 +52,7 @@ internal static class ModuleRegistration
         services.AddScoped<ICatalogAdminService, CatalogAdminService>();
         services.AddScoped<IChecklistService, ChecklistService>();
         services.AddScoped<IMaintenancePlanService, MaintenancePlanService>();
+        services.AddScoped<IScheduleService, ScheduleService>();
 
         services.AddScoped<IAiService, AiService>();
         services.AddScoped<IAiActivityService, AiActivityService>();
