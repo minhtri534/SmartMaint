@@ -31,7 +31,8 @@ public sealed class FakeFileStorage : IFileStorage
 
     public Task<string> SaveAsync(string folder, UploadedFile file, CancellationToken cancellationToken)
     {
-        var path = $"{folder}/{Files.Count + 1}.{file.Extension}";
+        // The same shape as the real storages: folder/yyyy/MM/<32 hex>.ext.
+        var path = $"{folder}/2026/12/{Guid.NewGuid():N}.{file.Extension}";
         Files[path] = file;
         return Task.FromResult(path);
     }

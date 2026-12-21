@@ -75,7 +75,11 @@ export function useCaseMutation<TVariables, TResult>(
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: caseKeys.all }),
+    // The technicians' calendar ('schedule') is built from the cases, so it refreshes too.
+    onSuccess: () =>
+      Promise.all(
+        [caseKeys.all, ['schedule']].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      ),
   })
 }
 

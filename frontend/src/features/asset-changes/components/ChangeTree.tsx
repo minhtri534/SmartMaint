@@ -53,9 +53,9 @@ import {
   type RoomKind,
 } from '../types'
 
-const THIS_YEAR = new Date().getFullYear()
-
 type Level = 'building' | 'floor' | 'room' | 'asset'
+/** Read when a dialog opens, so a page left open over New Year still allows the new year. */
+const thisYear = () => new Date().getFullYear()
 const NOUN: Record<Level, string> = {
   building: 'building',
   floor: 'floor',
@@ -827,15 +827,17 @@ function ChangeDialog({
           ? emptyLine(ADD_KIND.building, key)
           : placedIn(emptyLine(ADD_KIND[level], key), parent!)
 
+  // The line's own saved photo first; an edit that still keeps the asset's photo shows the asset's current one.
+  const keptAsset =
+    start.kind === 'edit_asset' ? roomAssets.find((a) => a.id === start.assetId)?.info : undefined
+  const assetPhotoUrl = (l: Line) =>
+    keptAsset && l.photo && l.photo === keptAsset.photoPath ? keptAsset.photoUrl : null
+
   return level === 'asset' ? (
     <AssetDialog
       title={row ? `Edit ${row.name}` : 'New asset'}
       line={start}
-      photoUrl={
-        start.kind === 'edit_asset'
-          ? (roomAssets.find((a) => a.id === start.assetId)?.info?.photoUrl ?? null)
-          : null
-      }
+      photoUrl={start.photoUrl ?? assetPhotoUrl(start)}
       types={types}
       makers={makers}
       onClose={onClose}
@@ -874,13 +876,20 @@ function PlaceDialog({
   )
   const [stairs, setStairs] = useState(line.stairCount != null ? String(line.stairCount) : '')
   const [inUse, setInUse] = useState(line.yearInUse != null ? String(line.yearInUse) : '')
-  const year = THIS_YEAR
+  const year = thisYear()
   const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')))
+  // Digits with at most one decimal mark and 2 decimals: "12,500" or "12.500" is not read as 12.5.
+  const decimal = (s: string) =>
+    s.trim() === '' ? null : /^\d+([.,]\d{1,2})?$/.test(s.trim()) ? num(s.trim()) : NaN
   const outOf = (v: number | null, min: number, max: number, whole = true) =>
     v !== null && (Number.isNaN(v) || v < min || v > max || (whole && !Number.isInteger(v)))
   // Mirrors backend FacilityRules (council 21/12).
   const specErrors = {
-    area: outOf(num(area), 1, 1_000_000, false) ? 'From 1 to 1,000,000 m².' : null,
+    area: Number.isNaN(decimal(area))
+      ? 'Digits only, e.g. 12500 or 12500.5'
+      : outOf(decimal(area), 1, 1_000_000, false)
+        ? 'From 1 to 1,000,000 m².'
+        : null,
     basements: outOf(num(basements), 0, 10) ? 'A whole number from 0 to 10.' : null,
     stairs: outOf(num(stairs), 0, 50) ? 'A whole number from 0 to 50.' : null,
     inUse: outOf(num(inUse), 1900, year) ? `A year from 1900 to ${year}.` : null,
@@ -913,7 +922,7 @@ function PlaceDialog({
             name: value,
             address: address.trim() || null,
             ...(level === 'building' && {
-              areaM2: num(area),
+              areaM2: decimal(area),
               basementFloors: num(basements),
               stairCount: num(stairs),
               yearInUse: num(inUse),

@@ -40,7 +40,7 @@ export function useManufacturerOptions() {
 
 /**
  * Every change list action refreshes the lists, and (an approval changes the building) the facility tree, the assets
- * and the notifications. After a delete the deleted list leaves the cache first, so its page does not ask for it again.
+ * the notifications and the maintenance plans. After a delete the deleted list leaves the cache first, so its page does not ask for it again.
  */
 export function useChangeMutation<TVariables, TResult>(
   fn: (variables: TVariables) => Promise<TResult>,
@@ -55,8 +55,9 @@ export function useChangeMutation<TVariables, TResult>(
           queryKey: assetChangeKeys.detail((variables as { id: number }).id),
         })
       return Promise.all(
-        [assetChangeKeys.all, ['facilities'], ['assets'], ['notifications']].map((queryKey) =>
-          queryClient.invalidateQueries({ queryKey }),
+        // An approval also adds new assets to the running plans of their type ('maintenance').
+        [assetChangeKeys.all, ['facilities'], ['assets'], ['notifications'], ['maintenance']].map(
+          (queryKey) => queryClient.invalidateQueries({ queryKey }),
         ),
       )
     },

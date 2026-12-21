@@ -24,8 +24,13 @@ export function usePlanWorkOrders(id: number) {
   })
 }
 
+/** The types a plan may use: lots (bulk types) are left out, the API refuses them in a plan. */
 export function useAssetTypeOptions() {
-  return useQuery({ queryKey: maintenanceKeys.assetTypes, queryFn: maintenanceApi.assetTypes })
+  return useQuery({
+    queryKey: maintenanceKeys.assetTypes,
+    queryFn: maintenanceApi.assetTypes,
+    select: (types) => types.filter((t) => t.tracking !== 'bulk'),
+  })
 }
 
 /** The assets of one type ('' = no type chosen yet: nothing is loaded). */

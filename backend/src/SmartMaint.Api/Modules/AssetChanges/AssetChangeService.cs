@@ -120,7 +120,7 @@ internal sealed class AssetChangeService(
     public async Task<ChangeListDetailResponse> CreateAsync(ChangeListRequest request, CancellationToken cancellationToken)
     {
         var list = new AssetChangeList { StaffId = currentUser.Id, Status = AssetChangeListStatus.Draft };
-        await ApplyRequestAsync(list, request, cancellationToken);
+        await ApplyRequestAsync(list, request, new HashSet<string>(), cancellationToken);
         db.AssetChangeLists.Add(list);
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(list.Id, cancellationToken);
@@ -129,11 +129,13 @@ internal sealed class AssetChangeService(
     public async Task<ChangeListDetailResponse> UpdateAsync(long id, ChangeListRequest request, CancellationToken cancellationToken)
     {
         var list = await FindAsync(id, ChangeListAction.Edit, cancellationToken);
+        // The photos the old lines saved: a line sent again with one of them keeps it (no new upload).
+        var savedPhotos = list.Items.Select(i => i.PhotoPath).OfType<string>().ToHashSet();
         db.AssetChangeItems.RemoveRange(list.Items);
         list.Items = [];
         // Two saves: the old lines leave before the new ones (same keys) come in, for the unique (list, key) index.
         await db.SaveChangesAsync(cancellationToken);
-        await ApplyRequestAsync(list, request, cancellationToken);
+        await ApplyRequestAsync(list, request, savedPhotos, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
@@ -657,7 +659,8 @@ internal sealed class AssetChangeService(
     }
 
     /// <summary>Copies the request onto the list and labels each line's target as it reads now.</summary>
-    private async Task ApplyRequestAsync(AssetChangeList list, ChangeListRequest request, CancellationToken cancellationToken)
+    private async Task ApplyRequestAsync(
+        AssetChangeList list, ChangeListRequest request, HashSet<string> savedPhotos, CancellationToken cancellationToken)
     {
         list.Title = request.Title.Trim();
         list.Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
@@ -679,10 +682,14 @@ internal sealed class AssetChangeService(
                 .ToListAsync(cancellationToken))
             .ToDictionary(a => a.Id, a => $"{a.Name} ({a.Building} · Floor {a.FloorNumber} · {a.RoomNumber})");
 
+        // A stored path is kept only when the list already saved it or it is the current photo of an asset it edits.
+        var knownPhotos = new HashSet<string>(savedPhotos, StringComparer.Ordinal);
+        knownPhotos.UnionWith(await db.Assets.AsNoTracking()
+            .Where(a => assetIds.Contains(a.Id) && a.PhotoPath != null).Select(a => a.PhotoPath!).ToListAsync(cancellationToken));
         var photos = new Dictionary<int, string?>();
         for (var index = 0; index < request.Items.Count; index++)
         {
-            photos[index] = await AssetPhotos.ResolveAsync(storage, request.Items[index].Photo, cancellationToken);
+            photos[index] = await AssetPhotos.ResolveAsync(storage, request.Items[index].Photo, knownPhotos, cancellationToken);
         }
 
         list.Items = request.Items.Select((r, index) => new AssetChangeItem

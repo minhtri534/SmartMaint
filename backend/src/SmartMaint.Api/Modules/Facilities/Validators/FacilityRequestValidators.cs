@@ -30,7 +30,11 @@ public static class FacilityRules
     public static bool ValidArea(decimal? v) => v is not { } a || (a >= 1 && a <= 1_000_000);
     public static bool ValidBasements(int? v) => v is not { } n || n is >= 0 and <= 10;
     public static bool ValidStairs(int? v) => v is not { } n || n is >= 0 and <= 50;
-    public static bool ValidYearInUse(int? v) => v is not { } y || (y >= 1900 && y <= DateTime.UtcNow.Year);
+    public static bool ValidYearInUse(int? v) => ValidYearInUseAt(v, DateTimeOffset.UtcNow);
+
+    /// <summary>"This year" in Vietnam time, like the asset rules.</summary>
+    public static bool ValidYearInUseAt(int? v, DateTimeOffset now) =>
+        v is not { } y || (y >= 1900 && y <= Assets.Validators.AssetRules.VietnamToday(now).Year);
 }
 
 public sealed class FloorRequestValidator : AbstractValidator<FloorRequest>

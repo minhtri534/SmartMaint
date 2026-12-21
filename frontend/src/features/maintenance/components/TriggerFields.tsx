@@ -96,10 +96,12 @@ export function TriggerFields({
           if (rows.length > 0) setNextType(id)
           else changeType(id)
         }}
-        options={types.map((t) => ({
-          value: String(t.id),
-          label: `${t.categoryName} · ${t.name}`,
-        }))}
+        options={types
+          .filter((t) => t.tracking !== 'bulk')
+          .map((t) => ({
+            value: String(t.id),
+            label: `${t.categoryName} · ${t.name}`,
+          }))}
       />
       <ConfirmDialog
         open={nextType !== null}

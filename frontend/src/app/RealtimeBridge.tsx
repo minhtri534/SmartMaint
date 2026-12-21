@@ -8,6 +8,7 @@ import { caseKeys } from '@/features/cases'
 import { facilityKeys } from '@/features/facilities'
 import { maintenanceKeys } from '@/features/maintenance'
 import { notificationKeys } from '@/features/notifications'
+import { scheduleKeys } from '@/features/schedule'
 import { connectRealtime, type RealtimeMessage } from '@/lib/realtime'
 import { tokenStorage } from '@/lib/token-storage'
 
@@ -33,12 +34,12 @@ export function RealtimeBridge() {
           refresh(notificationKeys.list)
           break
         case 'case.changed':
-          // Lists, the open case, homes, statistics, a plan's work orders.
-          refresh(caseKeys.all, analyticsKeys.all, maintenanceKeys.all)
+          // Lists, the open case, homes, statistics, a plan's work orders, the technicians' calendar.
+          refresh(caseKeys.all, analyticsKeys.all, maintenanceKeys.all, scheduleKeys.all)
           break
         case 'asset_change.changed':
-          // An approved list changes the floors, rooms and assets themselves.
-          refresh(assetChangeKeys.all, assetKeys.all, facilityKeys.tree)
+          // An approved list changes the floors, rooms and assets themselves, and adds new assets to running plans.
+          refresh(assetChangeKeys.all, assetKeys.all, facilityKeys.tree, maintenanceKeys.all)
           break
         case 'session.ended':
           signOut(message.data.reason)

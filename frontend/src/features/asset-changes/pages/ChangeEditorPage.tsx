@@ -130,10 +130,19 @@ function Editor({
         setCode(saved.code)
         // What the server found about each line (its problem, where its target is) joins the lines kept here.
         const byKey = new Map(saved.items.map((i) => [i.key, i]))
+        const sentPhoto = new Map(sent.map((l) => [l.key, l.photo]))
+        // A new photo (data URL) is stored once: later saves send the stored path, not the image again.
+        const withSavedPhoto = (l: Line): Line => {
+          const s = byKey.get(l.key)
+          const photoSaved =
+            !!s && !!l.photo?.startsWith('data:') && sentPhoto.get(l.key) === l.photo
+          return photoSaved ? { ...l, photo: s.photo, photoUrl: s.photoUrl ?? null } : l
+        }
+        latest.current = latest.current.map(withSavedPhoto)
         setLines((current) =>
           current.map((l) => {
             const s = byKey.get(l.key)
-            return s ? { ...l, problem: s.problem, at: s.at } : l
+            return s ? { ...withSavedPhoto(l), problem: s.problem, at: s.at } : l
           }),
         )
       } while (again.current)

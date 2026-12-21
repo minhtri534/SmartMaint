@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { PhotoPicker } from '@/features/cases/components/PhotoPicker'
+import { dayKey } from '@/features/schedule/week'
 import { Button, Dialog, DialogActions, Icon, SearchSelect, Select, TextField } from '@/shared/ui'
 import type { Line } from '../tree'
 import type { AssetSpec, AssetTypeOption, ManufacturerOption } from '../types'
@@ -7,8 +8,9 @@ import type { AssetSpec, AssetTypeOption, ManufacturerOption } from '../types'
 /** Mirrors backend AssetRules (council 21/12). */
 const MAX_QUANTITY = 100_000
 const MAX_SPECS = 20
-const today = () => new Date().toISOString().slice(0, 10)
-const THIS_YEAR = new Date().getFullYear()
+/** The local date (Vietnam), not the UTC one: before 07:00 toISOString() would still give yesterday. */
+const today = () => dayKey(new Date())
+const thisYear = () => new Date().getFullYear()
 
 /** "" stays empty, anything else must be a whole number. */
 const whole = (s: string) => (s.trim() === '' ? null : /^\d+$/.test(s.trim()) ? Number(s) : NaN)
@@ -52,7 +54,7 @@ export function AssetDialog({
 
   const type = types.find((t) => String(t.id) === typeId)
   const bulk = type?.tracking === 'bulk'
-  const year = THIS_YEAR
+  const year = thisYear()
   const qty = whole(quantity)
   const made = whole(yearMade)
 
@@ -116,6 +118,8 @@ export function AssetDialog({
             yearMade: made,
             installDate: installDate || null,
             photo,
+            // A new or removed photo has no saved URL until the next save.
+            photoUrl: photo === line.photo ? line.photoUrl : null,
             specs: specs
               .filter((s) => s.name.trim())
               .map((s) => ({ name: s.name.trim(), value: s.value.trim() })),

@@ -20,6 +20,8 @@ export type Line = ChangeItemRequest & {
   at?: ChangePlace | null
   problem?: string | null
   targetLabel?: string | null
+  /** The signed URL of the line's saved photo (sent by the server, never sent back). */
+  photoUrl?: string | null
 }
 
 export type Mark = 'new' | 'edited' | 'deleted' | 'moving-out' | 'moving-in' | null
@@ -385,6 +387,7 @@ export function toRequest({
   at: _at,
   problem: _problem,
   targetLabel: _label,
+  photoUrl: _photoUrl,
   ...line
 }: Line): ChangeItemRequest {
   return line

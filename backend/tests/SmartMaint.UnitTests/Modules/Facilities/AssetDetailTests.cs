@@ -216,6 +216,60 @@ public sealed class AssetDetailTests : F1TestBase
         Assert.Equal("asset.unknown_photo", code);
     }
 
+    [Theory]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    [InlineData("assets/../cases/2026/12/0123456789abcdef0123456789abcdef.jpg")]
+    [InlineData("assets/../cases/x.jpg")]
+    [InlineData("assets\\2026\\12\\0123456789abcdef0123456789abcdef.jpg")]
+    [InlineData("assets/2026/12/0123456789abcdef0123456789abcdef.jpg")] // well shaped, but not this list's or asset's photo
+    public async Task Create_ListWithAPhotoPathItDoesNotOwn_IsRefused(string photo)
+    {
+        As(Staff);
+
+        var code = await ErrorCodeAsync(() => Changes.CreateAsync(new ChangeListRequest("Fit-out", null,
+            [Line(AssetChangeKind.AddAsset, "n1") with { RoomId = Room501.Id, Name = "AC", TypeId = SplitAc.Id, Photo = photo }]), default));
+
+        Assert.Equal("asset.unknown_photo", code);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Update_DraftSendingItsSavedPhotoPath_KeepsItWithoutANewUpload()
+    {
+        As(Staff);
+        var line = Line(AssetChangeKind.AddAsset, "n1") with
+        {
+            RoomId = Room501.Id, Name = "AC", TypeId = SplitAc.Id, Photo = "data:image/jpeg;base64,/9j/4AAQ",
+        };
+        var draft = await Changes.CreateAsync(new ChangeListRequest("Fit-out", null, [line]), default);
+        var saved = draft.Items.Single().Photo!;
+
+        var again = await Changes.UpdateAsync(draft.Id, new ChangeListRequest("Fit-out", null, [line with { Photo = saved }]), default);
+
+        Assert.Equal(saved, again.Items.Single().Photo);
+        Assert.Single(_storage.Files);
+    }
+
+    [Theory]
+    [Trait(TestType.Key, TestType.Boundary)]
+    [InlineData(22, true)]  // 23:30 UTC on the 21st is 06:30 on the 22nd in Vietnam: today
+    [InlineData(23, false)] // tomorrow in Vietnam
+    public void AssetRules_InstallDateEarlyMorningInVietnam_UsesTheVietnamDate(int day, bool valid) =>
+        Assert.Equal(valid, AssetRules.ValidInstallDateAt(new DateOnly(2026, 12, day),
+            new DateTimeOffset(2026, 12, 21, 23, 30, 0, TimeSpan.Zero)));
+
+    [Theory]
+    [Trait(TestType.Key, TestType.Boundary)]
+    [InlineData(2027, true)] // 23:30 UTC on 31/12 is already 1 January in Vietnam
+    [InlineData(2028, false)]
+    public void YearRules_NewYearMorningInVietnam_AcceptTheNewYear(int year, bool valid)
+    {
+        var now = new DateTimeOffset(2026, 12, 31, 23, 30, 0, TimeSpan.Zero);
+
+        Assert.Equal(valid, AssetRules.ValidYearMadeAt(year, now));
+        Assert.Equal(valid, SmartMaint.Api.Modules.Facilities.Validators.FacilityRules.ValidYearInUseAt(year, now));
+    }
+
     [Fact]
     [Trait(TestType.Key, TestType.Abnormal)]
     public void AssetValidator_InstalledBeforeItWasMade_IsRefused() =>

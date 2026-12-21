@@ -167,7 +167,10 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
 
   // Council 21/12 (comment 7): suggested technicians and slots; a chip fills the technician and the planned window.
   const suggestions = useSlotSuggestions(mode === 'approve' ? { caseId: c.id } : null)
-  const suggestedIds = suggestions.data?.suggestions.map((s) => s.technicianId)
+  // No free slot at all: leave the picker's own helpers ("Suggest with AI", "N free now") on.
+  const suggestedIds = suggestions.data?.suggestions.length
+    ? suggestions.data.suggestions.map((s) => s.technicianId)
+    : undefined
   // No planned end: the one hour the double-booking check counts.
   const plannedStart = isoOrNull(plannedStartAt)
   const planned = plannedStart

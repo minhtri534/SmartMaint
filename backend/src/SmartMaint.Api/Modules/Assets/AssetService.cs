@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using SmartMaint.Api.Common.Models;
 using SmartMaint.Api.Common.Security;
@@ -256,8 +257,7 @@ internal sealed class AssetService(
             ?? throw AssetErrors.UnknownType();
         // Council 21/12: an item is one thing with its own code; only a lot has a quantity.
         if (type.Tracking == AssetTracking.Item && request.Quantity != 1) throw AssetErrors.ItemQuantity();
-        if (request.PhotoPath is { } photo && !photo.StartsWith(AssetPhotos.Folder + "/", StringComparison.Ordinal))
-            throw AssetErrors.UnknownPhoto();
+        if (request.PhotoPath is { } photo && !AssetPhotos.IsStoredPath(photo)) throw AssetErrors.UnknownPhoto();
         if (request.ManufacturerId is { } makerId && !await db.Manufacturers.AnyAsync(m => m.Id == makerId, cancellationToken))
             throw AssetErrors.UnknownManufacturer();
 
@@ -323,14 +323,23 @@ public static class AssetPhotos
 {
     public const string Folder = "assets";
 
+    /// <summary>The exact shape IFileStorage.SaveAsync gives a photo: assets/yyyy/MM/&lt;32 hex&gt;.jpg|png|webp.</summary>
+    private static readonly Regex StoredPath = new(
+        @"^assets/\d{4}/\d{2}/[0-9a-f]{32}\.(jpg|png|webp)$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    /// <summary>True for a path saved in the assets folder; "..", other folders and other shapes are refused.</summary>
+    public static bool IsStoredPath(string path) => StoredPath.IsMatch(path);
+
     /// <summary>
-    /// A data URL is saved and its new path returned; a path already in the assets folder is kept; anything else is
-    /// refused (a line cannot point at another module's files).
+    /// A data URL is saved and its new path returned. A stored path is kept only when it is one this line may already
+    /// hold (<paramref name="known"/>: the list's own saved photos and the current photos of the assets it edits), so a
+    /// line cannot point at another module's files or another asset's photo. Anything else is refused.
     /// </summary>
-    public static async Task<string?> ResolveAsync(IFileStorage storage, string? photo, CancellationToken cancellationToken)
+    public static async Task<string?> ResolveAsync(
+        IFileStorage storage, string? photo, IReadOnlySet<string> known, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(photo)) return null;
-        if (photo.StartsWith(Folder + "/", StringComparison.Ordinal) && photo.Length <= 300) return photo;
+        if (IsStoredPath(photo)) return known.Contains(photo) ? photo : throw AssetErrors.UnknownPhoto();
         if (DataUrl.TryParseImage(photo, out var file)) return await storage.SaveAsync(Folder, file, cancellationToken);
         throw AssetErrors.UnknownPhoto();
     }

@@ -49,10 +49,18 @@ public static class AssetRules
     public const string InstallBeforeMadeMessage = "The asset cannot be installed before the year it was made.";
     public const string SpecsMessage = "At most 20 spec rows; each needs a name (up to 50 characters) and a value (up to 200).";
 
-    public static bool ValidYearMade(int? v) => v is not { } y || (y >= 1950 && y <= DateTime.UtcNow.Year);
+    public static bool ValidYearMade(int? v) => ValidYearMadeAt(v, DateTimeOffset.UtcNow);
 
-    public static bool ValidInstallDate(DateOnly? v) =>
-        v is not { } d || (d >= MinWarranty && d <= DateOnly.FromDateTime(DateTime.UtcNow));
+    public static bool ValidYearMadeAt(int? v, DateTimeOffset now) => v is not { } y || (y >= 1950 && y <= VietnamToday(now).Year);
+
+    public static bool ValidInstallDate(DateOnly? v) => ValidInstallDateAt(v, DateTimeOffset.UtcNow);
+
+    public static bool ValidInstallDateAt(DateOnly? v, DateTimeOffset now) =>
+        v is not { } d || (d >= MinWarranty && d <= VietnamToday(now));
+
+    /// <summary>The app works in Vietnam time (UTC+7): "today" and "this year" are taken there, not in UTC.</summary>
+    public static DateOnly VietnamToday(DateTimeOffset now) =>
+        DateOnly.FromDateTime(now.ToOffset(Schedule.ScheduleRules.Vietnam).DateTime);
 
     public static bool InstalledAfterMade(int? yearMade, DateOnly? installDate) =>
         yearMade is not { } y || installDate is not { } d || d.Year >= y;

@@ -179,6 +179,8 @@ export interface AssetTypeOption {
   id: number
   name: string
   categoryName: string
+  /** Council 21/12: 'bulk' = kept as lots, which cannot be in a maintenance plan. */
+  tracking?: 'item' | 'bulk'
 }
 
 export interface TechnicianOption {
