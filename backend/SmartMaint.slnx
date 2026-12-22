@@ -3,6 +3,7 @@
     <Project Path="src/SmartMaint.Api/SmartMaint.Api.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/SmartMaint.PostgresTests/SmartMaint.PostgresTests.csproj" />
     <Project Path="tests/SmartMaint.UnitTests/SmartMaint.UnitTests.csproj" />
   </Folder>
 </Solution>

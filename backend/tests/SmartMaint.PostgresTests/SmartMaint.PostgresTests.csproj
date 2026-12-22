@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests against a real Postgres server. Skipped unless SMARTMAINT_TEST_DB is set; see TestServer.cs. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SmartMaint.Api\SmartMaint.Api.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The same Normal / Abnormal / Boundary traits as the unit tests (Report 5). -->
+    <Compile Include="..\SmartMaint.UnitTests\Common\TestType.cs" Link="TestType.cs" />
+    <Using Include="Xunit" />
+    <Using Include="SmartMaint.UnitTests.Common" />
+  </ItemGroup>
+</Project>
