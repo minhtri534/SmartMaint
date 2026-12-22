@@ -40,7 +40,10 @@ class _CaseDetailPageState extends ConsumerState<CaseDetailPage> {
   Widget build(BuildContext context) {
     final query = ref.watch(caseDetailProvider(widget.id));
     final user = ref.watch(currentUserProvider);
-    final c = query.value;
+    // No longer this user's case (a technician declined it or was replaced): not the old copy with its buttons.
+    final error = query.error;
+    final gone = error is ApiError && error.status == 404;
+    final c = gone ? null : query.value;
 
     return Scaffold(
       appBar: AppBar(
@@ -49,7 +52,7 @@ class _CaseDetailPageState extends ConsumerState<CaseDetailPage> {
         flexibleSpace: const HeroBackdrop(glow: false),
       ),
       body: switch (query) {
-        AsyncValue(value: final CaseDetail c) => RefreshIndicator(
+        AsyncValue(value: final CaseDetail c) when !gone => RefreshIndicator(
             onRefresh: () => ref.refresh(caseDetailProvider(widget.id).future),
             child: _body(context, c, user.role, user.id),
           ),
