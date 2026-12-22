@@ -18,7 +18,7 @@ public interface IAnalyticsService
     Task<FailuresResponse> FailuresAsync(AnalyticsQuery query, CancellationToken cancellationToken);
 
     /// <summary>F6 step ④ "Needs attention", now.</summary>
-    Task<IReadOnlyList<AttentionItem>> AttentionAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<AttentionItem>> AttentionAsync(long? buildingId, CancellationToken cancellationToken);
 
     /// <summary>The Charts tab: one metric over time and split by who or where (managers).</summary>
     Task<ChartResponse> ChartAsync(ChartQuery query, CancellationToken cancellationToken);

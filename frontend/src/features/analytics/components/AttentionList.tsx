@@ -55,8 +55,16 @@ function target(i: AttentionItem): string | null {
  * (meeting note 18/11). Shown only: F2 / F3 / F4 already sent their notifications. A home shows the first few and
  * links to the full list.
  */
-export function AttentionList({ limit, viewAll }: { limit?: number; viewAll?: boolean }) {
-  const attention = useAttention()
+export function AttentionList({
+  limit,
+  viewAll,
+  buildingId,
+}: {
+  limit?: number
+  viewAll?: boolean
+  buildingId?: number
+}) {
+  const attention = useAttention(buildingId)
   const [kind, setKind] = useState<AttentionKind | null>(null)
   const [all, setAll] = useState(false)
   const items = attention.data ?? []

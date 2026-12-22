@@ -23,6 +23,7 @@ import {
   TextArea,
   TextField,
 } from '@/shared/ui'
+import type { ApiError } from '@/lib/api-error'
 import { formatAssetCode } from '@/shared/utils/asset-code'
 import { formatDateTime } from '@/shared/utils/format'
 import { casesApi } from '../api'
@@ -30,7 +31,7 @@ import { TreePill } from '@/features/facilities/components/TreeLook'
 import { IconAction, IconLine } from '../components/CaseLook'
 import { ReassignDialog } from '../components/dialogs/ReassignDialog'
 import { TechnicianPicker } from '../components/TechnicianPicker'
-import { useCase, useCaseMutation, useServiceTypes, useTechnicians } from '../hooks'
+import { useCase, useCaseMutation, useFormVersion, useServiceTypes, useTechnicians } from '../hooks'
 import { workOrderSchema, type WorkOrderFormValues } from '../schemas'
 import {
   DONE_BY_LABELS,
@@ -65,12 +66,17 @@ export function WorkOrderFormPage() {
   )
   const title = mode === 'approve' ? 'Approve and assign' : 'Edit case'
 
-  const failed = query.error ?? serviceTypes.error ?? technicians.error
+  // Only a first load that failed: a failed refresh behind the form keeps the form and what was typed.
+  const failed = [query, serviceTypes, technicians].find((q) => q.isLoadingError)
   if (failed) {
     return (
       <div className="flex flex-col gap-5">
         <PageHeader above={above} title={title} />
-        <ErrorBlock what="the case" message={failed.message} onRetry={() => void query.refetch()} />
+        <ErrorBlock
+          what="the case"
+          message={failed.error.message}
+          onRetry={() => void failed.refetch()}
+        />
       </div>
     )
   }
@@ -118,6 +124,11 @@ interface FormProps {
 
 function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }: FormProps) {
   const navigate = useNavigate()
+  const version = useFormVersion(c.version, [
+    [c.title, c.description, c.serviceTypeId, c.urgency, c.technician?.id],
+    [c.plannedStartAt, c.plannedEndAt],
+    c.tasks.map((t) => [t.id, t.name, t.description]),
+  ])
   const approve = useCaseMutation(casesApi.approve)
   const edit = useCaseMutation(casesApi.edit)
   const saving = approve.isPending || edit.isPending
@@ -164,6 +175,8 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
     name: ['urgency', 'technicianId', 'statusChange', 'plannedStartAt', 'plannedEndAt'],
   })
   const [reassigning, setReassigning] = useState(false)
+  // Done work keeps its urgency (and its deadline) unless it is reopened; the server refuses it too.
+  const urgencyLocked = mode === 'edit' && c.status === 'completed' && statusChange !== 'reopen'
 
   // Council 21/12 (comment 7): suggested technicians and slots; a chip fills the technician and the planned window.
   const suggestions = useSlotSuggestions(mode === 'approve' ? { caseId: c.id } : null)
@@ -210,7 +223,7 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
       title: v.title,
       description: v.description,
       serviceTypeId: Number(v.serviceTypeId),
-      urgency: v.urgency,
+      urgency: urgencyLocked ? c.urgency : v.urgency,
       plannedStartAt: fromLocalInput(v.plannedStartAt),
       plannedEndAt: fromLocalInput(v.plannedEndAt),
       tasks: v.tasks.map((t): TaskLine => ({
@@ -218,6 +231,7 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
         name: t.name,
         description: t.description || null,
       })),
+      version,
     }
     // mutateAsync, not mutate's onSuccess: the refreshed case can unmount this form before such a callback runs.
     // A failure is shown from the mutation's error below.
@@ -235,7 +249,12 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
         reason: v.reason || null,
       })
       .then(() => navigate(caseDetailPath(c.id), { replace: true }))
-      .catch(() => undefined)
+      .catch((e: ApiError) => {
+        // An emergency lowered before the work started needs one too; only the server knows whether it started.
+        if (e.code === 'case.planned_start_required') {
+          setError('plannedStartAt', { message: e.message }, { shouldFocus: true })
+        }
+      })
   })
 
   return (
@@ -275,11 +294,15 @@ function WorkOrderForm({ mode, caseDetail: c, above, serviceTypes, technicians }
             <Select
               label="Urgency"
               hint={
-                mode === 'approve' ? `The customer chose ${URGENCY_LABELS[c.urgency]}.` : undefined
+                mode === 'approve'
+                  ? `The customer chose ${URGENCY_LABELS[c.urgency]}.`
+                  : urgencyLocked
+                    ? 'Work done: settled.'
+                    : undefined
               }
               {...register('urgency')}
             >
-              {URGENCIES.map((u) => (
+              {(urgencyLocked ? [c.urgency] : URGENCIES).map((u) => (
                 <option key={u} value={u}>
                   {URGENCY_LABELS[u]}
                 </option>

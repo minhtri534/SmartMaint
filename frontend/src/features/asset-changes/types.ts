@@ -84,6 +84,8 @@ export interface ChangeItemRequest {
   /** A new photo as a data URL, or the stored path ("assets/…") to keep it. */
   photo?: string | null
   specs?: AssetSpec[] | null
+  /** Edits: when the target was last changed, as the staff saw it; the server refuses to undo a newer change. */
+  targetUpdatedAt?: string | null
 }
 
 export type RoomKind = 'leased' | 'common' | 'technical'
@@ -109,6 +111,8 @@ export interface AssetInfo {
   photoPath: string | null
   photoUrl: string | null
   specs: AssetSpec[]
+  /** Sent back as a line's targetUpdatedAt. */
+  updatedAt?: string | null
 }
 
 /** Where the existing thing a line works on is now. */
@@ -136,6 +140,8 @@ export interface ChangeListRequest {
   title: string
   note: string | null
   items: ChangeItemRequest[]
+  /** The version the editor holds; an older one is refused (409 data.changed). */
+  version?: number | null
 }
 
 export interface ChangeListSummary {
@@ -158,6 +164,8 @@ export interface ChangeListDetail extends ChangeListSummary {
   rejectReason: string | null
   items: ChangeItem[]
   allowedActions: ChangeListAction[]
+  /** Goes up with every save; sent back with a save, send, approval or rejection. */
+  version: number
 }
 
 /** Reference data for the asset dialog. */

@@ -51,16 +51,16 @@ export const maintenanceApi = {
       .put<PlanDetail>(`/maintenance/plans/${id}/triggers/${triggerId}`, body)
       .then((r) => r.data),
   /** DELETE /api/maintenance/plans/{id}/triggers/{triggerId} — Staff */
-  deleteTrigger: ({ id, triggerId }: Id & { triggerId: number }) =>
+  deleteTrigger: ({ id, triggerId, version }: Id & { triggerId: number; version: number }) =>
     apiClient
-      .delete<PlanDetail>(`/maintenance/plans/${id}/triggers/${triggerId}`)
+      .delete<PlanDetail>(`/maintenance/plans/${id}/triggers/${triggerId}`, { params: { version } })
       .then((r) => r.data),
   /** POST /api/maintenance/plans/{id}/approve — Manager */
-  approve: ({ id }: Id) =>
-    apiClient.post<PlanDetail>(`/maintenance/plans/${id}/approve`).then((r) => r.data),
+  approve: ({ id, version }: Id & { version: number }) =>
+    apiClient.post<PlanDetail>(`/maintenance/plans/${id}/approve`, { version }).then((r) => r.data),
   /** POST /api/maintenance/plans/{id}/reject — Manager */
-  reject: ({ id, reason }: Id & { reason: string }) =>
-    apiClient.post<PlanDetail>(`/maintenance/plans/${id}/reject`, { reason }).then((r) => r.data),
+  reject: ({ id, ...body }: Id & { reason: string; version: number }) =>
+    apiClient.post<PlanDetail>(`/maintenance/plans/${id}/reject`, body).then((r) => r.data),
   /** POST /api/maintenance/plans/{id}/pause | resume | archive — Staff */
   pause: ({ id }: Id) =>
     apiClient.post<PlanDetail>(`/maintenance/plans/${id}/pause`).then((r) => r.data),

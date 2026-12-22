@@ -10,6 +10,9 @@ public enum SignOutReason
 {
     AccountDeactivated,
     PasswordReset,
+
+    /// <summary>The user changed the password: only the sockets close, the device that did it comes back with its new token.</summary>
+    PasswordChanged,
 }
 
 /// <summary>

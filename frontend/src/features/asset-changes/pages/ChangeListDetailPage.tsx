@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate, useParams } from 'react-router'
+import { useAuth } from '@/features/auth'
 import { TreePill, useFacilityTree } from '@/features/facilities'
 import { assetChangeEditPath, assetDetailPath, paths } from '@/app/paths'
 import {
@@ -78,6 +79,11 @@ function ListView({ l }: { l: ChangeListDetail }) {
   const [view, setView] = useState<'tree' | 'lines'>('tree')
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [rejecting, setRejecting] = useState(false)
+  // The version read when a dialog opened: the page may refresh behind it, the answer is about what was read.
+  const [seen, setSeen] = useState(l.version)
+  const { user } = useAuth()
+  const isStaff = user?.role === 'staff'
+  const mine = l.staff.id === user?.id
   const submit = useChangeMutation(assetChangesApi.submit)
   const withdraw = useChangeMutation(assetChangesApi.withdraw)
   const approve = useChangeMutation(assetChangesApi.approve)
@@ -87,6 +93,7 @@ function ListView({ l }: { l: ChangeListDetail }) {
   const can = (a: ChangeListDetail['allowedActions'][number]) => l.allowedActions.includes(a)
   const open = (c: Confirm) => {
     mutations[c].reset()
+    setSeen(l.version)
     setConfirm(c)
   }
   const problems = l.items.filter((i) => i.problem !== null).length
@@ -117,7 +124,7 @@ function ListView({ l }: { l: ChangeListDetail }) {
               </Button>
             )}
             {can('reject') && (
-              <Button variant="secondary" onClick={() => setRejecting(true)}>
+              <Button variant="secondary" onClick={() => (setSeen(l.version), setRejecting(true))}>
                 <Icon name="close" /> Reject
               </Button>
             )}
@@ -173,8 +180,14 @@ function ListView({ l }: { l: ChangeListDetail }) {
       {l.status === 'rejected' && l.rejectReason && (
         <Alert tone="notice">Rejected: {l.rejectReason}</Alert>
       )}
-      {l.status === 'draft' && <Alert tone="info">Only you see this draft.</Alert>}
-      {l.status === 'pending' && !can('approve') && can('withdraw') && (
+      {l.status === 'draft' && mine && <Alert tone="info">Only you see this draft.</Alert>}
+      {isStaff && !mine && l.status !== 'approved' && (
+        <Alert tone="notice">
+          {l.staff.fullName} no longer looks after this building.{' '}
+          {can('withdraw') ? 'Take it back' : 'Edit it'} to take over.
+        </Alert>
+      )}
+      {l.status === 'pending' && mine && can('withdraw') && (
         <Alert tone="info">No manager for all of these buildings? Take it back and split it.</Alert>
       )}
       {l.note && (
@@ -228,7 +241,7 @@ function ListView({ l }: { l: ChangeListDetail }) {
                   { id: l.id },
                   { onSuccess: () => void navigate(paths.assetChanges, { replace: true }) },
                 )
-              : running.mutate({ id: l.id }, { onSuccess: () => setConfirm(null) })
+              : running.mutate({ id: l.id, version: seen }, { onSuccess: () => setConfirm(null) })
           }
         />
       )}
@@ -239,7 +252,7 @@ function ListView({ l }: { l: ChangeListDetail }) {
           title="Reject setup request"
           description="The staff fix it and send it again."
         >
-          <RejectForm listId={l.id} onDone={() => setRejecting(false)} />
+          <RejectForm listId={l.id} version={seen} onDone={() => setRejecting(false)} />
         </Dialog>
       )}
     </div>
@@ -341,7 +354,15 @@ function ItemRow({
   )
 }
 
-function RejectForm({ listId, onDone }: { listId: number; onDone: () => void }) {
+function RejectForm({
+  listId,
+  version,
+  onDone,
+}: {
+  listId: number
+  version: number
+  onDone: () => void
+}) {
   const reject = useChangeMutation(assetChangesApi.reject)
   const {
     register,
@@ -353,7 +374,9 @@ function RejectForm({ listId, onDone }: { listId: number; onDone: () => void }) 
   })
   return (
     <form
-      onSubmit={handleSubmit((v) => reject.mutate({ id: listId, ...v }, { onSuccess: onDone }))}
+      onSubmit={handleSubmit((v) =>
+        reject.mutate({ id: listId, version, ...v }, { onSuccess: onDone }),
+      )}
       noValidate
       className="flex flex-col gap-4"
     >

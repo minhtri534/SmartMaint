@@ -34,11 +34,11 @@ public sealed class AnalyticsController(IAnalyticsService analytics) : Controlle
     public Task<FailuresResponse> Failures([FromQuery] AnalyticsQuery query, CancellationToken cancellationToken) =>
         analytics.FailuresAsync(query, cancellationToken);
 
-    /// <summary>F6 step ④.</summary>
+    /// <summary>F6 step ④, of one building or of all the caller's buildings.</summary>
     [HttpGet("attention")]
     [AuthorizeRoles(UserRole.Staff, UserRole.Manager)]
-    public Task<IReadOnlyList<AttentionItem>> Attention(CancellationToken cancellationToken) =>
-        analytics.AttentionAsync(cancellationToken);
+    public Task<IReadOnlyList<AttentionItem>> Attention([FromQuery] long? buildingId, CancellationToken cancellationToken) =>
+        analytics.AttentionAsync(buildingId, cancellationToken);
 
     /// <summary>The Charts tab (meeting note 18/11), managers only: it names technicians and staff.</summary>
     [HttpGet("chart")]

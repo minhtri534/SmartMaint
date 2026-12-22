@@ -64,7 +64,7 @@ export function ThroughputArea({ weekly }: { weekly: Overview['weekly'] }) {
             icon="trendUp"
             value={`${gap > 0 ? '+' : ''}${gap}`}
             tone={gap > 0 ? 'warn' : 'ok'}
-            label={`Backlog ${gap > 0 ? 'grew' : gap < 0 ? 'shrank' : 'held'} by ${Math.abs(gap)} in ${n} weeks (came in − finished)`}
+            label={`Came in minus finished, rejected or cancelled, ${n} weeks`}
           />
         </span>
       </div>

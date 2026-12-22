@@ -25,5 +25,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SmartMaint.UnitTests" />
+    <InternalsVisibleTo Include="SmartMaint.PostgresTests" />
   </ItemGroup>
 </Project>

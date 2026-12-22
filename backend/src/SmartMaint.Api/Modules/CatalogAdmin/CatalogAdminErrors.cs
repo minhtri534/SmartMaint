@@ -14,6 +14,10 @@ internal static class CatalogAdminErrors
     public static AppException InUse(int count) =>
         new(ErrorKind.Conflict, "catalog.in_use", $"{count} record(s) still use this item: it cannot be deleted.");
 
+    public static AppException SystemItem() =>
+        new(ErrorKind.Conflict, "catalog.system_item",
+            "\"Preventive maintenance\" belongs to the maintenance plans: it cannot be changed or used here.");
+
     public static AppException UnknownAssetType() =>
         new(ErrorKind.BadRequest, "catalog.unknown_asset_type", "Choose an asset type from the list.");
 

@@ -39,6 +39,10 @@ internal static class AccountErrors
         new(ErrorKind.Conflict, "account.last_manager",
             $"This is the only active manager of {building}. Assign another manager to {building} first.");
 
+    public static AppException NotActive() =>
+        new(ErrorKind.Conflict, "account.not_active",
+            "This account is deactivated. Reactivate it first, then choose its buildings.");
+
     public static AppException InPlan(string plan) =>
         new(ErrorKind.Conflict, "account.in_plan",
             $"This technician is named on the maintenance plan \"{plan}\". Change the technician on that plan first.");

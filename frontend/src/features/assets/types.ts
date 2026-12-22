@@ -41,7 +41,8 @@ export type AssetAction = 'propose_change'
 export interface AssetCase {
   id: number
   code: string
-  title: string
+  /** null: a case of a building you do not look after (the asset was moved from there). */
+  title: string | null
   status: string
   submittedAt: string
   closedAt: string | null

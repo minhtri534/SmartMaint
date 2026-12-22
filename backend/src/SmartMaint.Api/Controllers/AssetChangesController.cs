@@ -42,7 +42,8 @@ public sealed class AssetChangesController(IAssetChangeService changes) : Contro
 
     [HttpPost("{id:long}/submit")]
     [AuthorizeRoles(UserRole.Staff)]
-    public Task<ChangeListDetailResponse> Submit(long id, CancellationToken ct) => changes.SubmitAsync(id, ct);
+    public Task<ChangeListDetailResponse> Submit(long id, [FromQuery] int? version, CancellationToken ct) =>
+        changes.SubmitAsync(id, ct, version);
 
     /// <summary>The writer takes a sent list back to Draft.</summary>
     [HttpPost("{id:long}/withdraw")]
@@ -51,7 +52,8 @@ public sealed class AssetChangesController(IAssetChangeService changes) : Contro
 
     [HttpPost("{id:long}/approve")]
     [AuthorizeRoles(UserRole.Manager)]
-    public Task<ChangeListDetailResponse> Approve(long id, CancellationToken ct) => changes.ApproveAsync(id, ct);
+    public Task<ChangeListDetailResponse> Approve(long id, [FromQuery] int? version, CancellationToken ct) =>
+        changes.ApproveAsync(id, ct, version);
 
     [HttpPost("{id:long}/reject")]
     [AuthorizeRoles(UserRole.Manager)]

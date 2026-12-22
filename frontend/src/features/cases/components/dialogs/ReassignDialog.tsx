@@ -43,11 +43,12 @@ function ReassignForm({ caseDetail: c, onDone }: { caseDetail: CaseDetail; onDon
   const navigate = useNavigate()
   const technicians = useTechnicians(true, c.id)
   const reassign = useCaseMutation(casesApi.reassign)
+  const [version] = useState(c.version) // as the dialog was opened
   const [technicianId, setTechnicianId] = useState('')
   const [missing, setMissing] = useState(false)
   const taken = TAKEN.includes(c.status)
 
-  if (technicians.error) return <Alert>{technicians.error.message}</Alert>
+  if (technicians.isLoadingError) return <Alert>{technicians.error.message}</Alert>
   if (!technicians.data) return <LoadingBlock rows={4} />
 
   const submit = () => {
@@ -57,7 +58,7 @@ function ReassignForm({ caseDetail: c, onDone }: { caseDetail: CaseDetail; onDon
     }
     // mutateAsync: the refreshed case can unmount this dialog before a mutate callback runs.
     reassign
-      .mutateAsync({ id: c.id, technicianId: Number(technicianId) })
+      .mutateAsync({ id: c.id, technicianId: Number(technicianId), version })
       .then((r) => navigate(caseDetailPath(r.nextCase?.id ?? c.id), { replace: true }))
       .catch(() => undefined)
   }

@@ -54,6 +54,7 @@ export function TriggerDetailPage() {
 function TriggerView({ p, t }: { p: PlanDetail; t: PlanTrigger }) {
   const navigate = useNavigate()
   const [deleting, setDeleting] = useState(false)
+  const [seen, setSeen] = useState(p.version) // on screen when the dialog opened
   const remove = useMaintenanceMutation(maintenanceApi.deleteTrigger)
   const index = p.triggers.indexOf(t) + 1
   const canEdit = p.allowedActions.includes('edit')
@@ -91,7 +92,10 @@ function TriggerView({ p, t }: { p: PlanDetail; t: PlanTrigger }) {
           canEdit && (
             <>
               {canDelete && (
-                <Button variant="danger" onClick={() => (remove.reset(), setDeleting(true))}>
+                <Button
+                  variant="danger"
+                  onClick={() => (remove.reset(), setSeen(p.version), setDeleting(true))}
+                >
                   <Icon name="close" className="size-4" />
                   Delete
                 </Button>
@@ -152,7 +156,7 @@ function TriggerView({ p, t }: { p: PlanDetail; t: PlanTrigger }) {
         error={remove.error?.message}
         onConfirm={() =>
           remove.mutate(
-            { id: p.id, triggerId: t.id },
+            { id: p.id, triggerId: t.id, version: seen },
             { onSuccess: () => void navigate(`${planDetailPath(p.id)}?tab=triggers`) },
           )
         }

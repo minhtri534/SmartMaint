@@ -23,6 +23,7 @@ builder.Services
 
 var app = builder.Build();
 
+app.UseForwardedHeaders(); // behind Railway's proxy: the caller's own address (see RateLimitExtensions)
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
@@ -42,6 +43,7 @@ app.UseCors(ApiServiceCollectionExtensions.CorsPolicy);
 app.UseLocalFileStorage();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter(); // after sign-in is known: the AI limit is per account
 
 app.MapControllers();
 app.MapRealtime();

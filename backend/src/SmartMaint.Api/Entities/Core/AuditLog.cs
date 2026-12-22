@@ -77,4 +77,13 @@ public enum AuditOperation
 
     /// <summary>01/12: one step of a workflow (approve, accept, complete, reject...); NewValue names it.</summary>
     Action = 12,
+
+    /// <summary>BR-16: a refused sign-in on this account; NewValue says why. Nobody proved to be the account's owner.</summary>
+    SignInFailed = 13,
+
+    /// <summary>BR-18: too many wrong passwords locked the account.</summary>
+    AccountLocked = 14,
+
+    /// <summary>The user changed their own password.</summary>
+    ChangePassword = 15,
 }

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Link, useNavigate, useParams } from 'react-router'
 import { planDetailPath, planTriggerPath } from '@/app/paths'
@@ -15,6 +15,7 @@ import {
   LoadingBlock,
   PageHeader,
 } from '@/shared/ui'
+import { errorText } from '@/lib/api-error'
 import { formatDate } from '@/shared/utils/format'
 import { maintenanceApi } from '../api'
 import { TriggerAssetRows, TriggerFields } from '../components/TriggerFields'
@@ -27,6 +28,7 @@ import {
   useTechnicianOptions,
 } from '../hooks'
 import {
+  applyTriggerErrors,
   locationKey,
   NEW_TRIGGER,
   newRow,
@@ -53,12 +55,13 @@ export function TriggerFormPage() {
   const types = useAssetTypeOptions()
   const checklists = useChecklists()
   const technicians = useTechnicianOptions()
-  const failed = plan.error ?? types.error ?? checklists.error ?? technicians.error
+  // Only a first load that failed: a failed refresh behind the form keeps what was typed.
+  const failed = [plan, types, checklists, technicians].find((q) => q.isLoadingError)
   if (failed)
     return (
       <ErrorBlock
         what="the trigger form"
-        message={failed.message}
+        message={failed.error?.message}
         onRetry={() =>
           void Promise.all([
             plan.refetch(),
@@ -102,11 +105,13 @@ function TriggerForm({
   technicians: TechnicianOption[]
 }) {
   const navigate = useNavigate()
+  // The version this form was filled from: a later reload of the plan must not hide someone else's change.
+  const [version] = useState(p.version)
   const index = t ? p.triggers.indexOf(t) + 1 : p.triggers.length + 1
   const save = useMaintenanceMutation((body: ReturnType<typeof toTriggerRequest>) =>
     t
-      ? maintenanceApi.updateTrigger({ id: p.id, triggerId: t.id, ...body })
-      : maintenanceApi.addTrigger({ id: p.id, ...body }),
+      ? maintenanceApi.updateTrigger({ id: p.id, triggerId: t.id, ...body, version })
+      : maintenanceApi.addTrigger({ id: p.id, ...body, version }),
   )
   const form = useForm<TriggerFormValues>({
     resolver: zodResolver(triggerSchema),
@@ -154,6 +159,7 @@ function TriggerForm({
           return
         }
         save.mutate(toTriggerRequest(v), {
+          onError: (error) => applyTriggerErrors(error, setError),
           onSuccess: (saved) => {
             const savedTrigger = t ?? saved.triggers[saved.triggers.length - 1]
             void navigate(
@@ -197,7 +203,7 @@ function TriggerForm({
           planEnd={p.endDate ?? ''}
         />
       </FormSection>
-      <FormActions error={save.error && <Alert>{save.error.message}</Alert>}>
+      <FormActions error={save.error && <Alert>{errorText(save.error)}</Alert>}>
         <LinkButton variant="ghost" to={t ? planTriggerPath(p.id, t.id) : planDetailPath(p.id)}>
           Back
         </LinkButton>

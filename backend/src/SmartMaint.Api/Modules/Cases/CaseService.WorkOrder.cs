@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SmartMaint.Api.Data;
 using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Maintenance;
@@ -60,6 +61,7 @@ internal sealed partial class CaseService
     public Task<CaseDetailResponse> ReassignAsync(long id, ReassignRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.Reassign, async (c, now) =>
         {
+            c.EnsureVersion(request.Version);
             if (request.TechnicianId == c.AssignedTechnicianId)
             {
                 throw CaseErrors.SameTechnician();
@@ -77,6 +79,7 @@ internal sealed partial class CaseService
     public Task<CaseDetailResponse> ApproveAsync(long id, ApproveCaseRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.Approve, async (c, now) =>
         {
+            c.EnsureVersion(request.Version);
             c.StaffId ??= currentUser.Id;
             var notes = await ApplyWorkOrderAsync(
                 c,
@@ -104,19 +107,29 @@ internal sealed partial class CaseService
             }
 
             var target = await HandOverDuplicateAsync(c, duplicate, now, cancellationToken);
+            db.Touch(target); // it may have a new task or follower: a form opened before must not drop them
             return $"{reason} (see {Case.CodeOf(target.Id)})";
         }, cancellationToken);
 
     public Task<CaseDetailResponse> EditAsync(long id, EditCaseRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.Edit, async (c, now) =>
         {
+            c.EnsureVersion(request.Version);
             if (request.StatusChange is { } change && !StatusChangesOf(c, now).Contains(change))
             {
                 throw CaseErrors.StatusChangeNotAllowed();
             }
 
-            // Until the work starts the expected due time is counted from the planned start (meeting note 18/11).
-            if (request.PlannedStartAt is null && c.StartedAt is null && c.DueAt is null && request.Urgency != CasePriority.Emergency)
+            // Audit 22/12: the work is reported done, so its urgency (and its deadline) is settled, unless it starts over.
+            if (c.Status == CaseStatus.Completed && request.Urgency != c.Priority.Code && request.StatusChange != EditStatusChange.Reopen)
+            {
+                throw CaseErrors.UrgencyLocked();
+            }
+
+            // Until the work starts the expected due time is counted from the planned start (meeting note 18/11). A case
+            // that leaves the emergency flow loses its 24/7 deadline, so it needs one too (audit 22/12).
+            if (request.PlannedStartAt is null && c.StartedAt is null && request.Urgency != CasePriority.Emergency
+                && (c.DueAt is null || c.EmergencyAt is not null))
             {
                 throw CaseErrors.PlannedStartRequired();
             }
@@ -124,6 +137,12 @@ internal sealed partial class CaseService
             var input = new WorkOrderInput(
                 request.Urgency, request.ServiceTypeId, request.Title, request.Description,
                 request.PlannedStartAt, request.PlannedEndAt, request.Tasks);
+
+            // First: the round that ends here is judged by its own deadline, not by the one a new urgency gives.
+            if (request.StatusChange == EditStatusChange.Reopen)
+            {
+                ClearForReopen(c, now, request.Reason!.Trim());
+            }
 
             var windowBefore = (c.PlannedStartAt, c.PlannedEndAt);
             var notes = await ApplyWorkOrderAsync(c, input, now, cancellationToken);
@@ -136,9 +155,19 @@ internal sealed partial class CaseService
             switch (request.StatusChange)
             {
                 case EditStatusChange.Continue:
-                    c.Status = CaseStatus.InProgress;
                     c.HoldReason = null;
-                    StartClock(c, now);
+                    if (c.Technician is { Status: not UserStatus.Active })
+                    {
+                        // Nobody left to go on with it: their hours are billed, then it waits for a new technician.
+                        SetLabourCost(c);
+                        DropInactiveTechnician(c);
+                        c.Status = CaseStatus.Approved;
+                        reason = "Waits for a new technician.";
+                        break;
+                    }
+
+                    c.Status = CaseStatus.InProgress;
+                    BeginWork(c, now);
                     reason = "The technician continues.";
                     break;
                 case EditStatusChange.Close:
@@ -156,7 +185,6 @@ internal sealed partial class CaseService
                     break;
                 case EditStatusChange.Reopen:
                     reason = request.Reason!.Trim();
-                    ClearForReopen(c, now, reason);
                     c.Status = CaseStatus.Reopened;
                     notifications.Send(
                         [.. CustomersOf(c), .. (c.AssignedTechnicianId is { } t ? new[] { t } : [])],
@@ -274,21 +302,28 @@ internal sealed partial class CaseService
 
         notes.AddRange(await ApplyUrgencyAsync(c, input.Urgency, now, cancellationToken));
         // Council 21/12: a new planned start cannot be in the past (a few minutes of slack for filling in the form).
-        if (input.PlannedStartAt is { } start && start != c.PlannedStartAt && start < now - PlannedStartSlack)
+        // The form works in whole minutes: a stored time that only differs by its seconds was not changed (audit 22/12).
+        var plannedStart = SameMinute(input.PlannedStartAt, c.PlannedStartAt) ? c.PlannedStartAt : input.PlannedStartAt;
+        var plannedEnd = SameMinute(input.PlannedEndAt, c.PlannedEndAt) ? c.PlannedEndAt : input.PlannedEndAt;
+        if (plannedStart is { } start && start != c.PlannedStartAt && start < now - PlannedStartSlack)
         {
             throw CaseErrors.PlannedStartPast();
         }
 
-        c.PlannedStartAt = input.PlannedStartAt?.ToUniversalTime();
-        c.PlannedEndAt = input.PlannedEndAt?.ToUniversalTime();
+        c.PlannedStartAt = plannedStart?.ToUniversalTime();
+        c.PlannedEndAt = plannedEnd?.ToUniversalTime();
         SyncTasks(c, input.Tasks, keepFinishedOf: null);
         return notes;
     }
 
+    private static bool SameMinute(DateTimeOffset? a, DateTimeOffset? b) =>
+        a is { } x && b is { } y && x.UtcTicks / TimeSpan.TicksPerMinute == y.UtcTicks / TimeSpan.TicksPerMinute;
+
     /// <summary>
     /// The urgency, with what it means for the clocks: Emergency enters F4 (24/7 from now); leaving Emergency goes back
     /// to F3 (counted from the start of work); another level moves the deadline from the start of work (O08), except
-    /// on a preventive work order not started yet, which keeps the due day of its plan.
+    /// on a preventive work order not started yet, which keeps the due day of its plan. A deadline that was already missed
+    /// stays (audit 22/12): a lower urgency does not make late work on time.
     /// </summary>
     private async Task<List<string>> ApplyUrgencyAsync(Case c, CasePriority urgency, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -308,6 +343,8 @@ internal sealed partial class CaseService
         {
             if (c.EmergencyAt is null)
             {
+                // The 24/7 deadline replaces the old one; that it was missed is not forgotten.
+                c.MissedDeadlineBefore |= (c.CompletedAt ?? now) > c.DueAt;
                 // The staff decided it: already acknowledged, nobody to chase.
                 EnterEmergency(c, priority, now, acknowledged: true);
                 notes.Add("Handed over to the emergency flow.");
@@ -329,8 +366,27 @@ internal sealed partial class CaseService
         var keepPlanDueDay = c.IsPreventive && c.StartedAt is null && !leftEmergency;
         if ((priority.Id != before.Id || leftEmergency) && !keepPlanDueDay)
         {
-            c.DueAt = c.StartedAt?.AddHours(priority.SlaHours);
-            c.ForgetAlerts(CaseAlertKind.SlaWarning, CaseAlertKind.SlaOverdue);
+            var oldDue = c.DueAt;
+            var newDue = c.StartedAt?.AddHours(priority.SlaHours);
+            var missed = !leftEmergency && oldDue is { } passed && (c.CompletedAt ?? now) > passed;
+            if (!(missed && newDue > oldDue))
+            {
+                c.DueAt = newDue;
+                c.ForgetAlerts(CaseAlertKind.SlaWarning, CaseAlertKind.SlaOverdue);
+            }
+
+            // More time for the same work is a deadline move like any other: it is kept in the history.
+            if (!leftEmergency && oldDue is not null && c.DueAt > oldDue)
+            {
+                c.History.Add(new CaseStatusHistory
+                {
+                    NewStatus = c.Status,
+                    ChangedById = currentUser.Id,
+                    ChangedAt = now,
+                    EventType = CaseEventType.DeadlineMoved,
+                    Reason = $"{CaseHistoryTags.DeadlineMoved} to {c.DueAt:yyyy-MM-dd HH:mm} UTC: urgency {before.Name} → {priority.Name}.",
+                });
+            }
         }
 
         return notes;
@@ -411,11 +467,13 @@ internal sealed partial class CaseService
     {
         var before = c.AssignedTechnicianId;
         var beforeName = c.Technician?.FullName;
+        var hoursBefore = c.ActualCompletionHours;
         var code = Case.CodeOf(c.Id);
         var technician = await ActiveTechnicianAsync(technicianId, cancellationToken);
         await EnsureTechnicianFreeAsync(c, technician, cancellationToken);
         c.AssignedTechnicianId = technician.Id;
         c.Technician = technician;
+        KeepEarlierLabour(c);
         c.ForgetAlerts(CaseAlertKind.AcceptReminder);
         notifications.Send([technician.Id], $"{code} \"{c.Title}\" was assigned to you.", c.Id);
 
@@ -425,7 +483,8 @@ internal sealed partial class CaseService
         }
 
         var line = $"{ReassignedPrefix}{technician.FullName}";
-        return beforeName is null ? $"{line}." : $"{line} (was {beforeName}).";
+        var earlier = hoursBefore is { } hours ? $" {hours:0.##} h of work were recorded before." : string.Empty;
+        return (beforeName is null ? $"{line}." : $"{line} (was {beforeName}).") + earlier;
     }
 
     /// <summary>How far in the past a new planned start may be: the time it takes to fill in the form.</summary>
@@ -446,6 +505,12 @@ internal sealed partial class CaseService
         }
 
         var end = c.PlannedEndAt ?? start + DefaultJobLength;
+        if (end <= clock.GetUtcNow())
+        {
+            return; // the planned time is over: nothing left to clash with
+        }
+
+        await db.LockTechnicianAsync(technician.Id, cancellationToken);
         var clash = await db.Cases.AsNoTracking()
             .Where(x => x.Id != c.Id && x.AssignedTechnicianId == technician.Id && CaseTransitions.Handling.Contains(x.Status)
                         && x.PlannedStartAt != null && x.PlannedStartAt < end
@@ -487,6 +552,7 @@ internal sealed partial class CaseService
             CategoryId = c.CategoryId,
             Category = c.Category,
             TriggerWorkOrderId = c.TriggerWorkOrderId,
+            PlanDueDate = c.PlanDueDate,
             Title = c.Title,
             Description = c.Description,
             Status = CaseStatus.Approved,
@@ -500,6 +566,9 @@ internal sealed partial class CaseService
             DueAt = c.DueAt,
             EmergencyAt = c.EmergencyAt,
             AcknowledgedAt = c.AcknowledgedAt,
+            MissedDeadlineBefore = c.MissedDeadlineBefore,
+            PlannedStartAt = c.PlannedStartAt,
+            PlannedEndAt = c.PlannedEndAt,
             PreviousCaseId = c.Id,
         };
         foreach (var image in c.Images.Where(i => i.Kind == CaseImageKind.Report))
@@ -530,6 +599,7 @@ internal sealed partial class CaseService
         }
 
         await ApplyWorkOrderAsync(next, input with { Tasks = null }, now, cancellationToken);
+        await EnsureTechnicianFreeAsync(next, technician, cancellationToken);
         SyncTasks(next, input.Tasks, keepFinishedOf: null);
         next.History.Add(new CaseStatusHistory
         {
@@ -582,6 +652,12 @@ internal sealed partial class CaseService
         c.MergedIntoCaseId = target.Id;
         if (duplicate.AddAsTask)
         {
+            // Audit 22/12: the technician can no longer work on a task of a case they reported complete.
+            if (target.Status == CaseStatus.Completed)
+            {
+                throw CaseErrors.DuplicateTargetCompleted(targetCode);
+            }
+
             var description = $"From {code}: {c.Description}";
             target.Tasks.Add(new CaseTask
             {

@@ -4712,3 +4712,88 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261222054109_AddVersionsAndPlanDueDates') THEN
+    ALTER TABLE maintenance_plans ADD version integer NOT NULL DEFAULT 0;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261222054109_AddVersionsAndPlanDueDates') THEN
+    ALTER TABLE cases ADD missed_deadline_before boolean NOT NULL DEFAULT FALSE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261222054109_AddVersionsAndPlanDueDates') THEN
+    ALTER TABLE cases ADD plan_due_date date;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261222054109_AddVersionsAndPlanDueDates') THEN
+    ALTER TABLE cases ADD version integer NOT NULL DEFAULT 0;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261222054109_AddVersionsAndPlanDueDates') THEN
+    ALTER TABLE asset_change_lists ADD version integer NOT NULL DEFAULT 0;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261222054109_AddVersionsAndPlanDueDates') THEN
+    ALTER TABLE asset_change_items ADD target_updated_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261222054109_AddVersionsAndPlanDueDates') THEN
+    INSERT INTO audit_log_target_operations (id, name)
+    VALUES (13, 'sign_in_failed');
+    INSERT INTO audit_log_target_operations (id, name)
+    VALUES (14, 'account_locked');
+    INSERT INTO audit_log_target_operations (id, name)
+    VALUES (15, 'change_password');
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261222054109_AddVersionsAndPlanDueDates') THEN
+    UPDATE cases c SET plan_due_date = x.due
+    FROM (SELECT id, due, row_number() OVER (PARTITION BY trigger_work_order_id, asset_id, due ORDER BY id) AS n
+          FROM (SELECT id, trigger_work_order_id, asset_id,
+                       substring(description from 'due ([0-9]{4}-[0-9]{2}-[0-9]{2}) \(plan #')::date AS due
+                FROM cases WHERE trigger_work_order_id IS NOT NULL AND previous_case_id IS NULL) d
+          WHERE due IS NOT NULL) x
+    WHERE x.id = c.id AND x.n = 1;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261222054109_AddVersionsAndPlanDueDates') THEN
+    CREATE UNIQUE INDEX ux_cases_trigger_asset_plan_due_date ON cases (trigger_work_order_id, asset_id, plan_due_date) WHERE plan_due_date IS NOT NULL AND previous_case_id IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261222054109_AddVersionsAndPlanDueDates') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261222054109_AddVersionsAndPlanDueDates', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+

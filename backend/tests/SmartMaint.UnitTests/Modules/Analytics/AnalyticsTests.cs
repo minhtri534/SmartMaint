@@ -300,10 +300,10 @@ public sealed class AnalyticsTests : CaseTestBase
         As(Staff);
 
         Clock.Now = Clock.Now.AddHours(24);
-        Assert.DoesNotContain(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.OverdueCase);
+        Assert.DoesNotContain(await Analytics.AttentionAsync(null, default), i => i.Kind == AttentionKind.OverdueCase);
 
         Clock.Now = Clock.Now.AddMinutes(1);
-        Assert.Contains(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.OverdueCase);
+        Assert.Contains(await Analytics.AttentionAsync(null, default), i => i.Kind == AttentionKind.OverdueCase);
     }
 
     [Fact]
@@ -315,7 +315,7 @@ public sealed class AnalyticsTests : CaseTestBase
         await Sut.DeclineAsync(id, new ReasonRequest("Fully booked with another job"), default);
         As(Manager);
 
-        var first = (await Analytics.AttentionAsync(default))[0];
+        var first = (await Analytics.AttentionAsync(null, default))[0];
 
         Assert.Equal(AttentionKind.NoTechnician, first.Kind);
         Assert.Equal(id, first.CaseId);
@@ -329,7 +329,7 @@ public sealed class AnalyticsTests : CaseTestBase
         As(Staff);
         await Sut.ApproveAsync(id, Approval(CasePriority.Emergency), default); // the staff decided it: already acknowledged
 
-        Assert.DoesNotContain(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.EmergencyNotAcknowledged);
+        Assert.DoesNotContain(await Analytics.AttentionAsync(null, default), i => i.Kind == AttentionKind.EmergencyNotAcknowledged);
     }
 
     [Fact]
@@ -341,10 +341,10 @@ public sealed class AnalyticsTests : CaseTestBase
         As(Manager);
 
         Clock.Now = Clock.Now.AddMinutes(9);
-        Assert.DoesNotContain(await Analytics.AttentionAsync(default), i => i.CaseId == id);
+        Assert.DoesNotContain(await Analytics.AttentionAsync(null, default), i => i.CaseId == id);
 
         Clock.Now = Clock.Now.AddMinutes(1);
-        var item = Assert.Single(await Analytics.AttentionAsync(default), i => i.CaseId == id);
+        var item = Assert.Single(await Analytics.AttentionAsync(null, default), i => i.CaseId == id);
         Assert.Equal(AttentionKind.EmergencyNotAcknowledged, item.Kind); // 03/12: same kind, "not reviewed" in the text
         Assert.Contains("not reviewed", item.Text);
     }
@@ -357,7 +357,7 @@ public sealed class AnalyticsTests : CaseTestBase
         Clock.Now = Clock.Now.AddDays(3).AddMinutes(1);
         As(Manager);
 
-        Assert.Contains(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.LongHold);
+        Assert.Contains(await Analytics.AttentionAsync(null, default), i => i.Kind == AttentionKind.LongHold);
     }
 
     [Fact]
@@ -369,11 +369,11 @@ public sealed class AnalyticsTests : CaseTestBase
         await Sut.ReportNotFixedAsync(id, new ReasonRequest("Still warm air after one day"), default);
         As(Staff);
 
-        var item = Assert.Single(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.NotFixedReport);
+        var item = Assert.Single(await Analytics.AttentionAsync(null, default), i => i.Kind == AttentionKind.NotFixedReport);
         Assert.Equal((id, Clock.Now), (item.CaseId, item.Since));
 
         await Sut.DeclineNotFixedAsync(id, new ReasonRequest("Checked on site, it cools to 24 degrees"), default);
-        Assert.DoesNotContain(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.NotFixedReport);
+        Assert.DoesNotContain(await Analytics.AttentionAsync(null, default), i => i.Kind == AttentionKind.NotFixedReport);
     }
 
     // ----- ANA-04 -----
@@ -609,11 +609,11 @@ public sealed class AnalyticsTests : CaseTestBase
         As(Staff);
         await Sut.ExtendDueAsync(id, new ExtendDueRequest(Clock.Now.AddHours(48), ExtendDueReason.WaitingParts, null), default);
         As(Manager);
-        Assert.DoesNotContain(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.ExtendedTwice);
+        Assert.DoesNotContain(await Analytics.AttentionAsync(null, default), i => i.Kind == AttentionKind.ExtendedTwice);
         As(Staff);
         await Sut.ExtendDueAsync(id, new ExtendDueRequest(Clock.Now.AddHours(72), ExtendDueReason.Other, null), default);
         As(Manager);
 
-        Assert.Contains(await Analytics.AttentionAsync(default), i => i.Kind == AttentionKind.ExtendedTwice && i.CaseId == id);
+        Assert.Contains(await Analytics.AttentionAsync(null, default), i => i.Kind == AttentionKind.ExtendedTwice && i.CaseId == id);
     }
 }

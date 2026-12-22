@@ -246,6 +246,7 @@ function AccountForm({
           buildings={buildings}
           buildingStaff={buildingStaff}
           accountId={account?.id ?? null}
+          active={account?.status !== 'deactivated'}
           specialties={[
             ...specialties,
             ...(account?.specialties.filter((s) => !specialties.some((o) => o.id === s.id)) ?? []),
@@ -282,6 +283,8 @@ interface RoleDetailsProps {
   buildings: BuildingOption[]
   buildingStaff: BuildingStaff[]
   accountId: number | null
+  /** A deactivated account takes no building: the API refuses it. */
+  active: boolean
   specialties: SpecialtyRef[]
 }
 
@@ -294,6 +297,7 @@ function RoleDetailsCard({
   buildings,
   buildingStaff,
   accountId,
+  active,
   specialties,
 }: RoleDetailsProps) {
   const chosenBuildings = useWatch({ control, name: 'buildingIds' })
@@ -315,6 +319,14 @@ function RoleDetailsCard({
           />
           <SpecialtyPicker control={control} specialties={specialties} />
         </div>
+      </FormSection>
+    )
+  }
+
+  if (!active) {
+    return (
+      <FormSection title="Buildings">
+        <p className="text-muted text-sm">Reactivate the account first.</p>
       </FormSection>
     )
   }

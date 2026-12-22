@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using SmartMaint.Api.Common.Extensions;
 using SmartMaint.Api.Common.Security;
 using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Modules.Ai;
@@ -21,6 +23,7 @@ public sealed class AiController(IAiService ai) : ControllerBase
 {
     /// <summary>EMP-02: service type, urgency and missing details from the description being written.</summary>
     [HttpPost("request-suggestion")]
+    [EnableRateLimiting(RateLimitOptions.AiPolicy)]
     [AuthorizeRoles(UserRole.Customer)]
     public Task<RequestSuggestionResponse> RequestSuggestion(
         RequestSuggestionRequest request, CancellationToken cancellationToken) =>
@@ -28,6 +31,7 @@ public sealed class AiController(IAiService ai) : ControllerBase
 
     /// <summary>Staff: who should take this case. A suggestion only.</summary>
     [HttpPost("technician-suggestion")]
+    [EnableRateLimiting(RateLimitOptions.AiPolicy)]
     [AuthorizeRoles(UserRole.Staff)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public Task<TechnicianSuggestionResponse> TechnicianSuggestion(
@@ -39,6 +43,7 @@ public sealed class AiController(IAiService ai) : ControllerBase
     /// same body) is a good pick. Available = false when the AI is off or failed.
     /// </summary>
     [HttpPost("slot-explanation")]
+    [EnableRateLimiting(RateLimitOptions.AiPolicy)]
     [AuthorizeRoles(UserRole.Staff, UserRole.Manager)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public Task<SlotExplanationResponse> SlotExplanation(SlotSuggestionRequest request, CancellationToken cancellationToken) =>
@@ -51,6 +56,7 @@ public sealed class AiController(IAiService ai) : ControllerBase
 
     /// <summary>Ask the assistant. It answers from the caller's own data only and never acts for them.</summary>
     [HttpPost("chat")]
+    [EnableRateLimiting(RateLimitOptions.AiPolicy)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public Task<ChatReplyResponse> Chat(ChatRequest request, CancellationToken cancellationToken) =>
         ai.ChatAsync(request, cancellationToken);

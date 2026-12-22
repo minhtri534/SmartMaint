@@ -54,6 +54,10 @@ internal static class CaseErrors
         new(ErrorKind.BadRequest, "case.invalid_duplicate_target",
             "Choose another open case of the same building as the one this request repeats.");
 
+    public static AppException DuplicateTargetCompleted(string target) =>
+        new(ErrorKind.Conflict, "case.duplicate_target_completed",
+            $"The work on {target} is already reported complete, so it cannot get a new task. Reopen it first.");
+
     public static AppException TaskAlreadyDone(string task) =>
         new(ErrorKind.BadRequest, "case.task_done", $"\"{task}\" already has a result and cannot be removed.");
 
@@ -68,6 +72,9 @@ internal static class CaseErrors
     public static AppException TaskByThirdParty(string task) =>
         new(ErrorKind.Conflict, "case.task_third_party",
             $"\"{task}\" was done by an outside party; only the staff can change it.");
+
+    public static AppException UrgencyLocked() =>
+        new(ErrorKind.BadRequest, "case.urgency_locked", "The work is already done: its urgency can no longer change.");
 
     public static AppException SameTechnician() =>
         new(ErrorKind.BadRequest, "case.same_technician", "This technician already has the case. Choose another one.");

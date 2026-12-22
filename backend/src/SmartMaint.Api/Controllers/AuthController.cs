@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using SmartMaint.Api.Common.Extensions;
 using SmartMaint.Api.Common.Security;
 using SmartMaint.Api.Modules.Auth;
 using SmartMaint.Api.Modules.Auth.Dtos;
@@ -18,10 +20,12 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     /// <summary>AUTH-01: sign in with the e-mail address and password.</summary>
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitOptions.LoginPolicy)]
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public Task<LoginResponse> Login(LoginRequest request, CancellationToken cancellationToken) =>
         authService.LoginAsync(request, cancellationToken);
 

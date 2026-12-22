@@ -36,7 +36,7 @@ const line = (p: FollowerOption) => [p.username, p.email].filter(Boolean).join('
 /** Loads who follows the case now; the editor starts from that list. */
 function FollowersForm({ caseId, onDone }: { caseId: number; onDone: () => void }) {
   const saved = useFollowerOptions(caseId, '', true)
-  if (saved.error) return <Alert>{saved.error.message}</Alert>
+  if (saved.isLoadingError) return <Alert>{saved.error.message}</Alert>
   if (!saved.data) return <LoadingBlock rows={4} />
   return <FollowersEditor caseId={caseId} initial={saved.data.current} onDone={onDone} />
 }
@@ -57,7 +57,7 @@ function FollowersEditor({
   const [chosen, setChosen] = useState(initial)
   const [removed, setRemoved] = useState<FollowerOption[]>([])
 
-  if (options.error) return <Alert>{options.error.message}</Alert>
+  if (options.isLoadingError) return <Alert>{options.error.message}</Alert>
   if (!options.data) return <LoadingBlock rows={4} />
 
   const words = deferred.toLowerCase()

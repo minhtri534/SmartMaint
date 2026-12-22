@@ -9,10 +9,12 @@ import type {
 } from './types'
 
 type Id = { id: number }
+/** The version on screen: the server refuses an older one. */
+type Seen = Id & { version: number }
 
 /** One function per endpoint of AssetChangesController (+ the reference data of the tree editor). */
 export const assetChangesApi = {
-  /** GET /api/asset-changes — Staff (own lists), Manager (sent lists of their buildings) */
+  /** GET /api/asset-changes — Staff (own lists, lists to take over), Manager (sent lists of their buildings) */
   list: () => apiClient.get<ChangeListSummary[]>('/asset-changes').then((r) => r.data),
   /** GET /api/asset-changes/{id} */
   get: (id: number) => apiClient.get<ChangeListDetail>(`/asset-changes/${id}`).then((r) => r.data),
@@ -25,17 +27,21 @@ export const assetChangesApi = {
   /** DELETE /api/asset-changes/{id} — Staff, a draft or rejected list */
   remove: ({ id }: Id) => apiClient.delete(`/asset-changes/${id}`).then(() => undefined),
   /** POST /api/asset-changes/{id}/submit — Staff */
-  submit: ({ id }: Id) =>
-    apiClient.post<ChangeListDetail>(`/asset-changes/${id}/submit`).then((r) => r.data),
+  submit: ({ id, version }: Seen) =>
+    apiClient
+      .post<ChangeListDetail>(`/asset-changes/${id}/submit`, null, { params: { version } })
+      .then((r) => r.data),
   /** POST /api/asset-changes/{id}/withdraw — Staff, the writer: a sent list back to Draft */
   withdraw: ({ id }: Id) =>
     apiClient.post<ChangeListDetail>(`/asset-changes/${id}/withdraw`).then((r) => r.data),
   /** POST /api/asset-changes/{id}/approve — Manager: every line is applied */
-  approve: ({ id }: Id) =>
-    apiClient.post<ChangeListDetail>(`/asset-changes/${id}/approve`).then((r) => r.data),
+  approve: ({ id, version }: Seen) =>
+    apiClient
+      .post<ChangeListDetail>(`/asset-changes/${id}/approve`, null, { params: { version } })
+      .then((r) => r.data),
   /** POST /api/asset-changes/{id}/reject — Manager */
-  reject: ({ id, reason }: Id & { reason: string }) =>
-    apiClient.post<ChangeListDetail>(`/asset-changes/${id}/reject`, { reason }).then((r) => r.data),
+  reject: ({ id, ...body }: Seen & { reason: string }) =>
+    apiClient.post<ChangeListDetail>(`/asset-changes/${id}/reject`, body).then((r) => r.data),
 
   /** GET /api/asset-register?roomId= — the assets in service in a room */
   roomAssets: (roomId: number) =>

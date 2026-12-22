@@ -30,7 +30,7 @@ const TABS = [
 
 /**
  * Asset changes (meeting note 18/11): the lists of changes to floors, rooms and assets. The staff write them (their
- * drafts are theirs alone) and send them; a manager of the building approves or rejects. Opens on what needs a look:
+ * drafts are theirs alone, until they lose the building) and send them; a manager of the building approves or rejects. Opens on what needs a look:
  * the staff on their drafts, the manager on the lists waiting.
  */
 export function ChangeListsPage() {

@@ -157,7 +157,7 @@ public sealed class CaseWorkflowTests : CaseTestBase
         Assert.Equal(Technician.Id, rejection.Technician.Id);
         Assert.Equal("Not my specialty, please reassign", rejection.Reason);
         Assert.Equal(Clock.Now, rejection.RejectedAt);
-        Assert.Empty(result.AllowedActions); // the technician still sees the case, but has nothing to do
+        Assert.Empty(result.AllowedActions); // nothing left to do for the technician
     }
 
     [Fact]

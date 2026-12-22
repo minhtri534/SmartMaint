@@ -28,7 +28,7 @@ namespace SmartMaint.Api.Modules.AssetChanges;
 /// </summary>
 public interface IAssetChangeService
 {
-    /// <summary>Staff: their own lists. Manager: the sent lists that touch their buildings (or only add new ones).</summary>
+    /// <summary>Staff: their own lists, and those whose writer lost the building. Manager: the sent lists that touch their buildings (or only add new ones).</summary>
     Task<IReadOnlyList<ChangeListSummaryResponse>> ListAsync(CancellationToken cancellationToken);
 
     Task<ChangeListDetailResponse> GetAsync(long id, CancellationToken cancellationToken);
@@ -41,13 +41,16 @@ public interface IAssetChangeService
 
     Task DeleteAsync(long id, CancellationToken cancellationToken);
 
-    /// <summary>Staff: sends it to the managers. Refused while it is empty or a line has a problem.</summary>
-    Task<ChangeListDetailResponse> SubmitAsync(long id, CancellationToken cancellationToken);
+    /// <summary>
+    /// Staff: sends it to the managers. Refused while it is empty or a line has a problem. <paramref name="version"/>: the
+    /// version of the list on screen (not checked when empty).
+    /// </summary>
+    Task<ChangeListDetailResponse> SubmitAsync(long id, CancellationToken cancellationToken, int? version = null);
 
     Task<ChangeListDetailResponse> WithdrawAsync(long id, CancellationToken cancellationToken);
 
-    /// <summary>Manager: applies every line, or none when one of them fails.</summary>
-    Task<ChangeListDetailResponse> ApproveAsync(long id, CancellationToken cancellationToken);
+    /// <summary>Manager: applies every line, or none when one of them fails; only the version they read.</summary>
+    Task<ChangeListDetailResponse> ApproveAsync(long id, CancellationToken cancellationToken, int? version = null);
 
     Task<ChangeListDetailResponse> RejectAsync(long id, RejectChangeListRequest request, CancellationToken cancellationToken);
 }
@@ -108,11 +111,12 @@ internal sealed class AssetChangeService(
             i.HasCopyright, i.WarrantyEndDate, i.TargetLabel, at.GetValueOrDefault(i.Id), problems.GetValueOrDefault(i.Position),
             i.AreaM2, i.BasementFloors, i.StairCount, i.YearInUse, i.RoomKind, i.Quantity, i.SerialNumber, i.Model,
             i.YearMade, i.InstallDate, i.PhotoPath, i.PhotoPath is { } p ? photoUrls.GetValueOrDefault(p) : null,
-            (i.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList())).ToList();
+            (i.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList(), i.TargetUpdatedAt)).ToList();
         var s = Summary(list, names[list.Id]);
         return new ChangeListDetailResponse(
             s.Id, s.Code, s.Title, s.Status, s.BuildingNames, s.ItemCount, s.Staff, s.Reviewer, s.UpdatedAt,
-            s.SubmittedAt, s.ReviewedAt, list.Note, list.RejectReason, items, await AllowedActionsAsync(list, cancellationToken));
+            s.SubmittedAt, s.ReviewedAt, list.Note, list.RejectReason, items, await AllowedActionsAsync(list, cancellationToken),
+            list.Version);
     }
 
     // ----- staff ------------------------------------------------------------------------------------------------
@@ -120,7 +124,7 @@ internal sealed class AssetChangeService(
     public async Task<ChangeListDetailResponse> CreateAsync(ChangeListRequest request, CancellationToken cancellationToken)
     {
         var list = new AssetChangeList { StaffId = currentUser.Id, Status = AssetChangeListStatus.Draft };
-        await ApplyRequestAsync(list, request, new HashSet<string>(), cancellationToken);
+        ApplyRequest(list, request, await NewItemsAsync(request, new HashSet<string>(), cancellationToken));
         db.AssetChangeLists.Add(list);
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(list.Id, cancellationToken);
@@ -129,14 +133,29 @@ internal sealed class AssetChangeService(
     public async Task<ChangeListDetailResponse> UpdateAsync(long id, ChangeListRequest request, CancellationToken cancellationToken)
     {
         var list = await FindAsync(id, ChangeListAction.Edit, cancellationToken);
+        list.EnsureVersion(request.Version);
         // The photos the old lines saved: a line sent again with one of them keeps it (no new upload).
         var savedPhotos = list.Items.Select(i => i.PhotoPath).OfType<string>().ToHashSet();
+        // Audit 22/12: whatever can fail (lookups, photo uploads) runs before the saved lines are touched.
+        var items = await NewItemsAsync(request, savedPhotos, cancellationToken);
+
+        // Two saves: the old lines leave before the new ones (same keys) come in, for the unique (list, key) index. One
+        // transaction: an interrupted save keeps the old lines (the in-memory test database has no transactions).
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         db.AssetChangeItems.RemoveRange(list.Items);
         list.Items = [];
-        // Two saves: the old lines leave before the new ones (same keys) come in, for the unique (list, key) index.
         await db.SaveChangesAsync(cancellationToken);
-        await ApplyRequestAsync(list, request, savedPhotos, cancellationToken);
+        TakeOver(list);
+        ApplyRequest(list, request, items);
+        db.Touch(list); // the lines count as a change of the list
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
         return await GetAsync(id, cancellationToken);
     }
 
@@ -148,12 +167,14 @@ internal sealed class AssetChangeService(
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<ChangeListDetailResponse> SubmitAsync(long id, CancellationToken cancellationToken)
+    public async Task<ChangeListDetailResponse> SubmitAsync(long id, CancellationToken cancellationToken, int? version = null)
     {
         var list = await FindAsync(id, ChangeListAction.Submit, cancellationToken);
+        list.EnsureVersion(version);
         if (list.Items.Count == 0) throw AssetChangeErrors.Empty();
         var result = await SimulateAsync(list, cancellationToken);
         ThrowOnProblem(result);
+        TakeOver(list);
         list.Status = AssetChangeListStatus.Pending;
         list.SubmittedAt = clock.GetUtcNow();
         list.RejectReason = null;
@@ -177,24 +198,40 @@ internal sealed class AssetChangeService(
     {
         var list = await FindAsync(id, ChangeListAction.Withdraw, cancellationToken);
         var touched = (await SimulateAsync(list, cancellationToken)).Touched;
+        TakeOver(list);
         list.Status = AssetChangeListStatus.Draft;
         list.SubmittedAt = null;
 
         var managers = await db.ManagerBuildingAssignments
             .Where(a => (touched.Count == 0 || touched.Contains(a.BuildingId)) && a.Manager.Status == UserStatus.Active)
             .Select(a => a.ManagerId).Distinct().ToListAsync(cancellationToken);
-        notifications.Send(managers, $"Setup request {CodeOf(list.Id)} \"{list.Title}\" was taken back by its writer: nothing to approve.");
+        notifications.Send(managers, $"Setup request {CodeOf(list.Id)} \"{list.Title}\" was taken back by its staff: nothing to approve.");
         audit.Record(AuditTarget.AssetChangeList, list.Id, AuditOperation.Action, null,
             new { Code = CodeOf(list.Id), list.Title, Action = "withdraw" });
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
 
+    /// <summary>
+    /// Audit 22/12: another staff member works on a list whose writer lost the building (see
+    /// <see cref="AssetChangeBuildings.TakeOverStaffAsync"/>): it is theirs from now on. Saved by the caller.
+    /// </summary>
+    private void TakeOver(AssetChangeList list)
+    {
+        if (list.StaffId == currentUser.Id) return;
+        var from = list.StaffId;
+        list.StaffId = currentUser.Id;
+        notifications.Send([from], $"Setup request {CodeOf(list.Id)} \"{list.Title}\" was taken over by another staff member of the building.");
+        audit.Record(AuditTarget.AssetChangeList, list.Id, AuditOperation.Action, new { StaffId = from },
+            new { Code = CodeOf(list.Id), list.Title, Action = "take over", StaffId = currentUser.Id });
+    }
+
     // ----- manager ----------------------------------------------------------------------------------------------
 
-    public async Task<ChangeListDetailResponse> ApproveAsync(long id, CancellationToken cancellationToken)
+    public async Task<ChangeListDetailResponse> ApproveAsync(long id, CancellationToken cancellationToken, int? version = null)
     {
         var list = await FindAsync(id, ChangeListAction.Approve, cancellationToken);
+        list.EnsureVersion(version);
         ThrowOnProblem(await SimulateAsync(list, cancellationToken));
 
         // One transaction: every line or none (the in-memory test database has no transactions).
@@ -226,11 +263,16 @@ internal sealed class AssetChangeService(
     public async Task<ChangeListDetailResponse> RejectAsync(long id, RejectChangeListRequest request, CancellationToken cancellationToken)
     {
         var list = await FindAsync(id, ChangeListAction.Reject, cancellationToken);
+        list.EnsureVersion(request.Version);
         list.Status = AssetChangeListStatus.Rejected;
         list.ReviewerId = currentUser.Id;
         list.ReviewedAt = clock.GetUtcNow();
         list.RejectReason = request.Reason.Trim();
-        notifications.Send([list.StaffId], $"Setup request {CodeOf(list.Id)} \"{list.Title}\" was rejected: {list.RejectReason}");
+        var touched = await AssetChangeBuildings.TouchedAsync(db, list, cancellationToken);
+        var others = await AssetChangeBuildings.TakeOverStaffAsync(db, list, touched, cancellationToken);
+        var message = $"Setup request {CodeOf(list.Id)} \"{list.Title}\" was rejected: {list.RejectReason}";
+        // A long reason is read whole on the request; a notification holds 500 characters.
+        notifications.Send([list.StaffId, .. others], message.Length <= 500 ? message : $"{message[..497]}...");
         audit.Record(AuditTarget.AssetChangeList, list.Id, AuditOperation.Action, null,
             new { Code = CodeOf(list.Id), list.Title, Action = "reject", Reason = list.RejectReason });
         await db.SaveChangesAsync(cancellationToken);
@@ -297,7 +339,13 @@ internal sealed class AssetChangeService(
                         break;
                     case AssetChangeKind.EditAsset:
                         item.RoomId = Parent(item.RoomId, item.ParentKey);
+                        var from = await BuildingOfAssetAsync(item.AssetId!.Value, cancellationToken);
                         await assets.UpdateAsync(item.AssetId!.Value, AssetRequestOf(item), cancellationToken);
+                        if (await BuildingOfAssetAsync(item.AssetId!.Value, cancellationToken) != from)
+                        {
+                            await LeavePlansAsync(item.AssetId!.Value, cancellationToken);
+                        }
+
                         break;
                     case AssetChangeKind.RetireAsset:
                         await assets.RetireAsync(item.AssetId!.Value, cancellationToken);
@@ -321,6 +369,35 @@ internal sealed class AssetChangeService(
                 throw AssetChangeErrors.HasProblems(item.Position, e.Message);
             }
         }
+    }
+
+    private Task<long> BuildingOfAssetAsync(long assetId, CancellationToken cancellationToken) =>
+        db.Assets.Where(a => a.Id == assetId).Select(a => a.Room.Floor.BuildingId).SingleAsync(cancellationToken);
+
+    /// <summary>
+    /// Audit 22/12: a plan is of one building. An asset moved to another one leaves its plans (an archived plan is history
+    /// and keeps it) and the staff of each plan are told. The last asset of a plan cannot leave: the plan would have no
+    /// building any more.
+    /// </summary>
+    private async Task LeavePlansAsync(long assetId, CancellationToken cancellationToken)
+    {
+        var plans = await db.MaintenanceTriggers
+            .Where(p => p.Status != TriggerStatus.Archived && p.Details.Any(d => d.Assets.Any(a => a.AssetId == assetId)))
+            .Include(p => p.Details).ThenInclude(d => d.Assets)
+            .ToListAsync(cancellationToken);
+        foreach (var plan in plans)
+        {
+            var rows = plan.Details.SelectMany(d => d.Assets).ToList();
+            if (rows.All(a => a.AssetId == assetId)) throw AssetErrors.LastInPlan(plan.Name);
+            db.MaintenanceWorkOrderAssets.RemoveRange(rows.Where(a => a.AssetId == assetId));
+            db.Touch(plan);
+            var code = Asset.CodeOf(assetId);
+            notifications.Send([plan.StaffId], $"{code} moved to another building: it left the maintenance plan \"{plan.Name}\".");
+            audit.Record(AuditTarget.MaintenancePlan, plan.Id, AuditOperation.Update, null,
+                new { plan.Id, plan.Name, Action = "asset moved to another building", Asset = code });
+        }
+
+        await db.SaveChangesAsync(cancellationToken); // new assets then join plans as they are now
     }
 
     private static IEnumerable<AssetChangeItem> Ordered(IEnumerable<AssetChangeItem> items) =>
@@ -352,8 +429,10 @@ internal sealed class AssetChangeService(
     /// A building, floor, room or asset of the simulated tree. Key "b12" / "f3" / "r7" / "a9", or a line's key. Gone =
     /// deleted or retired: its name can be used again.
     /// </summary>
-    private sealed class Node(string key, string? parent, string name, bool gone)
+    private sealed class Node(string key, string? parent, string name, bool gone, DateTimeOffset? updatedAt = null)
     {
+        /// <summary>When the existing one was last changed (null for one this list adds).</summary>
+        public DateTimeOffset? UpdatedAt { get; } = updatedAt;
         public string Key { get; } = key;
         public string? Parent { get; set; } = parent;
         public string Name { get; set; } = name;
@@ -361,27 +440,35 @@ internal sealed class AssetChangeService(
     }
 
     /// <summary>
-    /// Applies the list to a copy of the writer's buildings in memory, in the order it would really be applied, and notes
+    /// Applies the list to a copy of the writer's buildings (or of the staff member taking it over) in memory, in the order it would really be applied, and notes
     /// what would stop each line. Run on every read, before sending and again before approving: the buildings may have
     /// changed in between.
     /// </summary>
     private async Task<Simulation> SimulateAsync(AssetChangeList list, CancellationToken cancellationToken)
     {
-        var mine = await db.StaffBuildingAssignments.Where(a => a.StaffId == list.StaffId)
+        var staffId = currentUser.Role == UserRole.Staff ? currentUser.Id : list.StaffId;
+        var mine = await db.StaffBuildingAssignments.Where(a => a.StaffId == staffId)
             .Select(a => a.BuildingId).ToListAsync(cancellationToken);
         var buildings = (await db.Buildings.AsNoTracking()
-                .Select(b => new { b.Id, b.Name, Gone = b.DeletedAt != null }).ToListAsync(cancellationToken))
-            .ToDictionary(b => $"b{b.Id}", b => new Node($"b{b.Id}", null, b.Name, b.Gone));
+                .Select(b => new { b.Id, b.Name, Gone = b.DeletedAt != null, b.UpdatedAt }).ToListAsync(cancellationToken))
+            .ToDictionary(b => $"b{b.Id}", b => new Node($"b{b.Id}", null, b.Name, b.Gone, b.UpdatedAt));
         var floors = (await db.Floors.AsNoTracking().Where(f => mine.Contains(f.BuildingId))
-                .Select(f => new { f.Id, f.BuildingId, f.FloorNumber, Gone = f.DeletedAt != null }).ToListAsync(cancellationToken))
-            .ToDictionary(f => $"f{f.Id}", f => new Node($"f{f.Id}", $"b{f.BuildingId}", f.FloorNumber, f.Gone));
+                .Select(f => new { f.Id, f.BuildingId, f.FloorNumber, Gone = f.DeletedAt != null, f.UpdatedAt }).ToListAsync(cancellationToken))
+            .ToDictionary(f => $"f{f.Id}", f => new Node($"f{f.Id}", $"b{f.BuildingId}", f.FloorNumber, f.Gone, f.UpdatedAt));
         var rooms = (await db.Rooms.AsNoTracking().Where(r => mine.Contains(r.Floor.BuildingId))
-                .Select(r => new { r.Id, r.FloorId, r.RoomNumber, Gone = r.DeletedAt != null }).ToListAsync(cancellationToken))
-            .ToDictionary(r => $"r{r.Id}", r => new Node($"r{r.Id}", $"f{r.FloorId}", r.RoomNumber, r.Gone));
+                .Select(r => new { r.Id, r.FloorId, r.RoomNumber, Gone = r.DeletedAt != null, r.UpdatedAt }).ToListAsync(cancellationToken))
+            .ToDictionary(r => $"r{r.Id}", r => new Node($"r{r.Id}", $"f{r.FloorId}", r.RoomNumber, r.Gone, r.UpdatedAt));
         var targetAssets = list.Items.Where(i => i.AssetId is not null).Select(i => i.AssetId!.Value).ToList();
         var assetNodes = (await db.Assets.AsNoTracking().Where(a => mine.Contains(a.Room.Floor.BuildingId))
-                .Select(a => new { a.Id, a.RoomId, a.Name, Retired = a.RetiredAt != null }).ToListAsync(cancellationToken))
-            .ToDictionary(a => $"a{a.Id}", a => new Node($"a{a.Id}", $"r{a.RoomId}", a.Name, a.Retired));
+                .Select(a => new { a.Id, a.RoomId, a.Name, Retired = a.RetiredAt != null, a.UpdatedAt }).ToListAsync(cancellationToken))
+            .ToDictionary(a => $"a{a.Id}", a => new Node($"a{a.Id}", $"r{a.RoomId}", a.Name, a.Retired, a.UpdatedAt));
+        var assetsNow = await db.Assets.AsNoTracking().Where(a => targetAssets.Contains(a.Id)).ToDictionaryAsync(a => a.Id, cancellationToken);
+        // The assets of each plan a changed asset is on: a move to another building takes it out of them.
+        var plans = (await db.MaintenanceWorkOrderAssets.AsNoTracking()
+                .Where(a => a.WorkOrderDetail.Trigger.Status != TriggerStatus.Archived
+                            && a.WorkOrderDetail.Trigger.Details.Any(d => d.Assets.Any(x => targetAssets.Contains(x.AssetId))))
+                .Select(a => new { a.WorkOrderDetail.TriggerId, a.WorkOrderDetail.Trigger.Name, a.AssetId }).ToListAsync(cancellationToken))
+            .GroupBy(a => (a.TriggerId, a.Name)).Select(g => (g.Key.Name, Assets: g.Select(a => a.AssetId).ToHashSet())).ToList();
         var planned = await db.MaintenanceWorkOrderAssets.AsNoTracking().Where(a => targetAssets.Contains(a.AssetId))
             .Select(a => new { a.AssetId, a.Asset.TypeId, Archived = a.WorkOrderDetail.Trigger.Status == TriggerStatus.Archived })
             .ToListAsync(cancellationToken);
@@ -410,6 +497,11 @@ internal sealed class AssetChangeService(
             return changed.Add(key) ? null : "An earlier line already changes the same thing.";
         }
 
+        // An edit writes every value of its target: after someone else's change it would put the old ones back.
+        // A line saved before 22/12 has no TargetUpdatedAt: the time it was saved is as good.
+        string? Stale(Dictionary<string, Node> nodes, string key, AssetChangeItem item) =>
+            nodes[key].UpdatedAt > (item.TargetUpdatedAt ?? item.CreatedAt) ? AssetChangeErrors.Stale : null;
+
         // The parent of a new / moved node: an existing one ("b12") or a new one added by a line of this list.
         string? ParentKeyOf(string prefix, long? id, string? lineKey) => id is { } x ? $"{prefix}{x}" : lineKey;
 
@@ -430,6 +522,12 @@ internal sealed class AssetChangeService(
             if (buildingKey is not null && buildingKey.StartsWith('b')) touched.Add(long.Parse(buildingKey[1..]));
         }
 
+        // The plan that would be left without assets when this one moves to another building.
+        string? LastInPlan(long assetId, string? fromBuilding, string? toBuilding) =>
+            fromBuilding == toBuilding ? null
+            : plans.Where(p => p.Assets.All(a => a == assetId) && p.Assets.Count > 0)
+                .Select(p => AssetErrors.LastInPlan(p.Name).Message).FirstOrDefault();
+
         string? BuildingOfFloor(string? floorKey) => floorKey is not null && floors.TryGetValue(floorKey, out var f) ? f.Parent : null;
         string? BuildingOfRoom(string? roomKey) => roomKey is not null && rooms.TryGetValue(roomKey, out var r) ? BuildingOfFloor(r.Parent) : null;
 
@@ -445,7 +543,7 @@ internal sealed class AssetChangeService(
                     break;
                 case AssetChangeKind.EditBuilding:
                     var editKey = $"b{item.BuildingId}";
-                    problem = Target(buildings, editKey, "building")
+                    problem = Target(buildings, editKey, "building") ?? Stale(buildings, editKey, item)
                               ?? (Taken(buildings, null, name, editKey) ? $"A building \"{name}\" already exists." : null);
                     if (problem is null) buildings[editKey].Name = name;
                     Touch(editKey);
@@ -467,7 +565,7 @@ internal sealed class AssetChangeService(
                     break;
                 case AssetChangeKind.RenameFloor:
                     var renameFloor = $"f{item.FloorId}";
-                    problem = Target(floors, renameFloor, "floor")
+                    problem = Target(floors, renameFloor, "floor") ?? Stale(floors, renameFloor, item)
                               ?? (Taken(floors, floors[renameFloor].Parent, name, renameFloor) ? $"The building already has a floor \"{name}\"." : null);
                     if (problem is null) floors[renameFloor].Name = name;
                     Touch(BuildingOfFloor(renameFloor));
@@ -488,7 +586,7 @@ internal sealed class AssetChangeService(
                     break;
                 case AssetChangeKind.RenameRoom:
                     var renameRoom = $"r{item.RoomId}";
-                    problem = Target(rooms, renameRoom, "room")
+                    problem = Target(rooms, renameRoom, "room") ?? Stale(rooms, renameRoom, item)
                               ?? (Taken(rooms, rooms[renameRoom].Parent, name, renameRoom) ? $"The floor already has a room \"{name}\"." : null);
                     if (problem is null) rooms[renameRoom].Name = name;
                     Touch(BuildingOfRoom(renameRoom));
@@ -504,7 +602,8 @@ internal sealed class AssetChangeService(
                 case AssetChangeKind.AddAsset or AssetChangeKind.EditAsset:
                     var assetKey = item.Kind == AssetChangeKind.EditAsset ? $"a{item.AssetId}" : item.Key;
                     var assetRoom = ParentKeyOf("r", item.RoomId, item.ParentKey);
-                    problem = (item.Kind == AssetChangeKind.EditAsset ? Target(assetNodes, assetKey, "asset") : null)
+                    problem = (item.Kind == AssetChangeKind.EditAsset
+                                  ? Target(assetNodes, assetKey, "asset") ?? Stale(assetNodes, assetKey, item) : null)
                               ?? Parent(rooms, assetRoom, "room of the asset")
                               ?? (!typeIds.Contains(item.TypeId ?? 0) ? "Choose the asset type."
                                   : typeTracking[item.TypeId!.Value] == AssetTracking.Item && (item.Quantity ?? 1) != 1
@@ -517,6 +616,16 @@ internal sealed class AssetChangeService(
                                   : item.Kind == AssetChangeKind.EditAsset
                                     && planned.Any(p => p.AssetId == item.AssetId && !p.Archived && p.TypeId != item.TypeId)
                                       ? AssetErrors.TypeInPlan().Message : null);
+                    if (problem is null && item.Kind == AssetChangeKind.EditAsset)
+                    {
+                        var assetId = item.AssetId!.Value;
+                        var (fromBuilding, toBuilding) = (BuildingOfRoom(assetNodes[assetKey].Parent), BuildingOfRoom(assetRoom));
+                        problem = OpenCaseRule.Check(openByAsset.Contains(assetId), assetsNow[assetId], item.RoomId, item.TypeId!.Value,
+                                      item.Quantity ?? 1)?.Message
+                                  ?? LastInPlan(assetId, fromBuilding, toBuilding);
+                        if (problem is null && fromBuilding != toBuilding) plans.ForEach(p => p.Assets.Remove(assetId));
+                    }
+
                     if (item.Kind == AssetChangeKind.EditAsset && assetNodes.TryGetValue(assetKey, out var before))
                         Touch(BuildingOfRoom(before.Parent)); // a move touches the building it leaves too
                     if (problem is null)
@@ -548,12 +657,12 @@ internal sealed class AssetChangeService(
     // ----- helpers ----------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Who may do what: the staff who wrote it edit / send / delete a draft or rejected list and take back a sent one;
+    /// Who may do what: the staff who wrote it (or may take it over) edit / send / delete a draft or rejected list and take back a sent one;
     /// a manager who looks after every building it touches approves or rejects a sent one.
     /// </summary>
     private async Task<IReadOnlyList<ChangeListAction>> AllowedActionsAsync(AssetChangeList list, CancellationToken cancellationToken)
     {
-        if (currentUser.Role == UserRole.Staff && list.StaffId == currentUser.Id)
+        if (currentUser.Role == UserRole.Staff) // a staff member finds only the lists they may work on (VisibleAsync)
         {
             return list.Status switch
             {
@@ -571,7 +680,7 @@ internal sealed class AssetChangeService(
     }
 
     /// <summary>
-    /// Staff: their own lists. Manager: every sent list that touches one of their buildings, or touches no existing
+    /// Staff: their own lists, and the ones they may take over. Manager: every sent list that touches one of their buildings, or touches no existing
     /// building (it only adds new ones). Small numbers: filtered in memory.
     /// </summary>
     private async Task<List<AssetChangeList>> VisibleAsync(CancellationToken cancellationToken)
@@ -580,7 +689,15 @@ internal sealed class AssetChangeService(
             .Include(l => l.Staff).Include(l => l.Reviewer).Include(l => l.Items);
         if (currentUser.Role == UserRole.Staff)
         {
-            return await query.Where(l => l.StaffId == currentUser.Id).ToListAsync(cancellationToken);
+            var own = await query.Where(l => l.StaffId == currentUser.Id).ToListAsync(cancellationToken);
+            foreach (var list in await query.Where(l => l.StaffId != currentUser.Id && l.Status != AssetChangeListStatus.Approved)
+                         .ToListAsync(cancellationToken))
+            {
+                var touched = await AssetChangeBuildings.TouchedAsync(db, list, cancellationToken);
+                if ((await AssetChangeBuildings.TakeOverStaffAsync(db, list, touched, cancellationToken)).Contains(currentUser.Id)) own.Add(list);
+            }
+
+            return own;
         }
 
         var mine = await scope.GetBuildingIdsAsync(cancellationToken) ?? [];
@@ -658,13 +775,17 @@ internal sealed class AssetChangeService(
         return (await AllowedActionsAsync(list, cancellationToken)).Contains(action) ? list : throw AssetChangeErrors.ActionNotAllowed();
     }
 
-    /// <summary>Copies the request onto the list and labels each line's target as it reads now.</summary>
-    private async Task ApplyRequestAsync(
-        AssetChangeList list, ChangeListRequest request, HashSet<string> savedPhotos, CancellationToken cancellationToken)
+    private static void ApplyRequest(AssetChangeList list, ChangeListRequest request, List<AssetChangeItem> items)
     {
         list.Title = request.Title.Trim();
         list.Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        list.Items = items;
+    }
 
+    /// <summary>The lines of a request: photos stored, each target labelled as it reads now. Changes no saved row.</summary>
+    private async Task<List<AssetChangeItem>> NewItemsAsync(
+        ChangeListRequest request, HashSet<string> savedPhotos, CancellationToken cancellationToken)
+    {
         var buildingIds = request.Items.Where(i => i.BuildingId is not null).Select(i => i.BuildingId!.Value).ToList();
         var floorIds = request.Items.Where(i => i.FloorId is not null).Select(i => i.FloorId!.Value).ToList();
         var roomIds = request.Items.Where(i => i.RoomId is not null).Select(i => i.RoomId!.Value).ToList();
@@ -692,8 +813,28 @@ internal sealed class AssetChangeService(
             photos[index] = await AssetPhotos.ResolveAsync(storage, request.Items[index].Photo, knownPhotos, cancellationToken);
         }
 
-        list.Items = request.Items.Select((r, index) => new AssetChangeItem
+        // When each edited target was last changed: what the line is based on (Stale in SimulateAsync).
+        var buildingTimes = await db.Buildings.AsNoTracking().Where(b => buildingIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.UpdatedAt, cancellationToken);
+        var floorTimes = await db.Floors.AsNoTracking().Where(f => floorIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.UpdatedAt, cancellationToken);
+        var roomTimes = await db.Rooms.AsNoTracking().Where(r => roomIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.UpdatedAt, cancellationToken);
+        var assetTimes = await db.Assets.AsNoTracking().Where(a => assetIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.UpdatedAt, cancellationToken);
+        DateTimeOffset? BasedOn(ChangeItemRequest r)
         {
+            var (times, id) = r.Kind switch
+            {
+                AssetChangeKind.EditBuilding => (buildingTimes, r.BuildingId),
+                AssetChangeKind.RenameFloor => (floorTimes, r.FloorId),
+                AssetChangeKind.RenameRoom => (roomTimes, r.RoomId),
+                AssetChangeKind.EditAsset => (assetTimes, r.AssetId),
+                _ => (assetTimes, null),
+            };
+            if (id is null || !times.TryGetValue(id.Value, out var now)) return null;
+            return r.TargetUpdatedAt is { } seen && seen < now ? seen.ToUniversalTime() : now;
+        }
+
+        return request.Items.Select((r, index) => new AssetChangeItem
+        {
+            TargetUpdatedAt = BasedOn(r),
             AreaM2 = r.AreaM2,
             BasementFloors = r.BasementFloors,
             StairCount = r.StairCount,

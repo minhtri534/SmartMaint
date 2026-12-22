@@ -45,8 +45,10 @@ public enum AssetChangeKind
 /// NOT IN ERD v5: a list of changes to buildings, floors, rooms and assets. It may touch several buildings, so it has no
 /// building of its own: they are read from its lines (AssetChangeBuildings).
 /// </summary>
-public class AssetChangeList : AuditableEntity
+public class AssetChangeList : AuditableEntity, IVersioned
 {
+    public int Version { get; set; }
+
     public string Title { get; set; } = string.Empty;
     public string? Note { get; set; }
 
@@ -136,6 +138,12 @@ public class AssetChangeItem : AuditableEntity
     public DateOnly? InstallDate { get; set; }
     public string? PhotoPath { get; set; }
     public List<AssetSpec> Specs { get; set; } = [];
+
+    /// <summary>
+    /// Audit 22/12: when the building, floor, room or asset this line edits was last changed, as the staff member saw it.
+    /// Changed again since = the line would undo that change: it has a problem until it is made again.
+    /// </summary>
+    public DateTimeOffset? TargetUpdatedAt { get; set; }
 
     /// <summary>What the line changes, as it read when it was saved ("Floor 5 · 501 · AC 501"): kept after a delete.</summary>
     public string? TargetLabel { get; set; }

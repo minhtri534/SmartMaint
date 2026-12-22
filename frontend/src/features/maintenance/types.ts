@@ -38,6 +38,8 @@ export interface Checklist {
   description: string | null
   tasks: { id: number; name: string }[]
   usedByPlans: number
+  /** A plan running or waiting for approval uses it: it can be copied, not edited. */
+  locked: boolean
 }
 
 export interface ChecklistRequest {
@@ -120,6 +122,8 @@ export interface PlanDetail extends PlanSummary {
   triggers: PlanTrigger[]
   workOrderCount: number
   allowedActions: PlanAction[]
+  /** Sent back with an edit, approve or reject: the API answers 409 when the plan changed since it was read. */
+  version: number
 }
 
 /** A work order the plan made (a case). */
@@ -142,6 +146,8 @@ export interface TriggerRequest {
   frequency: number
   frequencyType: FrequencyUnit
   leadDays: number
+  /** The plan version the form was opened with. */
+  version?: number
   /** Leader 01/12: each asset row has its own start, end and technician. */
   assets: { assetId: number; technicianId: number | null; startDate: string; endDate: string }[]
 }
@@ -154,6 +160,8 @@ export interface PlanRequest {
   endDate: string | null
   /** Council 21/12. Empty keeps it as it is (on for a new plan); switching it alone keeps the approval. */
   autoAddAssets?: boolean
+  /** The plan version the form was opened with. */
+  version?: number
 }
 
 /** A new plan: the plan and its first trigger. */

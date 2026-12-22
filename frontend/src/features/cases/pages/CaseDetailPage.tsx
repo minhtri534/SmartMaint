@@ -48,7 +48,8 @@ export function CaseDetailPage() {
   )
 
   if (query.isPending) return <DetailSkeleton above={above} />
-  if (query.error) {
+  // A failed refresh keeps the page (and an open dialog with what was typed): only a first load shows the error.
+  if (query.isLoadingError) {
     return (
       <div className="flex flex-col gap-5">
         <PageHeader above={above} title="Case" />

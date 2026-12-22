@@ -77,6 +77,10 @@ export function AssetDialog({
         : installDate && made && !Number.isNaN(made) && Number(installDate.slice(0, 4)) < made
           ? 'Cannot be before the year it was made.'
           : null,
+    warranty:
+      warranty && (warranty < '1990-01-01' || warranty > '2099-12-31')
+        ? 'From 1990 to 2099.'
+        : null,
     specs:
       specs.length > MAX_SPECS
         ? `At most ${MAX_SPECS} rows.`
@@ -198,6 +202,7 @@ export function AssetDialog({
             label="Warranty until"
             type="date"
             value={warranty}
+            error={show(errors.warranty)}
             onChange={(e) => setWarranty(e.target.value)}
           />
         </div>

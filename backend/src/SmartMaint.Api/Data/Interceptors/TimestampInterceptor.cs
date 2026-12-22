@@ -4,7 +4,7 @@ using SmartMaint.Api.Entities;
 
 namespace SmartMaint.Api.Data.Interceptors;
 
-/// <summary>Fills created_at / updated_at (UTC) for every AuditableEntity on SaveChanges.</summary>
+/// <summary>Fills created_at / updated_at (UTC) for every AuditableEntity and raises the version of every IVersioned on SaveChanges.</summary>
 public sealed class TimestampInterceptor(TimeProvider clock) : SaveChangesInterceptor
 {
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
@@ -42,6 +42,11 @@ public sealed class TimestampInterceptor(TimeProvider clock) : SaveChangesInterc
             {
                 entry.Entity.UpdatedAt = now;
             }
+        }
+
+        foreach (var entry in context.ChangeTracker.Entries<IVersioned>().Where(e => e.State == EntityState.Modified))
+        {
+            entry.Entity.Version = entry.Property(e => e.Version).OriginalValue + 1;
         }
     }
 }

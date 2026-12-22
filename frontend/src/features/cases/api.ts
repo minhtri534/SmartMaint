@@ -91,8 +91,8 @@ export const casesApi = {
   setFollowers: ({ id, customerIds }: Id & { customerIds: number[] }) =>
     apiClient.put<CaseDetail>(`/cases/${id}/followers`, { customerIds }).then((r) => r.data),
   /** POST /api/cases/{id}/reassign — taken work continues in a new case (see nextCase) */
-  reassign: ({ id, technicianId }: Id & { technicianId: number }) =>
-    post<CaseDetail>(`/cases/${id}/reassign`, { technicianId }),
+  reassign: ({ id, ...body }: Id & { technicianId: number; version: number }) =>
+    post<CaseDetail>(`/cases/${id}/reassign`, body),
   accept: ({ id }: Id) => post<CaseDetail>(`/cases/${id}/accept`),
   /** DLG-09 */
   decline: ({ id, ...body }: Id & ReasonRequest) => post<CaseDetail>(`/cases/${id}/decline`, body),

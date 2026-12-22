@@ -169,7 +169,7 @@ public sealed class RealtimeInterceptor(RealtimeQueue queue) : SaveChangesInterc
         _pending.AddOrUpdate(context, pending);
     }
 
-    /// <summary>Deactivated, or the administrator reset the password (the user's own change keeps the flag false).</summary>
+    /// <summary>Deactivated, password reset by the administrator, or password changed by the user (new token version).</summary>
     private static void CollectSignOut(EntityEntry entry, Account account, Pending pending)
     {
         var status = entry.Property(nameof(Account.Status));
@@ -183,6 +183,12 @@ public sealed class RealtimeInterceptor(RealtimeQueue queue) : SaveChangesInterc
         if (mustChange.IsModified && !(bool)mustChange.OriginalValue! && account.MustChangePassword)
         {
             pending.SignOuts.Add((account.Id, SignOutReason.PasswordReset));
+            return;
+        }
+
+        if (entry.Property(nameof(Account.TokenVersion)).IsModified)
+        {
+            pending.SignOuts.Add((account.Id, account.MustChangePassword ? SignOutReason.PasswordReset : SignOutReason.PasswordChanged));
         }
     }
 

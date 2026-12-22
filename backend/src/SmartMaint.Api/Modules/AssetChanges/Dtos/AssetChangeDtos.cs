@@ -44,12 +44,18 @@ public sealed record ChangeItemRequest(
     int? YearMade = null,
     DateOnly? InstallDate = null,
     string? Photo = null,
-    IReadOnlyList<AssetSpecDto>? Specs = null);
+    IReadOnlyList<AssetSpecDto>? Specs = null,
+    // Audit 22/12, edits only: UpdatedAt of the target when the line was written (sent back as the API gave it). Empty on
+    // a new line = as it is at this save.
+    DateTimeOffset? TargetUpdatedAt = null);
 
-/// <summary>A new list, or a whole list saved again (its lines are replaced): the tree saves after every edit.</summary>
-public sealed record ChangeListRequest(string Title, string? Note, IReadOnlyList<ChangeItemRequest> Items);
+/// <summary>
+/// A new list, or a whole list saved again (its lines are replaced): the tree saves after every edit.
+/// <see cref="Version"/>: the version of the list the editor holds (not checked when empty).
+/// </summary>
+public sealed record ChangeListRequest(string Title, string? Note, IReadOnlyList<ChangeItemRequest> Items, int? Version = null);
 
-public sealed record RejectChangeListRequest(string Reason);
+public sealed record RejectChangeListRequest(string Reason, int? Version = null);
 
 public enum ChangeListAction
 {
@@ -98,7 +104,8 @@ public sealed record ChangeItemResponse(
     DateOnly? InstallDate,
     string? Photo,
     string? PhotoUrl,
-    IReadOnlyList<AssetSpecDto> Specs);
+    IReadOnlyList<AssetSpecDto> Specs,
+    DateTimeOffset? TargetUpdatedAt);
 
 /// <summary>
 /// Where the existing thing a line works on is now (the tree marks every level above it): the building, floor and room
@@ -122,7 +129,7 @@ public record ChangeListSummaryResponse(
 
 /// <summary>
 /// One list. A line's Problem says why it cannot be applied now (checked again on every read until approved): a list
-/// with a problem cannot be sent or approved.
+/// with a problem cannot be sent or approved. <see cref="Version"/> goes back with a save, send, approval or rejection.
 /// </summary>
 public sealed record ChangeListDetailResponse(
     long Id,
@@ -139,6 +146,7 @@ public sealed record ChangeListDetailResponse(
     string? Note,
     string? RejectReason,
     IReadOnlyList<ChangeItemResponse> Items,
-    IReadOnlyList<ChangeListAction> AllowedActions)
+    IReadOnlyList<ChangeListAction> AllowedActions,
+    int Version)
     : ChangeListSummaryResponse(
         Id, Code, Title, Status, BuildingNames, ItemCount, Staff, Reviewer, UpdatedAt, SubmittedAt, ReviewedAt);

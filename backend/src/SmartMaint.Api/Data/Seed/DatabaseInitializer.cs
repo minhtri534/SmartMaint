@@ -37,7 +37,10 @@ public static class DatabaseInitializer
         }
 
         var sql = await File.ReadAllTextAsync(seedFile, cancellationToken);
-        await db.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        await db.Database.ExecuteSqlRawAsync(EscapeBraces(sql), cancellationToken);
         logger.LogInformation("Seed data applied from {SeedFile}", seedFile);
     }
+
+    /// <summary>EF reads raw SQL as a format string ({0} = a parameter), so the braces of the JSON in Data.sql are doubled.</summary>
+    internal static string EscapeBraces(string sql) => sql.Replace("{", "{{").Replace("}", "}}");
 }

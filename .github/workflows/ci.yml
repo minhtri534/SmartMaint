@@ -29,6 +29,55 @@ jobs:
           name: backend-test-results
           path: backend/tests/**/TestResults/*.trx
 
+  # The unit tests use an in-memory database. This job checks the migrations, database/*.sql and the main queries and
+  # workflows on a real Postgres that lives only as long as the job.
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: throwaway-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Only so that "dotnet ef" can build the API: these two commands never connect.
+      ConnectionStrings__Default: Host=localhost;Database=not-used
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: backend/global.json
+      - name: Every model change has a migration
+        working-directory: backend
+        run: |
+          dotnet restore
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --project src/SmartMaint.Api --startup-project src/SmartMaint.Api
+      - name: Regenerate database/Schema.sql
+        shell: pwsh
+        run: ./scripts/db-schema.ps1
+      - name: database/Schema.sql is up to date
+        run: |
+          if ! git diff --exit-code --stat --ignore-cr-at-eol -- database/Schema.sql; then
+            echo "::error::database/Schema.sql does not match the migrations. Run scripts/db-schema.ps1 and commit it."
+            exit 1
+          fi
+      - name: Tests on Postgres
+        env:
+          SMARTMAINT_TEST_DB: Host=localhost;Port=5432;Username=postgres;Password=throwaway-ci-only
+        run: dotnet test backend/tests/SmartMaint.PostgresTests --logger trx
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgres-test-results
+          path: backend/tests/**/TestResults/*.trx
+
   web:
     runs-on: ubuntu-latest
     defaults:

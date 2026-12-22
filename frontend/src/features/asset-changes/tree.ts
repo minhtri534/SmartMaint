@@ -20,6 +20,9 @@ export type Line = ChangeItemRequest & {
   at?: ChangePlace | null
   problem?: string | null
   targetLabel?: string | null
+  /** As saved, for the pages without the option lists. */
+  typeName?: string | null
+  manufacturerName?: string | null
   /** The signed URL of the line's saved photo (sent by the server, never sent back). */
   photoUrl?: string | null
 }

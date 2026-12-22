@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
+import { toApiError } from '@/lib/api-error'
 import { assistantApi, assistantKeys } from './api'
 import type { AssistantAction, ChatMessage, Turn } from './types'
 
@@ -64,10 +65,11 @@ export function useAssistantChat(enabled: boolean) {
             : t,
         ),
       }))
-    } catch {
-      // Network trouble, or the conversation is gone: the next question starts a fresh one.
+    } catch (e) {
+      // Network trouble, or the conversation is gone: the next question starts a fresh one. Too many questions in a
+      // minute (429): the conversation goes on.
       update((s) => ({
-        conversationId: null,
+        conversationId: toApiError(e).status === 429 ? s.conversationId : null,
         turns: s.turns.map((t) => (t.key === key ? { ...t, state: 'failed' } : t)),
       }))
     }

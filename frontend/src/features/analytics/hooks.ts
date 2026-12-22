@@ -30,10 +30,10 @@ export function useFailures(filters: AnalyticsFilters, enabled = true) {
 }
 
 /** "Needs attention" changes with every case: refreshed every minute while a home page is open. */
-export function useAttention() {
+export function useAttention(buildingId?: number) {
   return useQuery({
-    queryKey: analyticsKeys.attention,
-    queryFn: analyticsApi.attention,
+    queryKey: analyticsKeys.attention(buildingId),
+    queryFn: () => analyticsApi.attention(buildingId),
     // Case changes refresh it over the realtime socket; the slow poll catches what time alone changes (overdue).
     refetchInterval: 5 * 60_000,
   })

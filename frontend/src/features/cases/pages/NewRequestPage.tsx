@@ -206,7 +206,7 @@ export function NewRequestPage() {
   )
 
   if (serviceTypes.isPending || buildings.isPending) return null
-  if (serviceTypes.error || buildings.error) {
+  if (serviceTypes.isLoadingError || buildings.isLoadingError) {
     return <Alert>{(serviceTypes.error ?? buildings.error)?.message}</Alert>
   }
 
@@ -229,8 +229,12 @@ export function NewRequestPage() {
     }
     setCodeError(null)
     lookup.mutate(id, {
-      onSuccess: (asset) => {
-        const place = findRoom(buildings.data, asset.location.roomId)
+      onSuccess: async (asset) => {
+        const roomId = asset.location.roomId
+        // A room approved after this form was opened: ask for the buildings again before giving up.
+        const place =
+          findRoom(buildings.data, roomId) ??
+          findRoom((await buildings.refetch()).data ?? [], roomId)
         if (asset.isRetired) setCodeError('This asset is no longer in service.')
         else if (!place) setCodeError('No asset has this code.')
         else {

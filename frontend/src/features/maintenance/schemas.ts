@@ -1,15 +1,25 @@
+import type { UseFormSetError } from 'react-hook-form'
 import { z } from 'zod'
+import { applyFieldErrors } from '@/shared/utils/apply-field-errors'
+import { ApiError, toApiError } from '@/lib/api-error'
 import type { AssetOption } from './types'
 
 /** Mirrors backend MaintenanceValidators. */
 
+const upTo = (max: number) => `At most ${max} characters.`
+
+/** A number typed in a text field, inside the API's limits. */
+const within = (min: number, max: number) => (v: string) => Number(v) >= min && Number(v) <= max
+
 export const checklistSchema = z.object({
-  name: z.string().trim().min(3, 'At least 3 characters.').max(120),
-  description: z.string().trim().max(500),
+  name: z.string().trim().min(3, 'At least 3 characters.').max(120, upTo(120)),
+  description: z.string().trim().max(500, upTo(500)),
   tasks: z
-    .array(z.object({ name: z.string().trim().min(3, 'At least 3 characters.').max(200) }))
+    .array(
+      z.object({ name: z.string().trim().min(3, 'At least 3 characters.').max(200, upTo(200)) }),
+    )
     .min(1, 'Add at least one item.')
-    .max(50),
+    .max(50, 'At most 50 items.'),
 })
 export type ChecklistFormValues = z.infer<typeof checklistSchema>
 
@@ -46,10 +56,19 @@ export const triggerSchema = z
     assetTypeId: z.string().min(1, 'Choose the asset type.'),
     checklistId: z.string().min(1, 'Choose a checklist.'),
     priority: z.enum(['emergency', 'high', 'normal', 'low']),
-    estimatedHours: z.string().regex(/^(\d{1,2}(\.\d{1,2})?)?$/, 'Hours, e.g. 1.5.'),
-    frequency: z.string().regex(/^\d{1,3}$/, '1 to 365.'),
+    estimatedHours: z
+      .string()
+      .regex(/^(\d{1,2}(\.\d{1,2})?)?$/, '0.25 to 24 hours.')
+      .refine((v) => v === '' || within(0.25, 24)(v), '0.25 to 24 hours.'),
+    frequency: z
+      .string()
+      .regex(/^\d{1,3}$/, '1 to 365.')
+      .refine(within(1, 365), '1 to 365.'),
     frequencyType: z.enum(['day', 'week', 'month', 'year']),
-    leadDays: z.string().regex(/^\d{1,2}$/, '0 to 30 days.'),
+    leadDays: z
+      .string()
+      .regex(/^\d{1,2}$/, '0 to 30 days.')
+      .refine(within(0, 30), '0 to 30 days.'),
     rows: z.array(assetRowSchema).min(1, 'Add at least one asset.').max(100, 'At most 100 assets.'),
   })
   .superRefine((t, ctx) => {
@@ -69,6 +88,24 @@ export const triggerSchema = z
 export type TriggerFormValues = z.infer<typeof triggerSchema>
 
 /**
+ * Puts the API's field errors on the trigger's own fields: "trigger.EstimatedHours" (new plan) and "estimatedHours" ->
+ * estimatedHours, "assets[2].EndDate" -> rows.2.endDate.
+ */
+export function applyTriggerErrors(error: unknown, setError: UseFormSetError<TriggerFormValues>) {
+  const e = toApiError(error)
+  const fieldErrors = Object.fromEntries(
+    Object.entries(e.fieldErrors).map(([name, messages]) => [
+      name
+        .replace(/^trigger\./i, '')
+        .replace(/^assets(\[(\d+)\])?/i, (_, __, i?: string) => (i ? `rows.${i}` : 'rows'))
+        .replace(/(^|\.)([A-Z])/g, (part) => part.toLowerCase()),
+      messages,
+    ]),
+  )
+  return applyFieldErrors(new ApiError(e.status, e.code, e.message, fieldErrors), setError)
+}
+
+/**
  * The rows outside the plan's dates (the API refuses them): their index and which date. Used by both trigger forms.
  */
 export function rowsOutsidePlan(rows: AssetRowValues[], start: string, end: string) {
@@ -84,8 +121,8 @@ export function rowsOutsidePlan(rows: AssetRowValues[], start: string, end: stri
 
 /** The plan itself: title, description, start and end date. */
 const planFields = z.object({
-  name: z.string().trim().min(3, 'At least 3 characters.').max(120),
-  description: z.string().trim().max(500),
+  name: z.string().trim().min(3, 'At least 3 characters.').max(120, upTo(120)),
+  description: z.string().trim().max(500, upTo(500)),
   startDate: z.string().min(1, 'Choose the start date.'),
   endDate: z.string(),
   autoAddAssets: z.boolean(),
@@ -137,7 +174,7 @@ export function toTriggerRequest(t: TriggerFormValues) {
 }
 
 export const rejectPlanSchema = z.object({
-  reason: z.string().trim().min(10, 'At least 10 characters.').max(500),
+  reason: z.string().trim().min(10, 'At least 10 characters.').max(500, upTo(500)),
 })
 export type RejectPlanValues = z.infer<typeof rejectPlanSchema>
 

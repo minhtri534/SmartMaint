@@ -115,6 +115,8 @@ public sealed record CaseDetailResponse(
     DateTimeOffset? ExpectedDueAt,
     CaseRefResponse? DuplicateOf,
     string Description,
+    /// <summary>Goes up with every change of the case; an edit form sends it back (audit 22/12).</summary>
+    int Version,
     long ServiceTypeId,
     AssetResponse? Asset,
     CaseRefResponse? PreviousCase,

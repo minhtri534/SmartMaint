@@ -12,6 +12,7 @@ using SmartMaint.Api.Modules.Accounts.Dtos;
 using SmartMaint.Api.Modules.Audit;
 using SmartMaint.Api.Modules.Audit.Dtos;
 using SmartMaint.Api.Modules.Notifications;
+using SmartMaint.Api.Modules.Schedule;
 using Microsoft.Extensions.Options;
 
 namespace SmartMaint.Api.Modules.Accounts;
@@ -25,12 +26,6 @@ internal sealed class AccountService(
     IOptions<EmailOptions> emailOptions,
     TimeProvider clock) : IAccountService
 {
-    /// <summary>Statuses where a technician is still holding the case.</summary>
-    private static readonly CaseStatus[] OpenStatuses =
-    [
-        CaseStatus.Accepted, CaseStatus.InProgress, CaseStatus.OnHold, CaseStatus.Reopened,
-    ];
-
     // ----- reads ------------------------------------------------------------------------------------------------
 
     public async Task<AdminOverviewResponse> GetOverviewAsync(CancellationToken cancellationToken)
@@ -119,10 +114,12 @@ internal sealed class AccountService(
         account.Email = email;
         account.PhoneNumber = phone;
         db.Accounts.Add(account);
+        var othersBefore = await OtherStaffAsync(account, request, cancellationToken);
         await ApplyRoleDetailsAsync(account, request, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
         audit.Record(AuditTarget.Account, account.Id, AuditOperation.Create, null, await SnapshotAsync(account.Id, cancellationToken));
+        await RecordReplacedStaffAsync(othersBefore, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
@@ -142,6 +139,7 @@ internal sealed class AccountService(
         await EnsurePhoneFreeAsync(phone, exceptId: id, cancellationToken);
 
         var before = await SnapshotAsync(id, cancellationToken);
+        var othersBefore = await OtherStaffAsync(account, request, cancellationToken);
         await using var transaction = await BeginTransactionAsync(cancellationToken);
         account.FullName = request.FullName.Trim();
         account.Email = email;
@@ -150,6 +148,7 @@ internal sealed class AccountService(
         await db.SaveChangesAsync(cancellationToken);
 
         audit.Record(AuditTarget.Account, id, AuditOperation.Update, before, await SnapshotAsync(id, cancellationToken));
+        await RecordReplacedStaffAsync(othersBefore, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
@@ -177,42 +176,7 @@ internal sealed class AccountService(
     public Task<AccountDetailResponse> DeactivateAsync(long id, CancellationToken cancellationToken) =>
         ActAsync(id, AccountAction.Deactivate, AuditOperation.Deactivate, async account =>
         {
-            var openCases = await db.Cases.CountAsync(
-                c => c.AssignedTechnicianId == id && OpenStatuses.Contains(c.Status), cancellationToken);
-            if (openCases > 0)
-            {
-                throw AccountErrors.OpenWork(openCases);
-            }
-
-            // Council 21/12: nobody leaves work behind. A technician named on a running maintenance plan would still get
-            // its work orders; a primary staff member or the last manager would leave a building without one.
-            var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
-            var plan = await db.MaintenanceWorkOrderAssets
-                .Where(a => a.TechnicianId == id && (a.EndTime == null || a.EndTime >= today)
-                            && (a.WorkOrderDetail.Trigger.Status == TriggerStatus.Active
-                                || a.WorkOrderDetail.Trigger.Status == TriggerStatus.Paused
-                                || a.WorkOrderDetail.Trigger.Status == TriggerStatus.PendingApproval))
-                .Select(a => a.WorkOrderDetail.Trigger.Name)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (plan is not null)
-            {
-                throw AccountErrors.InPlan(plan);
-            }
-
-            var primaryOf = await db.StaffBuildingAssignments
-                .Where(a => a.StaffId == id && a.IsPrimary).Select(a => a.Building.Name).FirstOrDefaultAsync(cancellationToken);
-            if (primaryOf is not null)
-            {
-                throw AccountErrors.PrimaryLeaves(primaryOf);
-            }
-
-            var managed = await db.ManagerBuildingAssignments.Where(a => a.ManagerId == id).Select(a => a.BuildingId)
-                .ToListAsync(cancellationToken);
-            var alone = await LastManagerOfAsync(id, managed, cancellationToken);
-            if (alone is not null)
-            {
-                throw AccountErrors.LastManager(alone);
-            }
+            await EnsureCanLeaveAsync(account, cancellationToken);
 
             // a backup leaves the building with the account: an inactive account handles nothing
             db.StaffBuildingAssignments.RemoveRange(
@@ -251,6 +215,7 @@ internal sealed class AccountService(
     {
         var account = await FindAsync(id, cancellationToken);
         await EnsureAllowedAsync(account, AccountAction.Delete, cancellationToken);
+        await EnsureCanLeaveAsync(account, cancellationToken);
         var before = await SnapshotAsync(id, cancellationToken);
 
         // Its settings go with it: specialties, buildings, the notifications it received.
@@ -258,6 +223,8 @@ internal sealed class AccountService(
         db.StaffBuildingAssignments.RemoveRange(db.StaffBuildingAssignments.Where(a => a.StaffId == id));
         db.ManagerBuildingAssignments.RemoveRange(db.ManagerBuildingAssignments.Where(a => a.ManagerId == id));
         db.Notifications.RemoveRange(db.Notifications.Where(n => n.UserId == id));
+        // The only audit rows a never-used account can have (HasHistoryAsync); they point at the account.
+        db.AuditLogs.RemoveRange(db.AuditLogs.Where(a => a.AccountId == id && RefusedSignIns.Contains(a.Operation)));
         db.Accounts.Remove(account);
         audit.Record(AuditTarget.Account, id, AuditOperation.Delete, before, null);
         await db.SaveChangesAsync(cancellationToken);
@@ -336,6 +303,55 @@ internal sealed class AccountService(
     }
 
     /// <summary>
+    /// Council 21/12: nobody leaves work or a building behind. The same rules for deactivating and deleting: a new account
+    /// that never signed in can already be the primary, or the only manager, of a building.
+    /// </summary>
+    private async Task EnsureCanLeaveAsync(Account account, CancellationToken cancellationToken)
+    {
+        var id = account.Id;
+        // The same list as the technician picker and the calendar: a case approved but not accepted yet counts too.
+        var openCases = await db.Cases.CountAsync(
+            c => c.AssignedTechnicianId == id && ScheduleRules.OpenStatuses.Contains(c.Status), cancellationToken);
+        if (openCases > 0)
+        {
+            throw AccountErrors.OpenWork(openCases);
+        }
+
+        // A technician named on a running maintenance plan would still get its work orders.
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var plan = await db.MaintenanceWorkOrderAssets
+            .Where(a => a.TechnicianId == id && (a.EndTime == null || a.EndTime >= today)
+                        && (a.WorkOrderDetail.Trigger.Status == TriggerStatus.Active
+                            || a.WorkOrderDetail.Trigger.Status == TriggerStatus.Paused
+                            || a.WorkOrderDetail.Trigger.Status == TriggerStatus.PendingApproval))
+            .Select(a => a.WorkOrderDetail.Trigger.Name)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (plan is not null)
+        {
+            throw AccountErrors.InPlan(plan);
+        }
+
+        var primaryOf = await db.StaffBuildingAssignments
+            .Where(a => a.StaffId == id && a.IsPrimary).Select(a => a.Building.Name).FirstOrDefaultAsync(cancellationToken);
+        if (primaryOf is not null)
+        {
+            throw AccountErrors.PrimaryLeaves(primaryOf);
+        }
+
+        // A deactivated manager already manages nothing: the building loses nobody when that account is deleted.
+        if (account.Status != UserStatus.Active) return;
+        var managed = await db.ManagerBuildingAssignments.Where(a => a.ManagerId == id).Select(a => a.BuildingId)
+            .ToListAsync(cancellationToken);
+        var alone = await LastManagerOfAsync(id, managed, cancellationToken);
+        if (alone is not null)
+        {
+            throw AccountErrors.LastManager(alone);
+        }
+    }
+
+    private static readonly AuditOperation[] RefusedSignIns = [AuditOperation.SignInFailed, AuditOperation.AccountLocked];
+
+    /// <summary>
     /// Has this account left a trace in the system?
     /// </summary>
     private async Task<bool> HasHistoryAsync(long id, CancellationToken cancellationToken) =>
@@ -343,7 +359,8 @@ internal sealed class AccountService(
         || await db.Cases.AnyAsync(
             c => c.RequestingCustomerId == id || c.StaffId == id || c.AssignedTechnicianId == id, cancellationToken)
         || await db.TechnicianRejections.AnyAsync(r => r.TechnicianId == id, cancellationToken)
-        || await db.AuditLogs.AnyAsync(a => a.AccountId == id, cancellationToken)
+        // A refused sign-in is not something the account did: anybody can type its e-mail.
+        || await db.AuditLogs.AnyAsync(a => a.AccountId == id && !RefusedSignIns.Contains(a.Operation), cancellationToken)
         // meeting note 18/11: "data" also means a cost line, a followed case, a plan, a change list or an assistant chat
         || await db.Costs.AnyAsync(c => c.AddedById == id, cancellationToken)
         || await db.CaseFollowers.AnyAsync(f => f.CustomerId == id, cancellationToken)
@@ -397,6 +414,13 @@ internal sealed class AccountService(
         Staff staff, IReadOnlyList<BuildingAssignmentRequest> wanted, CancellationToken cancellationToken)
     {
         var current = await db.StaffBuildingAssignments.Where(a => a.StaffId == staff.Id).ToListAsync(cancellationToken);
+
+        // An inactive account handles nothing: it cannot push the active primary or backup out of a building.
+        if (staff.Status != UserStatus.Active
+            && wanted.Any(w => !current.Any(a => a.BuildingId == w.BuildingId && a.IsPrimary == w.IsPrimary)))
+        {
+            throw AccountErrors.NotActive();
+        }
 
         // Council 21/12: a building has one primary and at most one backup staff member. The primary cannot simply leave a
         // building: the admin chooses the new primary first (which takes the place), so the building is never left
@@ -463,9 +487,17 @@ internal sealed class AccountService(
         Manager manager, IReadOnlyList<BuildingAssignmentRequest> wanted, CancellationToken cancellationToken)
     {
         var current = await db.ManagerBuildingAssignments.Where(a => a.ManagerId == manager.Id).ToListAsync(cancellationToken);
+        var active = manager.Status == UserStatus.Active;
+        if (!active && wanted.Any(w => current.All(a => a.BuildingId != w.BuildingId)))
+        {
+            throw AccountErrors.NotActive();
+        }
+
         var leaving = current.Where(a => wanted.All(w => w.BuildingId != a.BuildingId)).ToList();
         // Council 21/12: a building that has a manager keeps at least one active manager (approvals stop otherwise).
-        var alone = await LastManagerOfAsync(manager.Id, leaving.Select(a => a.BuildingId).ToList(), cancellationToken);
+        var alone = active
+            ? await LastManagerOfAsync(manager.Id, leaving.Select(a => a.BuildingId).ToList(), cancellationToken)
+            : null;
         if (alone is not null)
         {
             throw AccountErrors.LastManager(alone);
@@ -594,7 +626,10 @@ internal sealed class AccountService(
         bool Locked,
         decimal? HourlyRate,
         IReadOnlyList<long> SpecialtyIds,
-        IReadOnlyList<long> BuildingIds);
+        IReadOnlyList<BuildingPlace> Buildings);
+
+    /// <summary>One building of a staff member or manager; Place = "primary" / "backup" (staff only).</summary>
+    private sealed record BuildingPlace(long Id, string Name, string? Place);
 
     private async Task<AccountSnapshot> SnapshotAsync(long id, CancellationToken cancellationToken)
     {
@@ -602,14 +637,51 @@ internal sealed class AccountService(
         return new AccountSnapshot(
             detail.Id, detail.Username, detail.FullName, detail.Email, detail.PhoneNumber, detail.Role, detail.Status,
             detail.MustChangePassword, detail.IsLocked, detail.HourlyRate,
-            detail.Specialties.Select(s => s.Id).ToList(), detail.Buildings.Select(b => b.BuildingId).ToList());
+            detail.Specialties.Select(s => s.Id).ToList(), detail.Buildings
+                .Select(b => new BuildingPlace(
+                    b.BuildingId, b.BuildingName, detail.Role != UserRole.Staff ? null : b.IsPrimary ? "primary" : "backup"))
+                .ToList());
     }
 
-    /// <summary>The snapshot after a DLG-16 action: only status, password and lock fields change.</summary>
+    /// <summary>
+    /// The other staff of the buildings this account is about to take a place in, as they are now. A new primary moves the
+    /// old one to backup and may push the old backup out: that is a change of their accounts too.
+    /// </summary>
+    private async Task<IReadOnlyList<AccountSnapshot>> OtherStaffAsync(
+        Account account, IRoleDetails details, CancellationToken cancellationToken)
+    {
+        if (account is not Staff) return [];
+        var buildingIds = (details.Buildings ?? []).Select(b => b.BuildingId).ToList();
+        var ids = await db.StaffBuildingAssignments
+            .Where(a => buildingIds.Contains(a.BuildingId) && a.StaffId != account.Id)
+            .Select(a => a.StaffId).Distinct().ToListAsync(cancellationToken);
+        var snapshots = new List<AccountSnapshot>();
+        foreach (var id in ids) snapshots.Add(await SnapshotAsync(id, cancellationToken));
+        return snapshots;
+    }
+
+    /// <summary>One audit row for each of them whose place changed, so the log answers "who took me off this building?".</summary>
+    private async Task RecordReplacedStaffAsync(IReadOnlyList<AccountSnapshot> before, CancellationToken cancellationToken)
+    {
+        foreach (var old in before)
+        {
+            var now = await SnapshotAsync(old.Id, cancellationToken);
+            if (!now.Buildings.SequenceEqual(old.Buildings))
+            {
+                audit.Record(AuditTarget.Account, old.Id, AuditOperation.Update, old, now);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The snapshot after a DLG-16 action: only status, password and lock fields change, and a staff member who is
+    /// deactivated leaves their buildings.
+    /// </summary>
     private AccountSnapshot Snapshot(Account account, AccountSnapshot before) => before with
     {
         Status = account.Status,
         MustChangePassword = account.MustChangePassword,
         Locked = account.IsLockedOut(clock.GetUtcNow()),
+        Buildings = account is Staff && account.Status == UserStatus.Deactivated ? [] : before.Buildings,
     };
 }

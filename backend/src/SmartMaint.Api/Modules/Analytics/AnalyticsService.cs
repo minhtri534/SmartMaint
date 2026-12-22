@@ -15,7 +15,8 @@ namespace SmartMaint.Api.Modules.Analytics;
 /// F6 numbers (ANA-01..04, MGR-01, OFF-01), one definition for every screen. Computed on request from the cases of
 /// the caller's buildings: the data of a building team is small. Move to SQL views if it grows.
 /// Not counted in the KPIs (N5): duplicates (merged into another case); rejected and cancelled cases are only counted.
-/// Preventive work orders (F2) have their own block.
+/// Preventive work orders (F2) have their own block. A job given to another technician goes on in a new case: the chain
+/// counts as one job, by its last case (audit 22/12); the hours and costs of the earlier cases still count.
 /// </summary>
 internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser currentUser, IBuildingScope scope, TimeProvider clock)
     : IAnalyticsService
@@ -44,21 +45,21 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
         var incidents = cases.Where(IsIncident).ToList();
 
         var emergencies = cases.Where(c => c.EmergencyAt >= from && c.EmergencyAt < to && c.TriggerWorkOrderId == null).ToList();
-        var counted = emergencies.Where(c => c.MergedIntoCaseId == null).ToList();
+        var counted = emergencies.Where(IsCounted).ToList();
         var emergency = new EmergencyStats(
             counted.Count,
-            Average(counted.Where(c => c.AcknowledgedAt != null).Select(c => (c.AcknowledgedAt!.Value - c.EmergencyAt!.Value).TotalMinutes)),
+            Average(counted.Select(AcknowledgeMinutes).Where(m => m != null).Select(m => m!.Value)),
             Average(counted.Where(c => c.CompletedAt != null).Select(c => (c.CompletedAt!.Value - c.EmergencyAt!.Value).TotalHours)),
             cases.Sum(c => c.History.Count(h => In(h.ChangedAt, from, to) && h.EventType == CaseEventType.NotAnEmergency)),
             emergencies.Count(c => c.MergedIntoCaseId != null));
 
-        var due = cases.Where(c => c.TriggerWorkOrderId != null && c.DueAt >= from && c.DueAt < to && c.DueAt < now
+        var due = cases.Where(c => c.TriggerWorkOrderId != null && IsCounted(c) && c.DueAt >= from && c.DueAt < to && c.DueAt < now
                                    && c.Status != CaseStatus.Cancelled).ToList();
         var inspected = due.Where(c => c.CompletedAt != null).ToList();
         var preventive = new PreventiveStats(
             due.Count,
-            due.Count(c => c.CompletedAt <= c.DueAt),
-            Rate(due.Count(c => c.CompletedAt <= c.DueAt), due.Count),
+            due.Count(MetDeadline),
+            Rate(due.Count(MetDeadline), due.Count),
             inspected.Count,
             Rate(inspected.Count(c => c.Tasks.All(t => t.Status != CaseTaskStatus.Fail)), inspected.Count));
 
@@ -87,14 +88,15 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             open.Count(c => c.Status != CaseStatus.Completed && c.DueAt < now),
             open.Count(c => c.TriggerWorkOrderId == null && now - c.SubmittedAt > TimeSpan.FromDays(AgedAfterDays)));
 
-        // Planned vs reactive and the cost: every work order completed in the period (duplicates aside).
-        var finished = cases.Where(c => c.MergedIntoCaseId == null && In(c.CompletedAt, from, to)).ToList();
+        // Planned vs reactive and the cost: every work order completed in the period (duplicates aside). The cost adds
+        // what the earlier cases of a reassigned job cost.
+        var finished = cases.Where(c => IsCounted(c) && In(c.CompletedAt, from, to)).ToList();
         var mix = new WorkMix(
             finished.Count(c => WorkKindOf(c) == WorkKind.Preventive),
             finished.Count(c => WorkKindOf(c) == WorkKind.Incident),
             finished.Count(c => WorkKindOf(c) == WorkKind.Emergency));
         var isManager = currentUser.Role == UserRole.Manager;
-        var cost = finished.Sum(c => c.Costs.Sum(x => x.Amount));
+        var cost = cases.Where(c => c.MergedIntoCaseId == null && In(c.CompletedAt, from, to)).Sum(c => c.Costs.Sum(x => x.Amount));
 
         return new OverviewResponse(
             period,
@@ -127,8 +129,8 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
     /// answer (a declined one means it was fine). Of the cases given; null when none.
     /// </summary>
     private static double? FirstTimeFix(IReadOnlyCollection<Case> done) =>
-        Rate(done.Count(c => !c.History.Any(h => h.NewStatus == CaseStatus.Reopened)
-                             && !c.NotFixedReports.Any(r => r.Answer != NotFixedAnswer.Declined)), done.Count);
+        Rate(done.Count(c => !WasReopened(c)
+                             && !Chain(c).Any(x => x.NotFixedReports.Any(r => r.Answer != NotFixedAnswer.Declined))), done.Count);
 
     private KpiSet Kpis(List<Case> incidents, DateTimeOffset from, DateTimeOffset to, DateTimeOffset now)
     {
@@ -144,33 +146,50 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             Average(reported.Select(FirstResponseMinutes).Where(m => m != null).Select(m => m!.Value)),
             Average(done.Where(c => WorkStart(c) != null).Select(c => (c.CompletedAt!.Value - WorkStart(c)!.Value).TotalHours)),
             OnTime(incidents, from, to, now, c => c.DueAt),
-            Rate(done.Count(c => c.History.Any(h => h.NewStatus == CaseStatus.Reopened)), done.Count),
+            Rate(done.Count(WasReopened), done.Count),
             currentUser.Role == UserRole.Manager ? Average(rated.Select(c => (double)c.Rating!.Stars)) : null,
             currentUser.Role == UserRole.Manager ? rated.Count : 0,
-            incidents.Sum(c => c.Rejections.Count(r => In(r.RejectedAt, from, to))),
+            incidents.Sum(c => Chain(c).Sum(x => x.Rejections.Count(r => In(r.RejectedAt, from, to)))),
             FirstTimeFix(done));
     }
 
     /// <summary>Where the resolution time starts: the start of work, or when the case became an emergency (the SLA clock).</summary>
     private static DateTimeOffset? WorkStart(Case c) => c.EmergencyAt ?? c.StartedAt;
 
-    /// <summary>F3: report → the staff's first decision (approve / reject). F4: the emergency clock → acknowledged.</summary>
-    private static double? FirstResponseMinutes(Case c)
-    {
-        if (c.EmergencyAt is { } since)
-        {
-            return c.AcknowledgedAt is { } ack ? (ack - since).TotalMinutes : null;
-        }
+    /// <summary>
+    /// A reported request: report → the staff's first decision (approve / reject), emergencies too. A case the staff or a
+    /// checklist made as an emergency: the emergency clock → acknowledged.
+    /// </summary>
+    private static double? FirstResponseMinutes(Case c) =>
+        FirstDecisionRow(c) is { } decision ? (decision.ChangedAt - c.SubmittedAt).TotalMinutes
+        : WasRequested(c) || c.EmergencyAt is null ? null
+        : AcknowledgeMinutes(c);
 
-        var history = c.History.OrderBy(h => h.ChangedAt).ThenBy(h => h.Id).ToList();
-        if (history.FirstOrDefault()?.NewStatus != CaseStatus.Pending)
+    /// <summary>
+    /// How long an emergency waited for the staff. Approving the customer's emergency request also acknowledges it: then
+    /// it waited since the report. A later reopen restarts the clock after that moment: nothing to measure again.
+    /// </summary>
+    private static double? AcknowledgeMinutes(Case c)
+    {
+        if (c.AcknowledgedAt is not { } acknowledged || c.EmergencyAt is not { } since)
         {
             return null;
         }
 
-        var decision = history.Skip(1).FirstOrDefault(h => h.NewStatus is CaseStatus.Approved or CaseStatus.Rejected);
-        return decision is null ? null : (decision.ChangedAt - c.SubmittedAt).TotalMinutes;
+        var from = FirstDecisionRow(c)?.ChangedAt == acknowledged ? c.SubmittedAt : since;
+        return acknowledged < from ? null : (acknowledged - from).TotalMinutes;
     }
+
+    /// <summary>The job began as a request (Pending) of a customer.</summary>
+    private static bool WasRequested(Case c) => InOrder(Chain(c).Last()).FirstOrDefault()?.NewStatus == CaseStatus.Pending;
+
+    /// <summary>The first approve / reject of a reported request; null when it is not reviewed yet or was never one.</summary>
+    private static CaseStatusHistory? FirstDecisionRow(Case c) =>
+        WasRequested(c)
+            ? InOrder(Chain(c).Last()).FirstOrDefault(h => h.NewStatus is CaseStatus.Approved or CaseStatus.Rejected)
+            : null;
+
+    private static IEnumerable<CaseStatusHistory> InOrder(Case c) => c.History.OrderBy(h => h.ChangedAt).ThenBy(h => h.Id);
 
     /// <summary>
     /// Share of deadlines met (17/11, Leader: "100% on time" next to 3 cases past the deadline was wrong). Counted:
@@ -191,7 +210,7 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             if (In(c.CompletedAt, from, to))
             {
                 counted++;
-                met += c.CompletedAt <= due ? 1 : 0;
+                met += c.CompletedAt <= due && !c.MissedDeadlineBefore ? 1 : 0;
             }
             else if (c.CompletedAt == null && !Final.Contains(c.Status) && due < now && In(due, from, to))
             {
@@ -237,23 +256,17 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             ? "Staff decision / outside party"
             : "Paused by the technician";
 
-    private static List<WeekPoint> Weekly(List<Case> incidents, PeriodResponse period)
-    {
-        var weeks = new List<WeekPoint>();
-        // Weeks start on Monday (Vietnamese calendar habit).
-        var start = period.From.AddDays(-(((int)period.From.DayOfWeek + 6) % 7));
-        for (var week = start; week <= period.To; week = week.AddDays(7))
-        {
-            var from = Start(week);
-            var to = Start(week.AddDays(7));
-            weeks.Add(new WeekPoint(
-                week,
-                incidents.Count(c => In(c.SubmittedAt, from, to)),
-                incidents.Count(c => In(c.CompletedAt, from, to))));
-        }
-
-        return weeks;
-    }
+    /// <summary>
+    /// Requests that came in and requests that went out (done, rejected or cancelled) per week from Monday; the first and
+    /// the last week are cut to the period, so the totals match its other figures.
+    /// </summary>
+    private static List<WeekPoint> Weekly(List<Case> incidents, PeriodResponse period) =>
+        Buckets(period, ChartStep.Week)
+            .Select(w => new WeekPoint(
+                w.Start,
+                incidents.Count(c => In(c.SubmittedAt, w.From, w.To)),
+                incidents.Count(c => In(FinishedAt(c), w.From, w.To))))
+            .ToList();
 
     // ----- ANA-02 ---------------------------------------------------------------------------------------------
 
@@ -271,7 +284,9 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
         return technicians
             .Select(t =>
             {
-                var done = work.Where(c => c.AssignedTechnicianId == t.Id && In(c.CompletedAt, from, to)).ToList();
+                // Hours count for whoever worked them; the job itself for the technician who finished it.
+                var worked = work.Where(c => c.AssignedTechnicianId == t.Id && In(c.CompletedAt, from, to)).ToList();
+                var done = worked.Where(IsCounted).ToList();
                 var declines = work
                     .SelectMany(c => c.Rejections.Where(r => r.TechnicianId == t.Id && In(r.RejectedAt, from, to))
                         .Select(r => new DeclineItem(r.RejectedAt, c.Id, Case.CodeOf(c.Id), c.Title, r.Reason)))
@@ -281,17 +296,17 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
                     new PersonRef(t.Id, t.FullName),
                     done.Count,
                     Average(done.Where(c => c.ActualCompletionHours != null).Select(c => (double)c.ActualCompletionHours!.Value)),
-                    OnTime(work.Where(c => c.AssignedTechnicianId == t.Id), from, to, now, c => c.DueAt),
-                    Rate(done.Count(c => c.History.Any(h => h.NewStatus == CaseStatus.Reopened)), done.Count),
+                    OnTime(work.Where(c => IsCounted(c) && c.AssignedTechnicianId == t.Id), from, to, now, c => c.DueAt),
+                    Rate(done.Count(WasReopened), done.Count),
                     Average(rated.Select(c => (double)c.Rating!.Stars)),
-                    done.Sum(c => c.ActualCompletionHours ?? 0),
+                    worked.Sum(c => c.ActualCompletionHours ?? 0),
                     work.Count(c => c.AssignedTechnicianId == t.Id && Open.Contains(c.Status) && c.Status != CaseStatus.Approved),
                     declines.Count,
                     declines,
                     done.Count < FewCases,
                     FirstTimeFix(done.Where(IsIncident).ToList()));
             })
-            .Where(r => r.Completed > 0 || r.OpenNow > 0 || r.Declines > 0)
+            .Where(r => r.Completed > 0 || r.OpenNow > 0 || r.Declines > 0 || r.LaborHours > 0)
             .OrderByDescending(r => r.Completed)
             .ToList();
     }
@@ -352,9 +367,9 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
 
     // ----- "Needs attention" (F6 step ④) -----------------------------------------------------------------------
 
-    public async Task<IReadOnlyList<AttentionItem>> AttentionAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<AttentionItem>> AttentionAsync(long? buildingId, CancellationToken cancellationToken)
     {
-        var cases = await LoadAsync(null, cancellationToken);
+        var cases = await LoadAsync(buildingId, cancellationToken);
         var now = clock.GetUtcNow();
         var items = new List<AttentionItem>();
 
@@ -473,7 +488,7 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             buildingIds = buildingIds.Contains(only) ? [only] : throw AnalyticsErrors.BuildingNotAllowed();
         }
 
-        return await db.Cases.AsNoTracking()
+        var cases = await db.Cases.AsNoTracking()
             .Where(c => buildingIds.Contains(c.Room.Floor.BuildingId))
             .Include(c => c.Room).ThenInclude(r => r.Floor).ThenInclude(f => f.Building)
             .Include(c => c.Priority)
@@ -489,9 +504,39 @@ internal sealed partial class AnalyticsService(AppDbContext db, ICurrentUser cur
             .Include(c => c.Tasks)
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
+
+        // Link the cases of a reassigned job to each other (they are always in the same room, so both are here).
+        var byId = cases.ToDictionary(c => c.Id);
+        foreach (var c in cases)
+        {
+            if (c.PreviousCaseId is { } previousId && byId.TryGetValue(previousId, out var previous))
+            {
+                c.PreviousCase = previous;
+                previous.NextCase = c;
+            }
+        }
+
+        return cases;
     }
 
-    private static bool IsIncident(Case c) => c.TriggerWorkOrderId == null && c.MergedIntoCaseId == null;
+    /// <summary>One job, once: not a duplicate, and not a case that went on in a new one with another technician.</summary>
+    private static bool IsCounted(Case c) => c.MergedIntoCaseId == null && c.NextCase == null;
+
+    private static bool IsIncident(Case c) => c.TriggerWorkOrderId == null && IsCounted(c);
+
+    /// <summary>The case and the ones it continues, newest first.</summary>
+    private static IEnumerable<Case> Chain(Case c)
+    {
+        for (var x = c; x is not null; x = x.PreviousCase)
+        {
+            yield return x;
+        }
+    }
+
+    private static bool WasReopened(Case c) => Chain(c).Any(x => x.History.Any(h => h.NewStatus == CaseStatus.Reopened));
+
+    /// <summary>Done by its deadline, in every round (a deadline missed before a reopen stays missed).</summary>
+    private static bool MetDeadline(Case c) => c.CompletedAt <= c.DueAt && !c.MissedDeadlineBefore;
 
     private static bool In(DateTimeOffset? at, DateTimeOffset from, DateTimeOffset to) => at >= from && at < to;
 

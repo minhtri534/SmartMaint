@@ -47,9 +47,14 @@ public interface IMaintenancePlanService
     Task<PlanDetailResponse> UpdateTriggerAsync(long id, long triggerId, TriggerRequest request, CancellationToken cancellationToken);
 
     /// <summary>Staff. Not the last trigger, nor one that made work orders; the plan goes back for approval.</summary>
-    Task<PlanDetailResponse> DeleteTriggerAsync(long id, long triggerId, CancellationToken cancellationToken);
+    Task<PlanDetailResponse> DeleteTriggerAsync(long id, long triggerId, CancellationToken cancellationToken, int? version = null);
 
-    Task<PlanDetailResponse> ApproveAsync(long id, CancellationToken cancellationToken);
+    /// <summary>
+    /// Due days gone while the plan waited are skipped (like resuming): no work order is overdue when it is made.
+    /// <paramref name="version"/> = the plan version the manager read; the plan changed since then: 409.
+    /// </summary>
+    Task<PlanDetailResponse> ApproveAsync(long id, CancellationToken cancellationToken, int? version = null);
+
     Task<PlanDetailResponse> RejectAsync(long id, RejectPlanRequest request, CancellationToken cancellationToken);
     Task<PlanDetailResponse> PauseAsync(long id, CancellationToken cancellationToken);
 
@@ -143,7 +148,7 @@ internal sealed class MaintenancePlanService(
 
     public async Task<PlanDetailResponse> UpdateAsync(long id, PlanRequest request, CancellationToken cancellationToken)
     {
-        var plan = await FindAsync(id, PlanAction.Edit, cancellationToken);
+        var plan = await FindAsync(id, PlanAction.Edit, cancellationToken, request.Version);
         var name = request.Name.Trim();
         var description = Clean(request.Description);
         var autoAdd = request.AutoAddAssets ?? plan.AutoAddAssets;
@@ -194,7 +199,7 @@ internal sealed class MaintenancePlanService(
 
     public async Task<PlanDetailResponse> AddTriggerAsync(long id, TriggerRequest request, CancellationToken cancellationToken)
     {
-        var plan = await FindAsync(id, PlanAction.Edit, cancellationToken);
+        var plan = await FindAsync(id, PlanAction.Edit, cancellationToken, request.Version);
         if (plan.Details.Count >= MaxTriggers)
         {
             throw MaintenanceErrors.TooManyTriggers();
@@ -213,7 +218,7 @@ internal sealed class MaintenancePlanService(
     public async Task<PlanDetailResponse> UpdateTriggerAsync(
         long id, long triggerId, TriggerRequest request, CancellationToken cancellationToken)
     {
-        var plan = await FindAsync(id, PlanAction.Edit, cancellationToken);
+        var plan = await FindAsync(id, PlanAction.Edit, cancellationToken, request.Version);
         var trigger = plan.Details.SingleOrDefault(d => d.Id == triggerId) ?? throw MaintenanceErrors.UnknownTrigger();
         if (Same(trigger, request))
         {
@@ -228,9 +233,10 @@ internal sealed class MaintenancePlanService(
         return await GetAsync(id, cancellationToken);
     }
 
-    public async Task<PlanDetailResponse> DeleteTriggerAsync(long id, long triggerId, CancellationToken cancellationToken)
+    public async Task<PlanDetailResponse> DeleteTriggerAsync(
+        long id, long triggerId, CancellationToken cancellationToken, int? version = null)
     {
-        var plan = await FindAsync(id, PlanAction.Edit, cancellationToken);
+        var plan = await FindAsync(id, PlanAction.Edit, cancellationToken, version);
         var trigger = plan.Details.SingleOrDefault(d => d.Id == triggerId) ?? throw MaintenanceErrors.UnknownTrigger();
         if (plan.Details.Count == 1)
         {
@@ -254,14 +260,16 @@ internal sealed class MaintenancePlanService(
 
     // ----- approval and life cycle ------------------------------------------------------------------------------
 
-    public Task<PlanDetailResponse> ApproveAsync(long id, CancellationToken cancellationToken) =>
+    public Task<PlanDetailResponse> ApproveAsync(long id, CancellationToken cancellationToken, int? version = null) =>
         ActAsync(id, PlanAction.Approve, plan =>
         {
             plan.Status = TriggerStatus.Active;
+            var skipped = SkipPastDueDays(plan);
             plan.ApprovingManagerId = currentUser.Id;
             plan.RejectReason = null;
-            notifications.Send([plan.StaffId], $"Maintenance plan \"{plan.Name}\" was approved and is running.");
-        }, cancellationToken, makeDueWorkOrders: true);
+            notifications.Send([plan.StaffId], $"Maintenance plan \"{plan.Name}\" was approved and is running." +
+                (skipped > 0 ? $" Skipped {skipped} due day(s) already past." : string.Empty));
+        }, cancellationToken, version, makeDueWorkOrders: true);
 
     public Task<PlanDetailResponse> RejectAsync(long id, RejectPlanRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, PlanAction.Reject, plan =>
@@ -270,7 +278,7 @@ internal sealed class MaintenancePlanService(
             plan.ApprovingManagerId = currentUser.Id;
             plan.RejectReason = request.Reason.Trim();
             notifications.Send([plan.StaffId], $"Maintenance plan \"{plan.Name}\" was rejected: {plan.RejectReason}");
-        }, cancellationToken);
+        }, cancellationToken, request.Version);
 
     public Task<PlanDetailResponse> PauseAsync(long id, CancellationToken cancellationToken) =>
         ActAsync(id, PlanAction.Pause, plan =>
@@ -299,9 +307,9 @@ internal sealed class MaintenancePlanService(
     /// </param>
     private async Task<PlanDetailResponse> ActAsync(
         long id, PlanAction action, Action<MaintenanceTrigger> apply, CancellationToken cancellationToken,
-        bool makeDueWorkOrders = false)
+        int? version = null, bool makeDueWorkOrders = false)
     {
-        var plan = await FindAsync(id, action, cancellationToken);
+        var plan = await FindAsync(id, action, cancellationToken, version);
         apply(plan);
         Audit(plan, AuditOperation.Action, action.ToString().ToLowerInvariant());
         await db.SaveChangesAsync(cancellationToken);
@@ -329,10 +337,13 @@ internal sealed class MaintenancePlanService(
         _ => [],
     };
 
-    private async Task<MaintenanceTrigger> FindAsync(long id, PlanAction action, CancellationToken cancellationToken)
+    /// <param name="version">The plan version the caller read (null = not sent).</param>
+    private async Task<MaintenanceTrigger> FindAsync(
+        long id, PlanAction action, CancellationToken cancellationToken, int? version = null)
     {
         var plan = (await VisibleAsync(asTracking: true, cancellationToken)).SingleOrDefault(p => p.Id == id)
             ?? throw MaintenanceErrors.PlanNotFound();
+        plan.EnsureVersion(version);
         return AllowedActions(plan).Contains(action) ? plan : throw MaintenanceErrors.ActionNotAllowed();
     }
 
@@ -528,25 +539,23 @@ internal sealed class MaintenancePlanService(
         plan.Status = TriggerStatus.PendingApproval;
         plan.ApprovingManagerId = null;
         plan.RejectReason = null;
+        db.Touch(plan); // often only a trigger or its rows changed: the manager's open page is old all the same
         await NotifyManagersAsync(buildingId ?? BuildingIdOf(plan), wasPending
             ? $"Maintenance plan \"{plan.Name}\" was changed while waiting for your approval."
             : $"Maintenance plan \"{plan.Name}\" was changed and waits for your approval again.", cancellationToken);
     }
 
-    private void SkipPastDueDays(MaintenanceTrigger plan)
+    /// <summary>
+    /// Leaves out the due days before today, so the next work order of each asset is for the first day of its fixed
+    /// schedule that is today or later (F2: the next due day counts from the day the plan runs again). Returns the most
+    /// days one asset lost.
+    /// </summary>
+    private int SkipPastDueDays(MaintenanceTrigger plan)
     {
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
-        foreach (var trigger in plan.Details)
-        {
-            foreach (var asset in trigger.Assets)
-            {
-                // Mark the due days before today as done, so the next work order is a future one.
-                while (MaintenanceSchedule.NextDue(asset, trigger) is { } due && due < today)
-                {
-                    asset.LastDueDate = due;
-                }
-            }
-        }
+        var today = MaintenanceSchedule.Today(clock);
+        return plan.Details
+            .SelectMany(trigger => trigger.Assets.Select(asset => MaintenanceSchedule.SkipBefore(asset, trigger, today)))
+            .DefaultIfEmpty().Max();
     }
 
     private async Task NotifyManagersAsync(long buildingId, string details, CancellationToken cancellationToken)
@@ -591,7 +600,7 @@ internal sealed class MaintenancePlanService(
                     .ToList();
                 return new PlanTriggerResponse(
                     d.Id, d.AssetTypeId, d.AssetType.Name, d.ChecklistId, d.Checklist.Name, d.Checklist.Tasks.Count, d.EstimatedHours, d.PriorityLevel.Code,
-                    d.Frequency, d.FrequencyType, d.LeadDays, d.Assets.Min(a => a.StartTime),
+                    d.Frequency, d.FrequencyType, d.LeadDays, d.Assets.Min(a => (DateOnly?)a.StartTime) ?? p.StartDate, // no row left: its assets moved to another building
                     assets.Where(a => !a.IsRetired).Min(a => a.NextDueDate), MaintenanceSchedule.Expired(d),
                     workOrders.GetValueOrDefault(d.Id), assets);
             })
@@ -608,6 +617,6 @@ internal sealed class MaintenancePlanService(
             p.ApprovingManager is null ? null : new PersonRef(p.ApprovingManager.Id, p.ApprovingManager.FullName),
             p.StartDate, p.EndDate,
             p.Description, p.RejectReason, p.CreatedAt, p.LastPaused, p.LastTriggered, p.ArchivedAt,
-            triggers, workOrders.Values.Sum(), AllowedActions(p), p.AutoAddAssets);
+            triggers, workOrders.Values.Sum(), AllowedActions(p), p.AutoAddAssets, p.Version);
     }
 }

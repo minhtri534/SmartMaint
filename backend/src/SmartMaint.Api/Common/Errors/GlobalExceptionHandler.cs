@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using SmartMaint.Api.Common.Security;
 
 namespace SmartMaint.Api.Common.Errors;
 
@@ -32,6 +33,12 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
                 return true;
             }
 
+            // Two requests changed the same record at the same moment (IVersioned): the first one is kept.
+            case DbUpdateConcurrencyException:
+                await ProblemFactory.WriteAsync(context, StatusCodes.Status409Conflict, ConcurrencyErrors.ChangedCode,
+                    ConcurrencyErrors.ChangedMessage);
+                return true;
+
             // Two requests saved the same thing at the same moment (two ratings, two "not fixed" reports...): the service
             // checked first, the database's unique index decided.
             case DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } }:
@@ -40,9 +47,13 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
                 return true;
 
             default:
-                logger.LogError(exception, "Unhandled exception on {Method} {Path}", context.Request.Method, context.Request.Path);
-                await ProblemFactory.WriteAsync(
-                    context, StatusCodes.Status500InternalServerError, "server.error", "An unexpected error occurred.");
+                // The user sees only the reference; the log line says who met the error, where, and what it was.
+                var reference = ProblemFactory.NewReference();
+                logger.LogError(
+                    exception, "Unhandled exception, reference {Reference}, trace {TraceId}: {Method} {Path}, user {UserId} ({Role})",
+                    reference, context.TraceIdentifier, context.Request.Method, context.Request.Path,
+                    context.User.FindFirst(AppClaims.UserId)?.Value ?? "none", context.User.FindFirst(AppClaims.Role)?.Value ?? "signed out");
+                await ProblemFactory.WriteUnexpectedAsync(context, reference);
                 return true;
         }
     }

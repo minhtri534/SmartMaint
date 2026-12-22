@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SmartMaint.Api.Data;
+using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Buildings;
 
 namespace SmartMaint.Api.Modules.AssetChanges;
@@ -21,5 +22,24 @@ internal static class AssetChangeBuildings
         // A building the list added itself is not "touched" for the approval rule.
         ids.ExceptWith(list.Items.Where(i => i.Kind == AssetChangeKind.AddBuilding && i.BuildingId is not null).Select(i => i.BuildingId!.Value));
         return ids;
+    }
+
+    /// <summary>
+    /// Audit 22/12: the staff who may take a list over (open, edit, take back, delete it). Nobody while its writer still
+    /// looks after every building it touches; otherwise the active staff of the buildings the writer lost (a deactivated
+    /// writer lost them all).
+    /// </summary>
+    public static async Task<HashSet<long>> TakeOverStaffAsync(
+        AppDbContext db, AssetChangeList list, IReadOnlySet<long> touched, CancellationToken cancellationToken)
+    {
+        if (list.Status == AssetChangeListStatus.Approved || touched.Count == 0) return [];
+        var kept = await db.StaffBuildingAssignments
+            .Where(a => a.StaffId == list.StaffId && a.Staff.Status == UserStatus.Active)
+            .Select(a => a.BuildingId).ToListAsync(cancellationToken);
+        var lost = touched.Except(kept).ToList();
+        if (lost.Count == 0) return [];
+        return (await db.StaffBuildingAssignments
+            .Where(a => lost.Contains(a.BuildingId) && a.StaffId != list.StaffId && a.Staff.Status == UserStatus.Active)
+            .Select(a => a.StaffId).ToListAsync(cancellationToken)).ToHashSet();
     }
 }

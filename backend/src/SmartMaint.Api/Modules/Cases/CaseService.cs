@@ -28,6 +28,9 @@ internal sealed partial class CaseService(
     private const string ReceiptFolder = "receipts";
     private const string LabourLine = "Labour";
 
+    /// <summary>The labour line of a technician who worked on the case before the current one: it is final.</summary>
+    internal const string EarlierLabourLine = "Labour (earlier technician)";
+
     private static readonly Dictionary<RejectReason, string> RejectLabels = new()
     {
         [RejectReason.MissingInfo] = "Missing information",
@@ -62,7 +65,12 @@ internal sealed partial class CaseService(
     public async Task<CaseDetailResponse> GetAsync(long id, CancellationToken cancellationToken)
     {
         var scope = await LoadScopeAsync(cancellationToken);
-        var c = await Visible(WithDetail().AsNoTracking(), scope).SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+        return await DetailAsync(Visible(WithDetail().AsNoTracking(), scope), id, scope, cancellationToken);
+    }
+
+    private async Task<CaseDetailResponse> DetailAsync(IQueryable<Case> cases, long id, Scope scope, CancellationToken cancellationToken)
+    {
+        var c = await cases.SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw CaseErrors.NotFound();
 
         var photoUrls = await storage.GetUrlsAsync(
@@ -79,7 +87,8 @@ internal sealed partial class CaseService(
         var extras = new CaseMapper.DetailExtras(
             mergedCaseIds,
             scope.Role is UserRole.Staff or UserRole.Manager ? await DecisionInfoAsync(c, cancellationToken) : null,
-            allowed.Contains(CaseAction.Edit) ? StatusChangesOf(c, now) : []);
+            allowed.Contains(CaseAction.Edit) ? StatusChangesOf(c, now) : [],
+            ForTechnician: scope.Role == UserRole.Technician);
         // Meeting 07/11: how the work is done (tasks, costs) is for the building's people only.
         return CaseMapper.ToDetail(c, allowed, photoUrls, showWork: scope.Role != UserRole.Customer, extras);
     }
@@ -133,12 +142,15 @@ internal sealed partial class CaseService(
         await AddPhotosAsync(c, CaseImageKind.Report, request.Photos ?? [], cancellationToken);
         c.History.Add(new CaseStatusHistory { NewStatus = c.Status, ChangedById = currentUser.Id, ChangedAt = now });
 
+        // The request and the staff's notification are saved together or not at all (audit 22/12).
+        await using var transaction = await db.BeginTransactionIfRelationalAsync(cancellationToken);
         db.Cases.Add(c);
         await db.SaveChangesAsync(cancellationToken);
 
-        // 01/12: every role's actions are audited; the code exists only after the first save.
+        // 01/12: every role's actions are audited; the code exists only after the first save. No title: the
+        // Administrator reads the audit log but never what a case says (BR-11).
         audit.Record(AuditTarget.Case, c.Id, AuditOperation.Create, null,
-            new { Code = Case.CodeOf(c.Id), c.Title, Status = c.Status.ToString(), Urgency = urgency.ToString() });
+            new { Code = Case.CodeOf(c.Id), Status = c.Status.ToString(), Urgency = urgency.ToString() });
 
         // 5.4.2: every staff member of the building (N11).
         var where = $"{room.Floor.DisplayName}, {room.RoomNumber}";
@@ -149,6 +161,11 @@ internal sealed partial class CaseService(
             c.Id);
 
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
         return await GetAsync(c.Id, cancellationToken);
     }
 
@@ -187,10 +204,7 @@ internal sealed partial class CaseService(
     public Task<CaseDetailResponse> StartAsync(long id, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.Start, (c, now) =>
         {
-            // A case that continues another one keeps that one's SLA clock.
-            c.StartedAt ??= now;
-            c.DueAt ??= c.StartedAt.Value.AddHours(c.Priority.SlaHours);
-            StartClock(c, now);
+            BeginWork(c, now);
             return Task.FromResult<string?>(null);
         }, cancellationToken);
 
@@ -206,7 +220,7 @@ internal sealed partial class CaseService(
         ActAsync(id, CaseAction.Resume, (c, now) =>
         {
             c.HoldReason = null;
-            StartClock(c, now);
+            BeginWork(c, now);
             return Task.FromResult<string?>(null);
         }, cancellationToken);
 
@@ -250,7 +264,7 @@ internal sealed partial class CaseService(
                 AddedById = currentUser.Id,
             });
             notifications.Send(
-                c.StaffId is { } s ? [s] : await StaffOfBuildingAsync(c.Room.Floor.BuildingId, cancellationToken),
+                StaffInCharge(c, await StaffOfBuildingAsync(c.Room.Floor.BuildingId, cancellationToken)),
                 $"{c.Technician?.FullName} added a cost to {Case.CodeOf(c.Id)}: {request.Name.Trim()}, {request.Amount:N0} VND.",
                 c.Id);
             return null;
@@ -283,6 +297,18 @@ internal sealed partial class CaseService(
             return null;
         }, cancellationToken);
 
+    /// <summary>
+    /// In progress: the start time and the deadline when the work has none yet, and the clock runs. A case that continues
+    /// another one keeps that one's. Every way into In progress uses it: a case handed to an outside party before its
+    /// start would otherwise have no deadline (audit 22/12).
+    /// </summary>
+    private static void BeginWork(Case c, DateTimeOffset now)
+    {
+        c.StartedAt ??= now;
+        c.DueAt ??= c.StartedAt.Value.AddHours(c.Priority.SlaHours);
+        StartClock(c, now);
+    }
+
     /// <summary>The work clock runs from now (In progress).</summary>
     private static void StartClock(Case c, DateTimeOffset now) => c.ClockStartedAt ??= now;
 
@@ -299,10 +325,24 @@ internal sealed partial class CaseService(
         c.ClockStartedAt = null;
     }
 
+    /// <summary>
+    /// Audit 22/12: another technician takes over a reopened case. The hours already worked stay billed at the rate of
+    /// the one who worked them; the new technician counts from zero.
+    /// </summary>
+    private static void KeepEarlierLabour(Case c)
+    {
+        foreach (var line in c.Costs.Where(x => x.Kind == CostKind.Labour))
+        {
+            line.Name = EarlierLabourLine;
+        }
+
+        c.ActualCompletionHours = null;
+    }
+
     /// <summary>One labour line = work hours × the technician's hourly rate (E9); replaced when the case is completed again.</summary>
     private void SetLabourCost(Case c)
     {
-        var old = c.Costs.Where(x => x.Kind == CostKind.Labour).ToList();
+        var old = c.Costs.Where(x => x.Kind == CostKind.Labour && x.Name != EarlierLabourLine).ToList();
         foreach (var line in old)
         {
             c.Costs.Remove(line);
@@ -315,7 +355,7 @@ internal sealed partial class CaseService(
             {
                 Kind = CostKind.Labour,
                 Name = LabourLine,
-                Description = $"{c.Technician.FullName}: {hours:0.##} h × {rate:N0} VND",
+                Description = $"{c.Technician.FullName}: {hours:0.##} h", // not the rate: only the Administrator sees it
                 Amount = Math.Round(hours * rate, 0),
             });
         }
@@ -387,7 +427,7 @@ internal sealed partial class CaseService(
                 RoomId = c.RoomId,
                 AssetId = c.AssetId,
                 CategoryId = c.CategoryId,
-                Title = $"Repair: {task.Name}",
+                Title = Case.FitTitle($"Repair: {task.Name}"),
                 Description = $"{request.Note?.Trim()}\nFound during work order {Case.CodeOf(c.Id)}.",
                 Status = CaseStatus.Approved,
                 PriorityLevelId = priority.Id,
@@ -408,8 +448,8 @@ internal sealed partial class CaseService(
                 Reason = $"Failed task \"{task.Name}\" of {Case.CodeOf(c.Id)}.",
             });
             db.Cases.Add(repair);
-            await db.SaveChangesAsync(cancellationToken);
-            task.RepairCaseId = repair.Id;
+            task.RepairCase = repair;
+            await db.SaveChangesAsync(cancellationToken); // the message below needs the code
 
             var kind = request.Dangerous ? "Emergency repair" : "Repair";
             notifications.Send(
@@ -423,19 +463,45 @@ internal sealed partial class CaseService(
     /// BR-04: by default the same technician (still on the case) gets it back and must accept again.
     /// The SLA starts over with the next "start"; the old times stay in the status history.
     /// An emergency keeps counting 24/7: its clock restarts now (F4 page 4, back to step ⑦).
+    /// Audit 22/12: a deadline missed before the reopen stays missed in the statistics (F3 note O15), and a preventive work
+    /// order keeps the due day of its plan.
     /// </summary>
     private void ClearForReopen(Case c, DateTimeOffset now, string? answerNote = null)
     {
+        c.MissedDeadlineBefore |= c.CompletedAt > c.DueAt;
         c.StartedAt = null;
-        c.DueAt = null;
+        // A preventive work order keeps the due day of its plan while that day is still ahead. A day that is over cannot be
+        // met any more: whether it was missed is remembered above, and the new round gets its own deadline.
+        if (!c.IsPreventive || c.DueAt <= now)
+        {
+            c.DueAt = null;
+        }
+
         c.CompletedAt = null;
         c.ClosedAt = null;
         AnswerNotFixed(c, NotFixedAnswer.Reopened, answerNote, now);
+        DropInactiveTechnician(c);
         c.ForgetAlerts(CaseAlertKind.SlaWarning, CaseAlertKind.SlaOverdue, CaseAlertKind.AcceptReminder);
         if (c.EmergencyAt is not null)
         {
             EnterEmergency(c, c.Priority, now, acknowledged: true);
         }
+    }
+
+    /// <summary>
+    /// Audit 22/12: work never goes on with a technician whose account was deactivated. The case then has nobody, and
+    /// NotifyAsync asks the staff to choose someone. True when that happened.
+    /// </summary>
+    private static bool DropInactiveTechnician(Case c)
+    {
+        if (c.Technician is null or { Status: UserStatus.Active })
+        {
+            return false;
+        }
+
+        c.AssignedTechnicianId = null;
+        c.Technician = null;
+        return true;
     }
 
     /// <summary>Closes the customer's open "not fixed" report, if there is one.</summary>
@@ -506,9 +572,12 @@ internal sealed partial class CaseService(
     public Task<CaseDetailResponse> UpdateCostsAsync(long id, UpdateCostsRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.UpdateCosts, (c, _) =>
         {
-            // The list becomes the form's lines: kept lines (by id) keep their receipt, the others are new.
+            // The list becomes the form's lines: kept lines (by id) keep their receipt, the others are new. A line left out
+            // is removed, so the form must have seen the lines as they are now (audit 22/12).
+            c.EnsureVersion(request.Version);
             var keep = request.Lines.Where(l => l.Id is not null).Select(l => l.Id!.Value).ToHashSet();
-            foreach (var line in c.Costs.Where(x => !keep.Contains(x.Id)).ToList())
+            var removed = c.Costs.Where(x => !keep.Contains(x.Id)).ToList();
+            foreach (var line in removed)
             {
                 c.Costs.Remove(line);
                 db.Costs.Remove(line);
@@ -528,13 +597,24 @@ internal sealed partial class CaseService(
                 }
             }
 
+            // How many, not which: the Administrator reads the audit log, not what is written on a case (BR-11).
+            if (removed.Count > 0)
+            {
+                audit.Record(AuditTarget.Case, c.Id, AuditOperation.Action, null,
+                    new { Code = Case.CodeOf(c.Id), Action = "RemoveCostLines", Lines = removed.Count });
+            }
+
             return Task.FromResult<string?>(null);
         }, cancellationToken);
 
     public Task<CaseDetailResponse> RateAsync(long id, RateCaseRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, CaseAction.Rate, (c, now) =>
         {
-            c.Rating = new CaseRating { Stars = request.Stars, Comment = Clean(request.Comment), RatedAt = now };
+            // One rating per case: after a reopen the customer rates the new repair, which replaces the old stars.
+            c.Rating ??= new CaseRating();
+            c.Rating.Stars = request.Stars;
+            c.Rating.Comment = Clean(request.Comment);
+            c.Rating.RatedAt = now;
             return Task.FromResult<string?>(null);
         }, cancellationToken);
 
@@ -546,6 +626,8 @@ internal sealed partial class CaseService(
     /// row when the status changed. Meeting 07/11: only status changes are kept; the exceptions are the F4 emergency log
     /// (its lines are its content) and the deadline moves and "not an emergency" rows F6 counts.
     /// <paramref name="eventType"/>: what the history row records, when it is more than the status change.
+    /// Audit 22/12: everything happens in one transaction, and every action raises the version of the case, so of two
+    /// people acting at the same moment the second one gets a 409.
     /// </summary>
     private async Task<CaseDetailResponse> ActAsync(
         long id,
@@ -554,6 +636,7 @@ internal sealed partial class CaseService(
         CancellationToken cancellationToken,
         CaseEventType eventType = CaseEventType.StatusChange)
     {
+        await using var transaction = await db.BeginTransactionIfRelationalAsync(cancellationToken);
         var scope = await LoadScopeAsync(cancellationToken);
         var c = await Visible(WithSheets(WithRefs()).Include(x => x.Alerts).AsSplitQuery(), scope).SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw CaseErrors.NotFound();
@@ -592,14 +675,22 @@ internal sealed partial class CaseService(
             });
         }
 
-        // 01/12: every step of every role goes to the audit log (who, which case, from and to which status).
+        // 01/12: every step of every role goes to the audit log (who, which case, from and to which status). Not the
+        // reason: the Administrator reads this log but never what people write on a case (BR-11).
         audit.Record(AuditTarget.Case, c.Id, AuditOperation.Action,
             new { Code = Case.CodeOf(c.Id), Status = statusBefore.ToString() },
-            new { Code = Case.CodeOf(c.Id), Action = action.ToString(), Status = c.Status.ToString(), Reason = reason });
+            new { Code = Case.CodeOf(c.Id), Action = action.ToString(), Status = c.Status.ToString() });
 
         await NotifyAsync(c, action, reason, technicianBefore, cancellationToken);
+        db.Touch(c);
         await db.SaveChangesAsync(cancellationToken);
-        return await GetAsync(id, cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        // Not through Visible: a technician who declines gets this answer, then no longer sees the case.
+        return await DetailAsync(WithDetail().AsNoTracking(), id, scope, cancellationToken);
     }
 
     // ----- notifications (SRS 5.4.2, in-app only) ---------------------------------------------------------------
@@ -638,6 +729,13 @@ internal sealed partial class CaseService(
         var technician = c.AssignedTechnicianId is { } technicianId ? new[] { technicianId } : [];
         var staffOfBuilding = await StaffOfBuildingAsync(c.Room.Floor.BuildingId, cancellationToken);
 
+        if (technicianBefore is not null && c.AssignedTechnicianId is null && action != CaseAction.Decline)
+        {
+            // DropInactiveTechnician: reopened or continued, but the technician is no longer active.
+            notifications.Send(staffOfBuilding,
+                $"{code} \"{c.Title}\" has no technician: the last one is no longer active. Assign someone else.", c.Id);
+        }
+
         switch (action)
         {
             case CaseAction.Approve:
@@ -651,7 +749,7 @@ internal sealed partial class CaseService(
                 break;
             case CaseAction.Accept:
                 // 5.4.2: the staff member who approved it.
-                notifications.Send(c.StaffId is { } staffId ? [staffId] : staffOfBuilding, $"{c.Technician?.FullName} accepted {code}.", c.Id);
+                notifications.Send(StaffInCharge(c, staffOfBuilding), $"{c.Technician?.FullName} accepted {code}.", c.Id);
                 break;
             case CaseAction.Decline:
                 notifications.Send(staffOfBuilding,
@@ -677,7 +775,7 @@ internal sealed partial class CaseService(
                 notifications.Send(customer, $"{code} \"{c.Title}\": {reason}", c.Id);
                 break;
             case CaseAction.Cancel:
-                long[] involved = [.. customer, .. (c.StaffId is { } s ? new[] { s } : []), .. (technicianBefore is { } t ? new[] { t } : [])];
+                long[] involved = [.. customer, .. (c.StaffId is null ? [] : StaffInCharge(c, staffOfBuilding)), .. (technicianBefore is { } t ? new[] { t } : [])];
                 notifications.Send(involved, $"{code} \"{c.Title}\" was cancelled: {reason}", c.Id);
                 break;
             case CaseAction.Edit:
@@ -720,10 +818,11 @@ internal sealed partial class CaseService(
             return false;
         }
 
-        var reopenable = c.ClosedAt is { } closedAt && now - closedAt <= ReopenWindow;
+        var reopenable = c.ClosedAt is { } closedAt && now - closedAt <= ReopenWindow && StillInUse(c);
         return action switch
         {
-            CaseAction.Rate => c.Rating is null,
+            // Not a case that goes on in another one; again after it was reopened and closed (audit 22/12).
+            CaseAction.Rate => c.NextCase is null && (c.Rating is null || c.Rating.RatedAt < c.ClosedAt),
             // A work order is done when every checklist item has a result (F2); an incident whenever the technician says so.
             CaseAction.Complete => !c.IsPreventive || c.Tasks.All(t => t.Status != CaseTaskStatus.Pending),
             CaseAction.SetTaskThirdParty => c.Tasks.Count > 0,
@@ -733,7 +832,7 @@ internal sealed partial class CaseService(
             // O09: only before the deadline passes.
             CaseAction.ExtendDue => c.DueAt is { } due && now < due,
             CaseAction.ReportNotFixed => c.OpenNotFixedReport is null && reopenable && c.NextCase is null,
-            CaseAction.AcceptNotFixed => c.OpenNotFixedReport is not null && c.NextCase is null,
+            CaseAction.AcceptNotFixed => c.OpenNotFixedReport is not null && c.NextCase is null && StillInUse(c),
             CaseAction.DeclineNotFixed => c.OpenNotFixedReport is not null,
             // F5: while the case waits for the staff's decision or an outside party, the technician does not resume it.
             CaseAction.Resume => c.HoldReason is not (HoldReason.WaitingStaffDecision or HoldReason.WaitingThirdParty),
@@ -745,6 +844,14 @@ internal sealed partial class CaseService(
             _ => true,
         };
     }
+
+    /// <summary>
+    /// Audit 22/12: a closed case does not stop its asset from being retired or its room from being deleted; after that
+    /// there is nothing left to repair, so the case stays closed.
+    /// </summary>
+    private static bool StillInUse(Case c) =>
+        c.Asset?.RetiredAt is null && c.Room.DeletedAt is null && c.Room.Floor.DeletedAt is null
+        && c.Room.Floor.Building.DeletedAt is null;
 
     private static List<CaseAction> AllowedActions(Case c, Scope scope, DateTimeOffset now) =>
         Enum.GetValues<CaseAction>().Where(a => IsAllowed(c, a, scope, now)).ToList();
@@ -776,9 +883,8 @@ internal sealed partial class CaseService(
             // Own requests and the cases the customer follows (meeting 07/11).
             UserRole.Customer => query.Where(c => c.RequestingCustomerId == userId || c.Followers.Any(f => f.CustomerId == userId)),
             UserRole.Staff or UserRole.Manager => query.Where(c => buildingIds.Contains(c.Room.Floor.BuildingId)),
-            // A technician who declined still sees the case (read only), so the decline does not "lose" it.
-            UserRole.Technician => query.Where(c =>
-                c.AssignedTechnicianId == userId || c.Rejections.Any(r => r.TechnicianId == userId)),
+            // Only the technician on it: after a decline or a reassign it is someone else's work (audit 22/12).
+            UserRole.Technician => query.Where(c => c.AssignedTechnicianId == userId),
             _ => query.Where(_ => false),
         };
     }

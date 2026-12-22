@@ -42,7 +42,8 @@ public sealed record ApproveCaseRequest(
     DateTimeOffset? PlannedEndAt = null,
     IReadOnlyList<TaskLineRequest>? Tasks = null,
     string? Title = null,
-    string? Description = null);
+    string? Description = null,
+    int? Version = null);
 
 /// <summary>What the staff does to the status from the Edit form (meeting 07/11: no separate buttons any more).</summary>
 public enum EditStatusChange
@@ -70,13 +71,14 @@ public sealed record EditCaseRequest(
     string Title,
     string Description,
     EditStatusChange? StatusChange = null,
-    string? Reason = null);
+    string? Reason = null,
+    int? Version = null);
 
 /// <summary>
 /// Meeting note 18/11. Nobody has accepted yet: the case simply gets this technician. The job was already accepted: a new
 /// case continues it with the unfinished tasks; the finished ones stay on this case.
 /// </summary>
-public sealed record ReassignRequest(long TechnicianId);
+public sealed record ReassignRequest(long TechnicianId, int? Version = null);
 
 /// <summary>Every customer who follows the case besides the requester.</summary>
 public sealed record SetFollowersRequest(IReadOnlyList<long> CustomerIds);
@@ -134,8 +136,11 @@ public enum ExtendDueReason
 /// <summary>O09: only before the deadline passes, and only later.</summary>
 public sealed record ExtendDueRequest(DateTimeOffset NewDueAt, ExtendDueReason Reason, string? Note);
 
-/// <summary>The staff records the costs (meeting 07/11: the staff, not the technician, keeps the cost lines).</summary>
-public sealed record UpdateCostsRequest(IReadOnlyList<CostLineRequest> Lines);
+/// <summary>
+/// The staff records the costs (meeting 07/11: the staff, not the technician, keeps the cost lines). Version here and in
+/// the approve, edit and reassign requests: the case's version the form was opened with (IVersioned).
+/// </summary>
+public sealed record UpdateCostsRequest(IReadOnlyList<CostLineRequest> Lines, int? Version = null);
 
 /// <summary>F2: what the technician does with a failed checklist item (BR-07).</summary>
 public enum FailAction

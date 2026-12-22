@@ -15,6 +15,9 @@ internal static class AssetChangeErrors
     public static AppException HasProblems(int line, string problem) =>
         new(ErrorKind.Conflict, "asset_change.has_problems", $"Line {line}: {problem}");
 
+    /// <summary>Shown on a line, like the other problems (it never stops anything by itself).</summary>
+    public const string Stale = "Changed by someone else since this line was written: undo this line and make it again.";
+
     public static AppException ActionNotAllowed() =>
         new(ErrorKind.Conflict, "asset_change.action_not_allowed",
             "This action is not possible for this list any more. Reload the page.");

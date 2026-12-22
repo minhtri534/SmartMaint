@@ -430,6 +430,8 @@ export interface Hold {
 }
 
 export interface CaseDetail extends CaseSummary {
+  /** Goes up with every change. A form sends back the one it was opened with: 409 "data.changed" when it is old. */
+  version: number
   /** ERD: Cases.Description */
   description: string
   /** ERD: Cases.Asset (optional: the customer may not know which asset) */
@@ -516,6 +518,7 @@ export interface ApproveCaseRequest {
   plannedStartAt: string | null
   plannedEndAt: string | null
   tasks: TaskLine[]
+  version: number
 }
 
 /** The staff's one Edit (meeting 07/11). */
@@ -530,6 +533,7 @@ export interface EditCaseRequest {
   statusChange: EditStatusChange | null
   /** Required to reopen. */
   reason: string | null
+  version: number
 }
 
 /** Meeting 07/11 (replaces merge): what a repeated request hands to the case it repeats. */
@@ -593,6 +597,7 @@ export interface ExtendDueRequest {
 
 export interface UpdateCostsRequest {
   lines: CostLine[]
+  version: number
 }
 
 /**

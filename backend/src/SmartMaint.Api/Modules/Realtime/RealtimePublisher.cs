@@ -8,7 +8,9 @@ namespace SmartMaint.Api.Modules.Realtime;
 /// <item>each new notification → its user ("notification");</item>
 /// <item>each changed case → everyone who can see it ("case.changed"), and the technician just taken off it;</item>
 /// <item>each changed change list → its writer and reviewers ("asset_change.changed");</item>
-/// <item>each deactivated / reset account → "session.ended", then its sockets are closed.</item>
+/// <item>each deactivated / reset account → "session.ended", then its sockets are closed;</item>
+/// <item>each password changed by its user → its sockets are closed: every device reconnects, and only the one with the
+/// new token gets in.</item>
 /// </list>
 /// </summary>
 public sealed class RealtimeSender(ConnectionRegistry registry, RealtimeAudience audience)
@@ -43,13 +45,18 @@ public sealed class RealtimeSender(ConnectionRegistry registry, RealtimeAudience
 
         foreach (var (userId, reason) in changes.SignOuts)
         {
-            await registry.SendToUsersAsync(
-                [userId],
-                new RealtimeMessage(RealtimeTypes.SessionEnded, new
-                {
-                    reason = reason == SignOutReason.AccountDeactivated ? "account_deactivated" : "password_reset",
-                }),
-                cancellationToken);
+            // "session.ended" would also sign out the device where the user has just changed the password.
+            if (reason != SignOutReason.PasswordChanged)
+            {
+                await registry.SendToUsersAsync(
+                    [userId],
+                    new RealtimeMessage(RealtimeTypes.SessionEnded, new
+                    {
+                        reason = reason == SignOutReason.AccountDeactivated ? "account_deactivated" : "password_reset",
+                    }),
+                    cancellationToken);
+            }
+
             await registry.CloseUserAsync(userId, cancellationToken);
         }
     }

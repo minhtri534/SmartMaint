@@ -7,6 +7,8 @@ export interface ProblemDetails {
   detail?: string
   code: string
   errors?: Record<string, string[]>
+  /** Only on an unexpected error (500): the code to give to support, also in the API's log. */
+  reference?: string
 }
 
 /**
@@ -36,10 +38,11 @@ export function toApiError(error: unknown): ApiError {
   if (isAxiosError<ProblemDetails>(error)) {
     const data = error.response?.data
     if (data?.code) {
+      const message = data.detail ?? data.title ?? 'Request failed'
       return new ApiError(
         data.status,
         data.code,
-        data.detail ?? data.title ?? 'Request failed',
+        data.reference ? `${message} Reference: ${data.reference}` : message,
         data.errors,
       )
     }

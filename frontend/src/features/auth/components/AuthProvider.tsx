@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { SESSION_EXPIRED_EVENT } from '@/lib/api-client'
+import { paths } from '@/app/paths'
+import { SESSION_CHANGED_EVENT, SESSION_EXPIRED_EVENT } from '@/lib/api-client'
 import { tokenStorage } from '@/lib/token-storage'
 import { authApi, authKeys } from '../api'
 import { AuthContext, type AuthContextValue, type SignOutReason } from '../hooks'
@@ -51,15 +52,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired)
   }, [signOut])
 
+  useEffect(() => {
+    // The token is shared by all tabs. Another tab signed out: so does this one. Another tab signed in as someone else:
+    // start again as that account, from its home (this page may belong to another role).
+    const onChanged = () => {
+      const change = tokenStorage.changedElsewhere()
+      if (change === 'signed_out') signOut()
+      if (change === 'other_account') window.location.replace(paths.home)
+    }
+    window.addEventListener('storage', onChanged)
+    window.addEventListener(SESSION_CHANGED_EVENT, onChanged)
+    return () => {
+      window.removeEventListener('storage', onChanged)
+      window.removeEventListener(SESSION_CHANGED_EVENT, onChanged)
+    }
+  }, [signOut])
+
+  // A 401 signs out (above, hasToken = false); any other failure to load the account keeps the session and offers a retry.
+  const { data: me, error: meError, isPending: mePending, refetch } = meQuery
+  const sessionError = hasToken && !me ? meError : null
+  const retrySession = useCallback(() => void refetch(), [refetch])
+
   const value = useMemo<AuthContextValue>(
     () => ({
-      user: hasToken ? (meQuery.data ?? null) : null,
-      isLoading: hasToken && meQuery.isPending,
+      user: hasToken ? (me ?? null) : null,
+      isLoading: hasToken && mePending,
+      sessionError,
+      retrySession,
       signOutReason,
       acceptSession,
       signOut,
     }),
-    [hasToken, meQuery.data, meQuery.isPending, signOutReason, acceptSession, signOut],
+    [hasToken, me, mePending, sessionError, retrySession, signOutReason, acceptSession, signOut],
   )
 
   return <AuthContext value={value}>{children}</AuthContext>

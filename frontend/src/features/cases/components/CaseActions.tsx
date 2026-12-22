@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { caseApprovePath, caseEditPath } from '@/app/paths'
+import { caseApprovePath, caseEditPath, paths } from '@/app/paths'
 import { useAuth } from '@/features/auth'
 import { Alert, Button, ConfirmDialog } from '@/shared/ui'
 import { casesApi } from '../api'
@@ -185,7 +185,11 @@ export function CaseActions({ caseDetail }: { caseDetail: CaseDetail }) {
         placeholder="e.g. Not my specialty / already fully booked today"
         confirmLabel="Decline"
         danger
-        action={casesApi.decline}
+        action={async (v) => {
+          await casesApi.decline(v)
+          // The case is no longer theirs to open: leave before the page reloads it.
+          await navigate(paths.workOrders, { replace: true })
+        }}
       />
       <ReasonDialog
         caseId={id}

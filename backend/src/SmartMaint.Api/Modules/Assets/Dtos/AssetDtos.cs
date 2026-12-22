@@ -64,11 +64,14 @@ public enum AssetAction
     ProposeChange,
 }
 
-/// <summary>A case of this asset (G5 maintenance history). Never sent to the Administrator (BR-11).</summary>
+/// <summary>
+/// A case of this asset (G5 maintenance history). Never sent to the Administrator (BR-11). <see cref="Title"/> is null for
+/// a case of a building the caller does not look after (the asset was moved from there).
+/// </summary>
 public sealed record AssetCaseResponse(
     long Id,
     string Code,
-    string Title,
+    string? Title,
     CaseStatus Status,
     DateTimeOffset SubmittedAt,
     DateTimeOffset? ClosedAt);
@@ -124,7 +127,8 @@ public sealed record AssetSpecDto(string Name, string Value);
 
 /// <summary>
 /// Council 21/12: the asset's own details. <see cref="PhotoPath"/> is sent back unchanged to keep the photo;
-/// <see cref="PhotoUrl"/> shows it (signed for an hour).
+/// <see cref="PhotoUrl"/> shows it (signed for an hour). <see cref="UpdatedAt"/> goes back on a setup request line that
+/// edits the asset (<c>TargetUpdatedAt</c>).
 /// </summary>
 public sealed record AssetInfoResponse(
     string? SerialNumber,
@@ -133,7 +137,8 @@ public sealed record AssetInfoResponse(
     DateOnly? InstallDate,
     string? PhotoPath,
     string? PhotoUrl,
-    IReadOnlyList<AssetSpecDto> Specs);
+    IReadOnlyList<AssetSpecDto> Specs,
+    DateTimeOffset? UpdatedAt = null);
 
 /// <summary>AST-04. ERD: Assets(Name, RoomID, TypeID, ManufacturerID, HasCopyright, WarrantyEndDate).</summary>
 public sealed record AssetRequest(

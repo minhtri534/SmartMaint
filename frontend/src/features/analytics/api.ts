@@ -24,7 +24,10 @@ export const analyticsApi = {
   failures: (filters: AnalyticsFilters) =>
     apiClient.get<Failures>('/analytics/failures', { params: filters }).then((r) => r.data),
   /** GET /api/analytics/attention — F6 step ④ */
-  attention: () => apiClient.get<AttentionItem[]>('/analytics/attention').then((r) => r.data),
+  attention: (buildingId?: number) =>
+    apiClient
+      .get<AttentionItem[]>('/analytics/attention', { params: { buildingId } })
+      .then((r) => r.data),
   /** GET /api/analytics/chart — the Charts tab, managers */
   chart: (query: ChartQuery) =>
     apiClient.get<Chart>('/analytics/chart', { params: query }).then((r) => r.data),
@@ -51,6 +54,6 @@ export const analyticsKeys = {
   overview: (f: AnalyticsFilters) => ['analytics', 'overview', f] as const,
   technicians: (f: AnalyticsFilters) => ['analytics', 'technicians', f] as const,
   failures: (f: AnalyticsFilters) => ['analytics', 'failures', f] as const,
-  attention: ['analytics', 'attention'] as const,
+  attention: (buildingId?: number) => ['analytics', 'attention', buildingId ?? 0] as const,
   chart: (q: ChartQuery) => ['analytics', 'chart', q] as const,
 }
