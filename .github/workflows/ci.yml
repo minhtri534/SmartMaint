@@ -56,6 +56,7 @@ jobs:
       - name: Every model change has a migration
         working-directory: backend
         run: |
+          dotnet restore
           dotnet tool restore
           dotnet ef migrations has-pending-model-changes --project src/SmartMaint.Api --startup-project src/SmartMaint.Api
       - name: Regenerate database/Schema.sql
