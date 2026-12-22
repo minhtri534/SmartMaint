@@ -39,7 +39,13 @@ export function RealtimeBridge() {
           break
         case 'asset_change.changed':
           // An approved list changes the floors, rooms and assets themselves, and adds new assets to running plans.
-          refresh(assetChangeKeys.all, assetKeys.all, facilityKeys.tree, maintenanceKeys.all)
+          refresh(
+            assetChangeKeys.all,
+            assetKeys.all,
+            facilityKeys.tree,
+            maintenanceKeys.all,
+            caseKeys.buildings,
+          )
           break
         case 'session.ended':
           signOut(message.data.reason)

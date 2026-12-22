@@ -24,6 +24,14 @@ internal static class AssetErrors
     public static AppException OpenCases(int count) =>
         new(ErrorKind.Conflict, "asset.open_cases", $"This asset still has {count} open case(s): it cannot be retired yet.");
 
+    public static AppException OpenCaseChange() =>
+        new(ErrorKind.Conflict, "asset.open_case_change",
+            "This asset has an open case: finish it before changing the room or the type, or making the lot smaller.");
+
+    public static AppException LastInPlan(string plan) =>
+        new(ErrorKind.Conflict, "asset.last_in_plan",
+            $"This is the only asset of the maintenance plan \"{plan}\": archive the plan before moving the asset to another building.");
+
     public static AppException TypeInPlan() =>
         new(ErrorKind.Conflict, "asset.type_in_plan",
             "A maintenance plan services this asset as its current type: take it out of the plan before changing the type.");

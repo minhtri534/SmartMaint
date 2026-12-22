@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { Alert, Button, Dialog, DialogActions } from '@/shared/ui'
 import { casesApi } from '../../api'
-import { useCaseMutation } from '../../hooks'
+import { useCaseMutation, useFormVersion } from '../../hooks'
 import { groupDigits } from '../../amount'
 import { costsSchema, toCostLines, type CostsFormValues } from '../../schemas'
 import type { CaseDetail } from '../../types'
@@ -29,6 +29,10 @@ export function CostsDialog({ caseDetail, open, onClose }: Props) {
 
 function CostsForm({ caseDetail, onDone }: { caseDetail: CaseDetail; onDone: () => void }) {
   const save = useCaseMutation(casesApi.updateCosts)
+  const version = useFormVersion(
+    caseDetail.version,
+    (caseDetail.costs ?? []).map((c) => [c.id, c.name, c.description, c.amount]),
+  )
   const {
     register,
     control,
@@ -51,7 +55,7 @@ function CostsForm({ caseDetail, onDone }: { caseDetail: CaseDetail; onDone: () 
   const [zoomed, setZoomed] = useState<{ url: string; code: string | null } | null>(null)
 
   const onSubmit = handleSubmit((v) =>
-    save.mutate({ id: caseDetail.id, lines: toCostLines(v.lines) }, { onSuccess: onDone }),
+    save.mutate({ id: caseDetail.id, lines: toCostLines(v.lines), version }, { onSuccess: onDone }),
   )
 
   return (

@@ -90,11 +90,14 @@ internal sealed class AssetService(
         IReadOnlyList<AssetCaseResponse>? history = null;
         if (currentUser.Role != UserRole.Admin)
         {
+            // Audit 22/12: the asset may have moved here: a case of a building the caller does not look after has no title.
+            var mine = await scope.GetBuildingIdsAsync(cancellationToken);
             history = (await cases
                     .OrderByDescending(c => c.SubmittedAt)
-                    .Select(c => new { c.Id, c.Title, c.Status, c.SubmittedAt, c.ClosedAt })
+                    .Select(c => new { c.Id, c.Title, c.Status, c.SubmittedAt, c.ClosedAt, c.Room.Floor.BuildingId })
                     .ToListAsync(cancellationToken))
-                .Select(c => new AssetCaseResponse(c.Id, Case.CodeOf(c.Id), c.Title, c.Status, c.SubmittedAt, c.ClosedAt))
+                .Select(c => new AssetCaseResponse(
+                    c.Id, Case.CodeOf(c.Id), mine is null || mine.Contains(c.BuildingId) ? c.Title : null, c.Status, c.SubmittedAt, c.ClosedAt))
                 .ToList();
         }
 
@@ -107,7 +110,7 @@ internal sealed class AssetService(
             : null;
         var info = new AssetInfoResponse(
             asset.SerialNumber, asset.Model, asset.YearMade, asset.InstallDate, asset.PhotoPath, photoUrl,
-            (asset.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList());
+            (asset.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList(), asset.UpdatedAt);
 
         var summary = ToSummary(asset, openCases);
         var plans = currentUser.Role is UserRole.Staff or UserRole.Manager ? await PlansOfAsync(id, cancellationToken) : null;
@@ -181,6 +184,12 @@ internal sealed class AssetService(
                 a => a.AssetId == id && a.WorkOrderDetail.Trigger.Status != TriggerStatus.Archived, cancellationToken))
         {
             throw AssetErrors.TypeInPlan();
+        }
+
+        var hasOpenCase = await db.Cases.AnyAsync(c => c.AssetId == id && !FinishedStatuses.Contains(c.Status), cancellationToken);
+        if (OpenCaseRule.Check(hasOpenCase, asset, request.RoomId, request.TypeId, request.Quantity) is { } refused)
+        {
+            throw refused;
         }
 
         var before = Snapshot(asset);
@@ -303,7 +312,7 @@ internal sealed class AssetService(
             a.WarrantyEndDate, a.WarrantyEndDate >= today, a.HasCopyright, a.RetiredAt, openCases, a.Type.Tracking, a.Quantity,
             // The list sends the details too (the tree's Edit starts from them); only the detail signs a photo URL.
             new AssetInfoResponse(a.SerialNumber, a.Model, a.YearMade, a.InstallDate, a.PhotoPath, null,
-                (a.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList()));
+                (a.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList(), a.UpdatedAt));
     }
 
     private static AssetLocationResponse ToLocation(Room r) =>

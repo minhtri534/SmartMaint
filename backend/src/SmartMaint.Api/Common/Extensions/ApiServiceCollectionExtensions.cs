@@ -51,6 +51,7 @@ internal static class ApiServiceCollectionExtensions
             .AllowAnyHeader()
             .AllowAnyMethod()));
 
+        services.AddRateLimits(configuration);
         services.AddJwtAuthentication();
         services.AddAuthorizationBuilder()
             // Secure by default: every endpoint needs a signed-in user unless marked [AllowAnonymous].

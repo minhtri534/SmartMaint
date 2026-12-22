@@ -96,13 +96,13 @@ public sealed class RealtimeTests : CaseTestBase
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public async Task Save_PasswordResetByAdminSignsOut_OwnPasswordChangeDoesNot()
+    public async Task Save_PasswordResetAndOwnPasswordChange_AreToldApart()
     {
         Drain();
 
         Customer2.ChangePassword("new-hash");
         await Db.SaveChangesAsync();
-        Assert.Empty(Drain().SignOuts);
+        Assert.Equal((Customer2.Id, SignOutReason.PasswordChanged), Assert.Single(Drain().SignOuts));
 
         Customer2.ResetPassword("temporary-hash");
         await Db.SaveChangesAsync();
@@ -239,7 +239,7 @@ public sealed class RealtimeTests : CaseTestBase
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public async Task CaseAudience_IncludesFollowersAndTheTechnicianWhoDeclined()
+    public async Task CaseAudience_IncludesFollowersButNotTheTechnicianWhoDeclined()
     {
         var id = await CaseAtAsync(CaseStatus.Approved);
         As(Staff);
@@ -250,7 +250,7 @@ public sealed class RealtimeTests : CaseTestBase
         var audience = Assert.Single(await Audience.ForCasesAsync([id], default));
 
         Assert.Contains(Customer2.Id, audience.UserIds);
-        Assert.Contains(Technician.Id, audience.UserIds);
+        Assert.DoesNotContain(Technician.Id, audience.UserIds); // audit 22/12: the case is no longer theirs to read
     }
 
     [Fact]

@@ -93,7 +93,7 @@ internal sealed partial class AnalyticsService
 
             case ExportTab.Attention:
                 {
-                    var items = await AttentionAsync(cancellationToken);
+                    var items = await AttentionAsync(query.BuildingId, cancellationToken);
                     Sheet(book, "Needs attention", ["Kind", "What", "Case", "Since"],
                         items.Select(i => new object?[] { Words(i.Kind), i.Text, i.CaseCode, Local(i.Since) }));
                     break;
@@ -106,11 +106,11 @@ internal sealed partial class AnalyticsService
             cases.Where(c => In(c.SubmittedAt, from, to)).OrderBy(c => c.SubmittedAt).Select(c => new object?[]
             {
                 Case.CodeOf(c.Id), c.Title,
-                c.TriggerWorkOrderId != null ? "Preventive" : c.MergedIntoCaseId != null ? "Duplicate"
+                c.NextCase != null ? $"Continued in {Case.CodeOf(c.NextCase.Id)}" : c.TriggerWorkOrderId != null ? "Preventive" : c.MergedIntoCaseId != null ? "Duplicate"
                     : c.EmergencyAt != null ? "Emergency" : "Incident",
                 c.Room.Floor.Building.Name, c.Room.RoomNumber, CaseMapper.ServiceTypeName(c.Category), c.Priority.Name,
                 Words(c.Status), Local(c.SubmittedAt), Local(c.CompletedAt), Local(c.DueAt),
-                c.CompletedAt is null || c.DueAt is null ? null : c.CompletedAt <= c.DueAt ? "yes" : "no",
+                c.CompletedAt is null || c.DueAt is null || c.NextCase != null ? null : MetDeadline(c) ? "yes" : "no",
                 c.Technician?.FullName, c.Rating?.Stars,
             }));
 

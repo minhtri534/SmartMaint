@@ -121,18 +121,23 @@ export function AnalyticsPage() {
         actions={
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <FilterDate
-                label="From"
-                value={filters.from!}
-                max={filters.to}
-                onChange={(v) => set({ from: v, window: '' })}
-              />
-              <FilterDate
-                label="To"
-                value={filters.to!}
-                min={filters.from}
-                onChange={(v) => set({ to: v, window: '' })}
-              />
+              {/* "Needs attention" is about now: no period */}
+              {tab !== 'attention' && (
+                <>
+                  <FilterDate
+                    label="From"
+                    value={filters.from!}
+                    max={filters.to}
+                    onChange={(v) => set({ from: v, window: '' })}
+                  />
+                  <FilterDate
+                    label="To"
+                    value={filters.to!}
+                    min={filters.from}
+                    onChange={(v) => set({ to: v, window: '' })}
+                  />
+                </>
+              )}
               {buildings.length > 1 && (
                 <FilterSelect
                   label="Building"
@@ -177,7 +182,7 @@ export function AnalyticsPage() {
         <TechniciansTab filters={filters} sort={technicianSort} set={set} />
       )}
       {tab === 'failures' && isManager && <FailuresTab filters={filters} />}
-      {tab === 'attention' && <AttentionList />}
+      {tab === 'attention' && <AttentionList buildingId={filters.buildingId} />}
     </div>
   )
 }

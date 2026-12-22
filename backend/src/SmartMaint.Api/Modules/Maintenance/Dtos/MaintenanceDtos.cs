@@ -13,12 +13,14 @@ public sealed record ChecklistRequest(string Name, string? Description, IReadOnl
 
 public sealed record ChecklistItemResponse(long Id, string Name);
 
+/// <summary>Locked = a plan running or waiting for approval uses it: it can be copied, not edited.</summary>
 public sealed record ChecklistResponse(
     long Id,
     string Name,
     string? Description,
     IReadOnlyList<ChecklistItemResponse> Tasks,
-    int UsedByPlans);
+    int UsedByPlans,
+    bool Locked = false);
 
 // ----- plans (ERD: MaintenanceTriggers + MaintenanceWorkOrderDetails + MaintenanceWorkOrderAssets) ----------------
 // Like UpKeep. Meeting note 01/12 (decision 21): the plan holds title, description, start and end date; each trigger
@@ -36,6 +38,7 @@ public sealed record TriggerAssetRequest(long AssetId, long? TechnicianId, DateO
 /// One trigger: a work order per asset every <see cref="Frequency"/> <see cref="FrequencyType"/>s from that asset's
 /// start date to its end date, made <see cref="LeadDays"/> days ahead, with this checklist. Every asset is of
 /// <see cref="AssetTypeId"/>; a client that does not send it yet gets the type its assets share.
+/// <see cref="Version"/>: the plan version the form was opened with (unused for a new plan).
 /// </summary>
 public sealed record TriggerRequest(
     long ChecklistId,
@@ -45,15 +48,17 @@ public sealed record TriggerRequest(
     FrequencyUnit FrequencyType,
     int LeadDays,
     IReadOnlyList<TriggerAssetRequest> Assets,
-    long? AssetTypeId = null);
+    long? AssetTypeId = null,
+    int? Version = null);
 
 /// <summary>
 /// PM-02, the plan itself. Its end date (empty = no end) is the end of every trigger; moving it extends.
 /// <see cref="AutoAddAssets"/> (council 21/12): new assets of its types join it by themselves; empty = keep as it is.
-/// Turning it on or off alone keeps the approval.
+/// Turning it on or off alone keeps the approval. <see cref="Version"/>: the plan version the form was opened with.
 /// </summary>
 public sealed record PlanRequest(
-    string Name, string? Description, DateOnly StartDate, DateOnly? EndDate, bool? AutoAddAssets = null);
+    string Name, string? Description, DateOnly StartDate, DateOnly? EndDate, bool? AutoAddAssets = null,
+    int? Version = null);
 
 /// <summary>
 /// PM-02, a new plan: the plan and its first trigger (a plan always has one, it gives the plan's building).
@@ -63,7 +68,11 @@ public sealed record NewPlanRequest(
     string Name, string? Description, DateOnly StartDate, DateOnly? EndDate, TriggerRequest Trigger,
     bool? AutoAddAssets = null);
 
-public sealed record RejectPlanRequest(string Reason);
+/// <summary><see cref="Version"/>: the plan version the manager read, so a plan changed meanwhile is not approved unseen.</summary>
+public sealed record ApprovePlanRequest(int? Version = null);
+
+/// <summary><see cref="Version"/>: the plan version the manager read.</summary>
+public sealed record RejectPlanRequest(string Reason, int? Version = null);
 
 public enum PlanAction
 {
@@ -155,7 +164,8 @@ public sealed record PlanDetailResponse(
     IReadOnlyList<PlanTriggerResponse> Triggers,
     int WorkOrderCount,
     IReadOnlyList<PlanAction> AllowedActions,
-    bool AutoAddAssets = true)
+    bool AutoAddAssets = true,
+    int Version = 0)
     : PlanSummaryResponse(
         Id, Name, Status, Expired, Every, BuildingId, BuildingName, AssetCount, NextDueDate, Staff, ApprovingManager,
         StartDate, EndDate, AutoAddAssets);

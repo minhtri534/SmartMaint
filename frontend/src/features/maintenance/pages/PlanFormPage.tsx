@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useState } from 'react'
 import { useForm, useWatch, type FieldErrors, type UseFormRegister } from 'react-hook-form'
 import { Link, useNavigate, useParams } from 'react-router'
 import { paths, planDetailPath } from '@/app/paths'
@@ -15,6 +16,8 @@ import {
   TextArea,
   TextField,
 } from '@/shared/ui'
+import { applyFieldErrors } from '@/shared/utils/apply-field-errors'
+import { errorText } from '@/lib/api-error'
 import { maintenanceApi } from '../api'
 import { TriggerAssetRows, TriggerFields } from '../components/TriggerFields'
 import {
@@ -26,6 +29,7 @@ import {
   useTechnicianOptions,
 } from '../hooks'
 import {
+  applyTriggerErrors,
   NEW_TRIGGER,
   planSchema,
   rowsOutsidePlan,
@@ -58,12 +62,13 @@ function NewPlan() {
   const types = useAssetTypeOptions()
   const checklists = useChecklists()
   const technicians = useTechnicianOptions()
-  const failed = types.error ?? checklists.error ?? technicians.error
+  // Only a first load that failed: a failed refresh behind the form keeps what was typed.
+  const failed = [types, checklists, technicians].find((q) => q.isLoadingError)
   if (failed)
     return (
       <ErrorBlock
         what="the plan form"
-        message={failed.message}
+        message={failed.error?.message}
         onRetry={() =>
           void Promise.all([types.refetch(), checklists.refetch(), technicians.refetch()])
         }
@@ -116,7 +121,13 @@ function NewPlanForm({
       }
       create.mutate(
         { ...toPlanRequest(p), trigger: toTriggerRequest(t) },
-        { onSuccess: (saved) => void navigate(planDetailPath(saved.id)) },
+        {
+          onSuccess: (saved) => void navigate(planDetailPath(saved.id)),
+          onError: (error) => {
+            applyFieldErrors(error, plan.setError)
+            applyTriggerErrors(error, trigger.setError)
+          },
+        },
       )
     })()
     void trigger.trigger()
@@ -141,7 +152,7 @@ function NewPlanForm({
           planEnd={planEnd}
         />
       </FormSection>
-      <FormActions error={create.error && <Alert>{create.error.message}</Alert>}>
+      <FormActions error={create.error && <Alert>{errorText(create.error)}</Alert>}>
         <LinkButton variant="ghost" to={paths.plans}>
           Back
         </LinkButton>
@@ -155,7 +166,7 @@ function NewPlanForm({
 
 function EditPlan({ id }: { id: number }) {
   const plan = usePlan(id)
-  if (plan.error)
+  if (plan.isLoadingError)
     return (
       <ErrorBlock
         what="the plan"
@@ -170,10 +181,13 @@ function EditPlan({ id }: { id: number }) {
 function EditPlanForm({ plan: p }: { plan: PlanDetail }) {
   const navigate = useNavigate()
   const save = useMaintenanceMutation(maintenanceApi.updatePlan)
+  // The version this form was filled from: a later reload of the plan must not hide someone else's change.
+  const [version] = useState(p.version)
   const approved = p.status === 'active' || p.status === 'paused'
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors },
   } = useForm<PlanFormValues>({
     resolver: zodResolver(planSchema),
@@ -190,8 +204,11 @@ function EditPlanForm({ plan: p }: { plan: PlanDetail }) {
     <form
       onSubmit={handleSubmit((v) =>
         save.mutate(
-          { id: p.id, ...toPlanRequest(v) },
-          { onSuccess: () => void navigate(planDetailPath(p.id)) },
+          { id: p.id, ...toPlanRequest(v), version },
+          {
+            onSuccess: () => void navigate(planDetailPath(p.id)),
+            onError: (error) => applyFieldErrors(error, setError),
+          },
         ),
       )}
       noValidate
@@ -203,7 +220,7 @@ function EditPlanForm({ plan: p }: { plan: PlanDetail }) {
         description={approved ? 'Only a later end date keeps it running.' : undefined}
       />
       <PlanSection register={register} errors={errors} />
-      <FormActions error={save.error && <Alert>{save.error.message}</Alert>}>
+      <FormActions error={save.error && <Alert>{errorText(save.error)}</Alert>}>
         <LinkButton variant="ghost" to={planDetailPath(p.id)}>
           Back
         </LinkButton>

@@ -21,6 +21,10 @@ public class PriorityLevel : AuditableEntity
 /// </summary>
 public class CaseCategory : AuditableEntity, IArchivable
 {
+    /// <summary>Audit 22/12: the category of the maintenance job's work orders. Kept archived by the system, not by the Admin.</summary>
+    public const string PreventiveGroup = "General";
+    public const string PreventiveName = "Preventive maintenance";
+
     public string GroupName { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }

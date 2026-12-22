@@ -30,7 +30,7 @@ export function useQrTarget(id: number) {
 }
 
 export function useAssetTypes() {
-  return useQuery({ queryKey: assetKeys.types, queryFn: assetsApi.types, staleTime: Infinity })
+  return useQuery({ queryKey: assetKeys.types, queryFn: assetsApi.types })
 }
 
 export function useManufacturers(enabled: boolean) {
@@ -42,5 +42,5 @@ export function useManufacturers(enabled: boolean) {
 }
 
 export function usePlaces() {
-  return useQuery({ queryKey: assetKeys.places, queryFn: assetsApi.places, staleTime: Infinity })
+  return useQuery({ queryKey: assetKeys.places, queryFn: assetsApi.places })
 }

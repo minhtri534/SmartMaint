@@ -9,6 +9,11 @@ namespace SmartMaint.Api.Modules.Maintenance;
 /// </summary>
 public static class MaintenanceSchedule
 {
+    /// <summary>Due days are days in Vietnam.</summary>
+    public static readonly TimeSpan Vietnam = TimeSpan.FromHours(7);
+
+    public static DateOnly Today(TimeProvider clock) => DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(Vietnam).DateTime);
+
     public static DateOnly AddPeriods(DateOnly day, int periods, int frequency, FrequencyUnit unit) => unit switch
     {
         FrequencyUnit.Day => day.AddDays(periods * frequency),
@@ -24,23 +29,54 @@ public static class MaintenanceSchedule
     /// </summary>
     public static DateOnly? NextDue(MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger)
     {
-        var next = asset.LastDueDate is { } last ? After(last, trigger) : asset.StartTime;
-        return InRange(next, asset);
+        foreach (var due in DueDays(asset, trigger))
+        {
+            return due;
+        }
+
+        return null;
     }
 
     /// <summary>
-    /// The latest due day that is already "in reach" (due − lead days ≤ today), skipping older ones that were missed
-    /// (e.g. while the plan was paused or past its end day): only one work order is made per asset per run.
+    /// The next due day already "in reach" (due − lead days ≤ today): the first one from today on. Days before today are
+    /// skipped when a later one is in reach; else the latest of them is still made (the job did not run on its day).
+    /// The job sets it as LastDueDate and asks again until there is none, so lead days longer than one period (daily, 3
+    /// days ahead) skip no day.
     /// </summary>
     public static DateOnly? DueToGenerate(MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger, DateOnly today)
     {
-        DateOnly? found = null;
-        for (var due = NextDue(asset, trigger); due is { } d && d.AddDays(-trigger.LeadDays) <= today; due = InRange(After(d, trigger), asset))
+        DateOnly? missed = null;
+        foreach (var due in DueDays(asset, trigger))
         {
-            found = d;
+            if (due > today.AddDays(trigger.LeadDays))
+            {
+                break;
+            }
+
+            if (due >= today)
+            {
+                return due;
+            }
+
+            missed = due;
         }
 
-        return found;
+        return missed;
+    }
+
+    /// <summary>
+    /// A plan that starts running (approved, resumed, extended) makes nothing for the days already gone: the next work
+    /// order is for the first due day of the fixed schedule that is today or later. Returns how many days were skipped.
+    /// </summary>
+    public static int SkipBefore(MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger, DateOnly today)
+    {
+        var gone = DueDays(asset, trigger).TakeWhile(due => due < today).ToList();
+        if (gone.Count > 0)
+        {
+            asset.LastDueDate = gone[^1];
+        }
+
+        return gone.Count;
     }
 
     /// <summary>
@@ -76,9 +112,24 @@ public static class MaintenanceSchedule
         _ => 365 * trigger.Frequency,
     };
 
-    private static DateOnly After(DateOnly day, MaintenanceWorkOrderDetail trigger) =>
-        AddPeriods(day, 1, trigger.Frequency, trigger.FrequencyType);
+    /// <summary>
+    /// The due days after the last work order, first to last. Always counted from the start day (StartTime + n periods),
+    /// never from the last due day: a plan from the 31st is due on 28 Feb and then on 31 Mar again.
+    /// </summary>
+    private static IEnumerable<DateOnly> DueDays(MaintenanceWorkOrderAsset asset, MaintenanceWorkOrderDetail trigger)
+    {
+        for (var n = 0; ; n++)
+        {
+            var due = AddPeriods(asset.StartTime, n, trigger.Frequency, trigger.FrequencyType);
+            if (asset.EndTime is { } end && due > end)
+            {
+                yield break;
+            }
 
-    private static DateOnly? InRange(DateOnly day, MaintenanceWorkOrderAsset asset) =>
-        asset.EndTime is { } end && day > end ? null : day;
+            if (asset.LastDueDate is null || due > asset.LastDueDate)
+            {
+                yield return due;
+            }
+        }
+    }
 }

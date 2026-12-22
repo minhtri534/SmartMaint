@@ -35,7 +35,7 @@ internal sealed partial class CaseService
             await AddPhotosAsync(c, CaseImageKind.Assessment, request.Photos, cancellationToken);
 
             notifications.Send(
-                c.StaffId is { } s ? [s] : await StaffOfBuildingAsync(c.Room.Floor.BuildingId, cancellationToken),
+                StaffInCharge(c, await StaffOfBuildingAsync(c.Room.Floor.BuildingId, cancellationToken)),
                 $"{c.Technician?.FullName} asks to hand {Case.CodeOf(c.Id)} \"{c.Title}\" to an outside party: {asked.Reason}",
                 c.Id);
             return $"{CaseHistoryTags.NeedsDecision}: {asked.Reason}";

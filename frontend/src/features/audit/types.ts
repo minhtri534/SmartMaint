@@ -26,6 +26,10 @@ export type AuditTarget = (typeof AUDIT_TARGETS)[number]
 
 export const AUDIT_OPERATIONS = [
   'sign_in',
+  // 22/12: BR-16, refused sign-ins, locks and own password changes
+  'sign_in_failed',
+  'account_locked',
+  'change_password',
   'create',
   'update',
   'deactivate',
@@ -58,6 +62,9 @@ export const TARGET_LABELS: Record<AuditTarget, string> = {
 
 export const OPERATION_LABELS: Record<AuditOperation, string> = {
   sign_in: 'Sign-in',
+  sign_in_failed: 'Failed sign-in',
+  account_locked: 'Locked',
+  change_password: 'Change password',
   create: 'Create',
   update: 'Update',
   deactivate: 'Deactivate',

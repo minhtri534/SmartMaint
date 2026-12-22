@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SmartMaint.Api.Common.Security;
 using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Modules.Maintenance;
@@ -7,7 +8,7 @@ using SmartMaint.Api.Modules.Maintenance.Dtos;
 namespace SmartMaint.Api.Controllers;
 
 /// <summary>
-/// F2 preventive maintenance: checklist templates (Admin, Staff) and plans (Staff make, Manager approve, both read).
+/// F2 preventive maintenance: checklist templates (Staff edit, Manager read) and plans (Staff make, Manager approve, both read).
 /// The work orders themselves are cases (CasesController: tasks, complete-checklist).
 /// </summary>
 [ApiController]
@@ -76,12 +77,14 @@ public sealed class MaintenanceController(IChecklistService checklists, IMainten
 
     [HttpDelete("plans/{id:long}/triggers/{triggerId:long}")]
     [AuthorizeRoles(UserRole.Staff)]
-    public Task<PlanDetailResponse> DeleteTrigger(long id, long triggerId, CancellationToken ct) =>
-        plans.DeleteTriggerAsync(id, triggerId, ct);
+    public Task<PlanDetailResponse> DeleteTrigger(long id, long triggerId, [FromQuery] int? version, CancellationToken ct) =>
+        plans.DeleteTriggerAsync(id, triggerId, ct, version);
 
     [HttpPost("plans/{id:long}/approve")]
     [AuthorizeRoles(UserRole.Manager)]
-    public Task<PlanDetailResponse> Approve(long id, CancellationToken ct) => plans.ApproveAsync(id, ct);
+    public Task<PlanDetailResponse> Approve(
+        long id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ApprovePlanRequest? request, CancellationToken ct) =>
+        plans.ApproveAsync(id, ct, request?.Version);
 
     [HttpPost("plans/{id:long}/reject")]
     [AuthorizeRoles(UserRole.Manager)]

@@ -216,12 +216,16 @@ function AssetView({ a }: { a: AssetDetail }) {
                 className="border-rule flex items-start justify-between gap-3 border-b py-2.5 first:pt-0 last:border-0"
               >
                 <div className="min-w-0 text-sm">
-                  <Link
-                    to={caseDetailPath(c.id)}
-                    className="font-medium underline-offset-2 hover:underline"
-                  >
-                    {c.title}
-                  </Link>
+                  {c.title === null ? (
+                    <span className="text-muted">Case in another building</span>
+                  ) : (
+                    <Link
+                      to={caseDetailPath(c.id)}
+                      className="font-medium underline-offset-2 hover:underline"
+                    >
+                      {c.title}
+                    </Link>
+                  )}
                   <div className="text-muted text-[13px]">
                     <span className="font-mono text-xs">{c.code}</span> ·{' '}
                     {formatDate(c.submittedAt)}

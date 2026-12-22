@@ -22,7 +22,6 @@ export function useBuildingOptions() {
   return useQuery({
     queryKey: accountKeys.buildings,
     queryFn: accountsApi.buildings,
-    staleTime: Infinity,
   })
 }
 

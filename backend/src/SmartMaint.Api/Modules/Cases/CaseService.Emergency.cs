@@ -90,6 +90,14 @@ internal sealed partial class CaseService
 
     // ----- notifications ----------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Who hears about a case on the staff's side: the staff member in charge of it, but only while they are active and
+    /// still work in its building (audit 22/12); otherwise every staff member there.
+    /// <paramref name="staffOfBuilding"/>: the active staff of the building.
+    /// </summary>
+    internal static IReadOnlyList<long> StaffInCharge(Case c, IReadOnlyList<long> staffOfBuilding) =>
+        c.StaffId is { } id && staffOfBuilding.Contains(id) ? [id] : staffOfBuilding;
+
     /// <summary>The primary staff of the building; every staff member when nobody is primary.</summary>
     internal static async Task<List<long>> PrimaryStaffAsync(Data.AppDbContext db, long buildingId, bool primary, CancellationToken cancellationToken)
     {
@@ -132,7 +140,7 @@ internal sealed partial class CaseService
 
         if (CaseMapper.IsEmergencyFlow(c) && c.DueAt is { } due && c.CompletedAt > due)
         {
-            notifications.Send(c.StaffId is { } s ? [s] : staffOfBuilding,
+            notifications.Send(StaffInCharge(c, staffOfBuilding),
                 $"{code} \"{c.Title}\" was fixed after its deadline. Please write a post-incident report.", c.Id);
         }
     }

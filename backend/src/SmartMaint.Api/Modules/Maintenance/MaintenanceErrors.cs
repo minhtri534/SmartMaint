@@ -14,6 +14,10 @@ internal static class MaintenanceErrors
     public static AppException ChecklistInUse(int plans) =>
         new(ErrorKind.Conflict, "maintenance.checklist_in_use", $"{plans} plan(s) use this checklist: it cannot be deleted.");
 
+    public static AppException ChecklistLocked() =>
+        new(ErrorKind.Conflict, "maintenance.checklist_locked",
+            "A plan that is running or waiting for approval uses this checklist. Save a copy and choose it on the plan.");
+
     // Also returned for a plan outside the caller's buildings (B3).
     public static AppException PlanNotFound() =>
         new(ErrorKind.NotFound, "maintenance.plan_not_found", "Maintenance plan not found.");

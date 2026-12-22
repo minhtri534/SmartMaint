@@ -20,6 +20,9 @@ import { ROLE_ICONS } from '../role-icon'
 
 const OPERATION_WORDS: Record<string, string> = {
   sign_in: 'signed in',
+  sign_in_failed: 'failed to sign in',
+  account_locked: 'was locked out',
+  change_password: 'changed their password',
   create: 'created',
   update: 'updated',
   deactivate: 'deactivated',
@@ -31,6 +34,8 @@ const OPERATION_WORDS: Record<string, string> = {
   // 01/12: every role is audited; a workflow step (approve, accept, complete...)
   action: 'worked on',
 }
+/** About the actor's own account: no "an account" after the words, and a key as icon. */
+const OWN_ACCOUNT = ['sign_in', 'sign_in_failed', 'account_locked', 'change_password']
 const TARGET_WORDS: Record<string, string> = {
   account: 'an account',
   priority_level: 'an SLA level',
@@ -174,7 +179,9 @@ export function AdminHomePage() {
                     >
                       <Icon
                         name={
-                          a.operation === 'sign_in' ? 'key' : (TARGET_ICONS[a.targetType] ?? 'log')
+                          OWN_ACCOUNT.includes(a.operation)
+                            ? 'key'
+                            : (TARGET_ICONS[a.targetType] ?? 'log')
                         }
                         className="size-4"
                       />
@@ -183,7 +190,7 @@ export function AdminHomePage() {
                       <span className="font-medium">{a.actorName}</span>{' '}
                       <span className="text-muted">
                         {OPERATION_WORDS[a.operation] ?? a.operation}
-                        {a.operation !== 'sign_in' &&
+                        {!OWN_ACCOUNT.includes(a.operation) &&
                           a.operation !== 'reset_password' &&
                           ` ${TARGET_WORDS[a.targetType] ?? a.targetType}`}
                       </span>

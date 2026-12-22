@@ -90,9 +90,12 @@ internal sealed class EmergencyWatch(AppDbContext db, INotificationService notif
                     .FirstOrDefaultAsync(cancellationToken);
                 if (assignedAt is { } since && now - since >= AcceptReminderAfter)
                 {
-                    long[] staff = c.StaffId is { } s ? [s] : [];
+                    var staffOfBuilding = await db.StaffBuildingAssignments
+                        .Where(a => a.BuildingId == buildingId && a.Staff.Status == UserStatus.Active)
+                        .Select(a => a.StaffId).ToListAsync(cancellationToken);
                     notifications.Send([technicianId], $"EMERGENCY {code} \"{c.Title}\" in {where} still waits for you to accept it.", c.Id);
-                    notifications.Send(staff, $"{c.Technician?.FullName} has not accepted EMERGENCY {code} yet. Call them or reassign.", c.Id);
+                    notifications.Send(CaseService.StaffInCharge(c, staffOfBuilding),
+                        $"{c.Technician?.FullName} has not accepted EMERGENCY {code} yet. Call them or reassign.", c.Id);
                     c.MarkAlerted(CaseAlertKind.AcceptReminder, now);
                     sent++;
                 }

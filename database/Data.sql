@@ -740,3 +740,7 @@ FROM (SELECT c.id, LEAST(c.created_at, (SELECT min(h.changed_at) FROM case_statu
              c.planned_start_at - interval '1 hour', c.due_at - interval '1 hour', c.started_at, c.completed_at, c.closed_at) AS t
       FROM cases c) x
 WHERE x.id = c.id AND x.t < c.created_at;
+
+-- The forms work in whole minutes, so the seeded planned times do too.
+UPDATE cases SET planned_start_at = date_trunc('minute', planned_start_at), planned_end_at = date_trunc('minute', planned_end_at)
+WHERE planned_start_at <> date_trunc('minute', planned_start_at) OR planned_end_at <> date_trunc('minute', planned_end_at);

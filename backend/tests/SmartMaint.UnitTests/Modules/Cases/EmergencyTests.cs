@@ -311,11 +311,14 @@ public sealed class EmergencyTests : CaseTestBase
     {
         var id = await EmergencyAtAsync(CaseStatus.Approved);
 
-        var result = await Sut.EditAsync(id, await EditOfAsync(id) with { Urgency = CasePriority.High }, default);
+        // Audit 22/12: outside the emergency flow it needs a planned start, its expected due time is counted from it.
+        var result = await Sut.EditAsync(
+            id, await EditOfAsync(id) with { Urgency = CasePriority.High, PlannedStartAt = Clock.Now.AddHours(1) }, default);
 
         Assert.False(result.IsEmergencyFlow);
         Assert.Null(result.Emergency);
         Assert.Null(result.DueAt);
+        Assert.Equal(Clock.Now.AddHours(1 + 8), result.ExpectedDueAt);
         Assert.Equal(CaseStatus.Approved, result.Status);
         Assert.Contains(CaseAction.Edit, result.AllowedActions);
         Assert.DoesNotContain(CaseAction.Acknowledge, result.AllowedActions);

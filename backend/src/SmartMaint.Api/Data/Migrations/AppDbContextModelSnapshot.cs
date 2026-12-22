@@ -455,6 +455,10 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("target_label");
 
+                    b.Property<DateTimeOffset?>("TargetUpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("target_updated_at");
+
                     b.Property<long?>("TypeId")
                         .HasColumnType("bigint")
                         .HasColumnName("type_id");
@@ -566,6 +570,13 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("version");
 
                     b.HasKey("Id")
                         .HasName("pk_asset_change_lists");
@@ -993,6 +1004,14 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("merged_into_case_id");
 
+                    b.Property<bool>("MissedDeadlineBefore")
+                        .HasColumnType("boolean")
+                        .HasColumnName("missed_deadline_before");
+
+                    b.Property<DateOnly?>("PlanDueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("plan_due_date");
+
                     b.Property<DateTimeOffset?>("PlannedEndAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("planned_end_at");
@@ -1049,6 +1068,13 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("pk_cases");
 
@@ -1088,6 +1114,11 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.HasIndex("TriggerWorkOrderId")
                         .HasDatabaseName("ix_cases_trigger_work_order_id");
+
+                    b.HasIndex("TriggerWorkOrderId", "AssetId", "PlanDueDate")
+                        .IsUnique()
+                        .HasDatabaseName("ux_cases_trigger_asset_plan_due_date")
+                        .HasFilter("plan_due_date IS NOT NULL AND previous_case_id IS NULL");
 
                     b.ToTable("cases", null, t =>
                         {
@@ -2041,6 +2072,21 @@ namespace SmartMaint.Api.Data.Migrations
                         {
                             Id = 12L,
                             Name = "action"
+                        },
+                        new
+                        {
+                            Id = 13L,
+                            Name = "sign_in_failed"
+                        },
+                        new
+                        {
+                            Id = 14L,
+                            Name = "account_locked"
+                        },
+                        new
+                        {
+                            Id = 15L,
+                            Name = "change_password"
                         });
                 });
 
@@ -2517,6 +2563,13 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("version");
 
                     b.HasKey("Id")
                         .HasName("pk_maintenance_plans");

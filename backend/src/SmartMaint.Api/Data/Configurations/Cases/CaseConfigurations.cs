@@ -84,6 +84,13 @@ internal sealed class CaseConfiguration : IEntityTypeConfiguration<Case>
         builder.HasIndex(x => x.RoomId);
         builder.HasIndex(x => x.SubmittedAt);
         builder.HasIndex(x => x.MergedIntoCaseId);
+
+        // F2: one work order per trigger, asset and due day, even when two runs overlap. A case that continues another one
+        // (change of technician) keeps the same due day, so it is left out.
+        builder.HasIndex(x => x.TriggerWorkOrderId);
+        builder.HasIndex(x => new { x.TriggerWorkOrderId, x.AssetId, x.PlanDueDate })
+            .HasDatabaseName("ux_cases_trigger_asset_plan_due_date").IsUnique()
+            .HasFilter("plan_due_date IS NOT NULL AND previous_case_id IS NULL");
     }
 }
 

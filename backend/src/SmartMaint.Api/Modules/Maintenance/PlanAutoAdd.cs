@@ -10,8 +10,8 @@ using SmartMaint.Api.Modules.Notifications;
 namespace SmartMaint.Api.Modules.Maintenance;
 
 /// <summary>
-/// Council 21/12 (comment 6): when a manager approves a setup request, each new asset joins the running plans of its
-/// building that already service its type and have "auto-add new assets" on, so the staff do not add it by hand. Only
+/// Council 21/12 (comment 6): when a manager approves a setup request, each new asset joins the plans of its building
+/// (all but archived ones) that already service its type and have "auto-add new assets" on, so the staff do not add it by hand. Only
 /// assets tracked one by one (a lot is repaired on a case, never on a plan). The plan keeps its approval: the row
 /// follows the rules the staff already agreed (same trigger, same checklist, same rhythm).
 /// </summary>
@@ -33,12 +33,6 @@ internal sealed class PlanAutoAdd(
     IMaintenanceGenerator generator,
     TimeProvider clock) : IPlanAutoAdd
 {
-    /// <summary>A paused plan takes the asset too: it is serviced once the plan is resumed.</summary>
-    private static readonly TriggerStatus[] Running = [TriggerStatus.Active, TriggerStatus.Paused];
-
-    /// <summary>Due days are in Vietnam time, like the generator.</summary>
-    private static readonly TimeSpan Vietnam = TimeSpan.FromHours(7);
-
     public async Task<IReadOnlyList<long>> AddNewAssetsAsync(
         IReadOnlyCollection<long> assetIds, CancellationToken cancellationToken)
     {
@@ -59,7 +53,9 @@ internal sealed class PlanAutoAdd(
 
         var typeIds = assets.Select(a => a.TypeId).Distinct().ToList();
         var plans = await db.MaintenanceTriggers
-            .Where(p => Running.Contains(p.Status) && p.AutoAddAssets && p.Details.Any(d => typeIds.Contains(d.AssetTypeId)))
+            // Also a paused plan or one waiting for (re-)approval: the asset is serviced once it runs. Skipping them would
+            // leave the asset out for good, nothing looks for it later.
+            .Where(p => p.Status != TriggerStatus.Archived && p.AutoAddAssets && p.Details.Any(d => typeIds.Contains(d.AssetTypeId)))
             .Include(p => p.Details).ThenInclude(d => d.Assets).ThenInclude(a => a.Technician)
             .Include(p => p.Details).ThenInclude(d => d.Assets).ThenInclude(a => a.Asset).ThenInclude(a => a.Room)
             .ThenInclude(r => r.Floor)
@@ -67,7 +63,7 @@ internal sealed class PlanAutoAdd(
             .OrderBy(p => p.Id)
             .ToListAsync(cancellationToken);
 
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(Vietnam).DateTime);
+        var today = MaintenanceSchedule.Today(clock);
         var changed = new List<long>();
         foreach (var plan in plans)
         {
@@ -89,6 +85,7 @@ internal sealed class PlanAutoAdd(
             if (added.Count > 0)
             {
                 notifications.Send([plan.StaffId], $"{string.Join(", ", added)} added to plan \"{plan.Name}\".");
+                db.Touch(plan); // a manager or staff member with the plan open sees the new row before saving
                 changed.Add(plan.Id);
             }
         }

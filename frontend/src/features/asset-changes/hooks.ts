@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toApiError } from '@/lib/api-error'
 import { assetChangeKeys, assetChangesApi } from './api'
+import type { ChangeListSummary } from './types'
 
 export function useChangeLists() {
   return useQuery({ queryKey: assetChangeKeys.list, queryFn: assetChangesApi.list })
@@ -26,7 +28,6 @@ export function useAssetTypeOptions() {
   return useQuery({
     queryKey: assetChangeKeys.types,
     queryFn: assetChangesApi.types,
-    staleTime: Infinity,
   })
 }
 
@@ -34,7 +35,6 @@ export function useManufacturerOptions() {
   return useQuery({
     queryKey: assetChangeKeys.manufacturers,
     queryFn: assetChangesApi.manufacturers,
-    staleTime: Infinity,
   })
 }
 
@@ -49,17 +49,27 @@ export function useChangeMutation<TVariables, TResult>(
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: fn,
+    // Offline: fail at once, so the page says it, instead of waiting without a word.
+    networkMode: 'always',
     onSuccess: (_result, variables) => {
-      if (options.deletes)
-        queryClient.removeQueries({
-          queryKey: assetChangeKeys.detail((variables as { id: number }).id),
-        })
+      if (options.deletes) {
+        const { id } = variables as { id: number }
+        queryClient.removeQueries({ queryKey: assetChangeKeys.detail(id) })
+        queryClient.setQueryData<ChangeListSummary[]>(assetChangeKeys.list, (rows) =>
+          rows?.filter((r) => r.id !== id),
+        )
+      }
       return Promise.all(
         // An approval also adds new assets to the running plans of their type ('maintenance').
         [assetChangeKeys.all, ['facilities'], ['assets'], ['notifications'], ['maintenance']].map(
           (queryKey) => queryClient.invalidateQueries({ queryKey }),
         ),
       )
+    },
+    // Refused because someone changed it meanwhile: show the list as it is now.
+    onError: (error) => {
+      if (toApiError(error).status === 409)
+        void queryClient.invalidateQueries({ queryKey: assetChangeKeys.all })
     },
   })
 }

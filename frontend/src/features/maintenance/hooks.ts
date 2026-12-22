@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toApiError } from '@/lib/api-error'
 import { maintenanceApi, maintenanceKeys } from './api'
 
 export function useChecklists() {
@@ -58,5 +59,11 @@ export function useMaintenanceMutation<TVariables, TResult>(
         queryClient.invalidateQueries({ queryKey: maintenanceKeys.all }),
         queryClient.invalidateQueries({ queryKey: ['cases'] }),
       ]),
+    // Someone changed the plan meanwhile: load it, so the page behind the dialog shows what it is now. An open form keeps
+    // what was typed and the version it was opened with.
+    onError: (error) => {
+      if (toApiError(error).code === 'data.changed')
+        void queryClient.invalidateQueries({ queryKey: maintenanceKeys.all })
+    },
   })
 }

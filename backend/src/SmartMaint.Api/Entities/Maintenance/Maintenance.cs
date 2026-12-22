@@ -81,8 +81,10 @@ public class ChecklistTask : AuditableEntity
 /// ERD: MaintenanceTriggers(ID, Staff, ApprovingManager, Status, LastPaused, LastTriggered) — a preventive maintenance
 /// plan. E10: a manager approves it before it runs. The ERD's Frequency and FrequencyType are on its triggers.
 /// </summary>
-public class MaintenanceTrigger : AuditableEntity
+public class MaintenanceTrigger : AuditableEntity, IVersioned
 {
+    public int Version { get; set; }
+
     /// <summary>NOT IN ERD v5 (meeting note 18/11): the plan's name, also the title of its work orders.</summary>
     public string Name { get; set; } = string.Empty;
 

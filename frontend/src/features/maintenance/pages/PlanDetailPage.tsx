@@ -34,6 +34,7 @@ import {
   TextArea,
   useTableSort,
 } from '@/shared/ui'
+import { errorText } from '@/lib/api-error'
 import { formatDate, formatDateTime } from '@/shared/utils/format'
 import { maintenanceApi } from '../api'
 import { PlanStatusBadge } from '../components/PlanStatusBadge'
@@ -76,7 +77,7 @@ type Confirm = Extract<PlanAction, 'approve' | 'pause' | 'resume' | 'archive'>
 const CONFIRMS: Record<Confirm, { title: string; text: string; label: string }> = {
   approve: {
     title: 'Approve plan',
-    text: 'Work orders start from now.',
+    text: 'Work orders start from now. Due days already past are skipped.',
     label: 'Approve',
   },
   pause: {
@@ -102,6 +103,8 @@ function PlanView({ p }: { p: PlanDetail }) {
     (['triggers', 'work-orders'] as const).find((t) => t === params.get('tab')) ?? 'details'
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [rejecting, setRejecting] = useState(false)
+  // The version on screen when the dialog opened: that is the plan the manager says yes or no to.
+  const [seen, setSeen] = useState(p.version)
   const approve = useMaintenanceMutation(maintenanceApi.approve)
   const pause = useMaintenanceMutation(maintenanceApi.pause)
   const resume = useMaintenanceMutation(maintenanceApi.resume)
@@ -109,7 +112,7 @@ function PlanView({ p }: { p: PlanDetail }) {
   const mutations = { approve, pause, resume, archive }
   const can = (a: PlanAction) => p.allowedActions.includes(a)
   const running = confirm ? mutations[confirm] : null
-  const open = (c: Confirm) => (mutations[c].reset(), setConfirm(c))
+  const open = (c: Confirm) => (mutations[c].reset(), setSeen(p.version), setConfirm(c))
 
   return (
     <div className="flex flex-col gap-5">
@@ -138,7 +141,7 @@ function PlanView({ p }: { p: PlanDetail }) {
               </Button>
             )}
             {can('reject') && (
-              <Button variant="secondary" onClick={() => setRejecting(true)}>
+              <Button variant="secondary" onClick={() => (setSeen(p.version), setRejecting(true))}>
                 Reject
               </Button>
             )}
@@ -201,8 +204,10 @@ function PlanView({ p }: { p: PlanDetail }) {
           description={CONFIRMS[confirm].text}
           confirmLabel={CONFIRMS[confirm].label}
           loading={running.isPending}
-          error={running.error?.message}
-          onConfirm={() => running.mutate({ id: p.id }, { onSuccess: () => setConfirm(null) })}
+          error={running.error ? errorText(running.error) : undefined}
+          onConfirm={() =>
+            running.mutate({ id: p.id, version: seen }, { onSuccess: () => setConfirm(null) })
+          }
         />
       )}
       {rejecting && (
@@ -212,7 +217,7 @@ function PlanView({ p }: { p: PlanDetail }) {
           title="Reject plan"
           description="Say what to change."
         >
-          <RejectForm planId={p.id} onDone={() => setRejecting(false)} />
+          <RejectForm planId={p.id} version={seen} onDone={() => setRejecting(false)} />
         </Dialog>
       )}
     </div>
@@ -467,7 +472,15 @@ function WorkOrdersTab({ p }: { p: PlanDetail }) {
   )
 }
 
-function RejectForm({ planId, onDone }: { planId: number; onDone: () => void }) {
+function RejectForm({
+  planId,
+  version,
+  onDone,
+}: {
+  planId: number
+  version: number
+  onDone: () => void
+}) {
   const reject = useMaintenanceMutation(maintenanceApi.reject)
   const {
     register,
@@ -479,7 +492,9 @@ function RejectForm({ planId, onDone }: { planId: number; onDone: () => void }) 
   })
   return (
     <form
-      onSubmit={handleSubmit((v) => reject.mutate({ id: planId, ...v }, { onSuccess: onDone }))}
+      onSubmit={handleSubmit((v) =>
+        reject.mutate({ id: planId, ...v, version }, { onSuccess: onDone }),
+      )}
       noValidate
       className="flex flex-col gap-4"
     >
@@ -490,7 +505,7 @@ function RejectForm({ planId, onDone }: { planId: number; onDone: () => void }) 
         error={errors.reason?.message}
         {...register('reason')}
       />
-      {reject.error && <Alert>{reject.error.message}</Alert>}
+      {reject.error && <Alert>{errorText(reject.error)}</Alert>}
       <DialogActions>
         <Button variant="ghost" onClick={onDone}>
           Back

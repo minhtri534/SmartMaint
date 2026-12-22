@@ -9,7 +9,9 @@ namespace SmartMaint.Api.Modules.Maintenance;
 
 /// <summary>
 /// F2 checklist templates (ERD: CaseChecklists + ChecklistTasks), kept by the staff (the manager reads them). A plan copies
-/// the items into every work order it makes, so editing a template never changes work orders already made.
+/// the items into every work order it makes, so editing a template never changes work orders already made. It would change
+/// the next ones, so a checklist a manager approved with a plan (or is about to) cannot be edited: the staff save a copy
+/// and choose it on their plan, which goes through approval (audit 22/12).
 /// </summary>
 public interface IChecklistService
 {
@@ -23,16 +25,23 @@ public interface IChecklistService
 
 internal sealed class ChecklistService(AppDbContext db, IAuditService audit) : IChecklistService
 {
-    public async Task<IReadOnlyList<ChecklistResponse>> ListAsync(CancellationToken cancellationToken) =>
-        (await db.CaseChecklists.AsNoTracking()
-            .Include(c => c.Tasks)
-            .OrderBy(c => c.Name)
-            .ToListAsync(cancellationToken))
-        .Select(c => new ChecklistResponse(
-            c.Id, c.Name, c.Description,
-            c.Tasks.OrderBy(t => t.Id).Select(t => new ChecklistItemResponse(t.Id, t.Name)).ToList(),
-            db.MaintenanceWorkOrderDetails.Count(d => d.ChecklistId == c.Id)))
-        .ToList();
+    /// <summary>Plans in these states run, or run after a yes, with the checklist as it is now.</summary>
+    private static readonly TriggerStatus[] Locking = [TriggerStatus.PendingApproval, TriggerStatus.Active, TriggerStatus.Paused];
+
+    public async Task<IReadOnlyList<ChecklistResponse>> ListAsync(CancellationToken cancellationToken)
+    {
+        var checklists = await db.CaseChecklists.AsNoTracking().Include(c => c.Tasks).OrderBy(c => c.Name).ToListAsync(cancellationToken);
+        var uses = (await db.MaintenanceWorkOrderDetails
+                .Select(d => new { d.ChecklistId, d.Trigger.Status })
+                .ToListAsync(cancellationToken))
+            .ToLookup(d => d.ChecklistId, d => d.Status);
+        return checklists
+            .Select(c => new ChecklistResponse(
+                c.Id, c.Name, c.Description,
+                c.Tasks.OrderBy(t => t.Id).Select(t => new ChecklistItemResponse(t.Id, t.Name)).ToList(),
+                uses[c.Id].Count(), uses[c.Id].Any(s => Locking.Contains(s))))
+            .ToList();
+    }
 
     public async Task<ChecklistResponse> SaveAsync(long? id, ChecklistRequest request, CancellationToken cancellationToken)
     {
@@ -47,6 +56,12 @@ internal sealed class ChecklistService(AppDbContext db, IAuditService audit) : I
         {
             checklist = await db.CaseChecklists.Include(c => c.Tasks).SingleOrDefaultAsync(c => c.Id == existing, cancellationToken)
                 ?? throw MaintenanceErrors.ChecklistNotFound();
+            if (await db.MaintenanceWorkOrderDetails.AnyAsync(
+                    d => d.ChecklistId == existing && Locking.Contains(d.Trigger.Status), cancellationToken))
+            {
+                throw MaintenanceErrors.ChecklistLocked();
+            }
+
             db.ChecklistTasks.RemoveRange(checklist.Tasks);
         }
         else

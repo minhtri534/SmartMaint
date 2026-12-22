@@ -47,6 +47,7 @@ internal static class CaseMapper
         DetailExtras extras)
     {
         var history = c.History.OrderBy(h => h.ChangedAt).ThenBy(h => h.Id).ToList();
+        var costs = VisibleCosts(c, showWork, extras.ForTechnician);
         return new CaseDetailResponse(
             c.Id,
             Case.CodeOf(c.Id),
@@ -71,6 +72,7 @@ internal static class CaseMapper
             ExpectedDueAt(c),
             DuplicateOf(c),
             c.Description,
+            c.Version,
             c.CategoryId,
             ToAsset(c),
             c.PreviousCaseId is { } previous ? ToRef(previous) : null,
@@ -82,9 +84,11 @@ internal static class CaseMapper
                 .ToList(),
             // The ERD keeps only the new status; the previous one is the row before.
             history
-                .Select((h, i) => new StatusChangeResponse(
-                    h.ChangedAt, i == 0 ? null : history[i - 1].NewStatus, h.NewStatus, ToPerson(h.ChangedBy),
-                    showWork ? h.Reason : CustomerReason(h, i == 0 ? null : history[i - 1].NewStatus)))
+                .Select((h, i) => (Row: h, Previous: i == 0 ? (CaseStatus?)null : history[i - 1].NewStatus))
+                .Where(x => showWork || !IsInternalLog(x.Row))
+                .Select(x => new StatusChangeResponse(
+                    x.Row.ChangedAt, x.Previous, x.Row.NewStatus, ToPerson(x.Row.ChangedBy),
+                    showWork ? x.Row.Reason : CustomerReason(x.Row, x.Previous)))
                 .ToList(),
             c.Rejections
                 .Where(_ => showWork)
@@ -93,13 +97,11 @@ internal static class CaseMapper
                 .ToList(),
             c.Rating is { } rating ? new RatingResponse(rating.Stars, rating.Comment, rating.RatedAt) : null,
             c.Status == CaseStatus.OnHold && c.HoldReason is { } reason ? new HoldResponse(reason) : null,
-            showWork
-                ? c.Costs.OrderBy(x => x.Id).Select(x => new CostResponse(
-                    x.Id, x.Name, x.Description, x.Amount, x.ReceiptCode,
-                    x.ReceiptImage is { } receipt && photoUrls.TryGetValue(receipt, out var receiptUrl) ? receiptUrl : null,
-                    x.AddedById, x.Kind)).ToList()
-                : null,
-            showWork && c.Costs.Count > 0 ? c.Costs.Sum(x => x.Amount) : null,
+            costs?.Select(x => new CostResponse(
+                x.Id, x.Name, x.Description, x.Amount, x.ReceiptCode,
+                x.ReceiptImage is { } receipt && photoUrls.TryGetValue(receipt, out var receiptUrl) ? receiptUrl : null,
+                x.AddedById, x.Kind)).ToList(),
+            costs is { Count: > 0 } ? costs.Sum(x => x.Amount) : null,
             showWork ? c.ActualCompletionHours : null,
             showWork ? c.ClockStartedAt : null,
             c.OpenNotFixedReport is { } notFixed ? new NotFixedResponse(notFixed.Reason, notFixed.ReportedAt) : null,
@@ -136,11 +138,26 @@ internal static class CaseMapper
         _ => h.Reason,
     };
 
-    /// <summary>What GetAsync loads besides the case itself.</summary>
+    /// <summary>
+    /// Audit 22/12: a line of the emergency log that is written for the building's people only (the contractor's name and
+    /// phone, a note). The customer reads the temporary measures and the news written for them.
+    /// </summary>
+    private static bool IsInternalLog(CaseStatusHistory h) => h.EventType is CaseEventType.LogThirdParty or CaseEventType.LogOther;
+
+    /// <summary>
+    /// The cost lines this reader may see: none for the customer; a technician does not see the labour of an earlier
+    /// technician, because hours and amount together tell a colleague's pay rate (audit 22/12).
+    /// </summary>
+    private static List<Cost>? VisibleCosts(Case c, bool showWork, bool forTechnician) => showWork
+        ? c.Costs.Where(x => !forTechnician || x.Name != CaseService.EarlierLabourLine).OrderBy(x => x.Id).ToList()
+        : null;
+
+    /// <summary>What GetAsync loads besides the case itself. <paramref name="ForTechnician"/>: the reader is a technician.</summary>
     public sealed record DetailExtras(
         IReadOnlyList<long> MergedCaseIds,
         DecisionInfoResponse? DecisionInfo,
-        IReadOnlyList<EditStatusChange> StatusChanges);
+        IReadOnlyList<EditStatusChange> StatusChanges,
+        bool ForTechnician = false);
 
     /// <summary>
     /// In F4 = emergency urgency AND the 24/7 clock started (EmergencyAt). A customer who chooses "Emergency" waits in

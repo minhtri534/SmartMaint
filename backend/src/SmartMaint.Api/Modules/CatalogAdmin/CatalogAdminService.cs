@@ -21,8 +21,26 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
     /// <summary>The group shown beside the name of a fault that is not linked to one asset type.</summary>
     private const string GeneralGroup = "General";
 
+    /// <summary>
+    /// Audit 22/12: the category of the maintenance job's work orders. It is not on the Admin's list: restored, customers
+    /// could report it as a fault; renamed, the job would make a second one.
+    /// </summary>
+    private static bool IsSystem(string group, string name) =>
+        group.Equals(CaseCategory.PreventiveGroup, StringComparison.OrdinalIgnoreCase)
+        && name.Equals(CaseCategory.PreventiveName, StringComparison.OrdinalIgnoreCase);
+
+    private async Task EnsureNotSystemAsync(long id, CancellationToken cancellationToken)
+    {
+        if (await db.CaseCategories.AsNoTracking().SingleOrDefaultAsync(c => c.Id == id, cancellationToken) is { } c
+            && IsSystem(c.GroupName, c.Name))
+        {
+            throw CatalogAdminErrors.SystemItem();
+        }
+    }
+
     public async Task<IReadOnlyList<CaseCategoryAdminResponse>> ListCaseCategoriesAsync(CancellationToken cancellationToken) =>
         await db.CaseCategories.AsNoTracking()
+            .Where(c => c.GroupName != CaseCategory.PreventiveGroup || c.Name != CaseCategory.PreventiveName)
             .OrderBy(c => c.ArchivedAt != null).ThenBy(c => c.Name)
             .Select(c => new CaseCategoryAdminResponse(
                 c.Id, c.GroupName, c.Name, c.Description, c.AssetTypeId, c.AssetType == null ? null : c.AssetType.Name,
@@ -46,6 +64,11 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
             ? existing.GroupName
             : assetType?.Name ?? GeneralGroup;
         var name = request.Name.Trim();
+        if (IsSystem(group, name) || (existing is not null && IsSystem(existing.GroupName, existing.Name)))
+        {
+            throw CatalogAdminErrors.SystemItem();
+        }
+
         var category = await SaveAsync(
             db.CaseCategories, id, AuditTarget.CaseCategory,
             c => c.GroupName.ToLower() == group.ToLower() && c.Name.ToLower() == name.ToLower(),
@@ -63,15 +86,19 @@ internal sealed class CatalogAdminService(AppDbContext db, IAuditService audit, 
 
     public async Task<CaseCategoryAdminResponse> SetCaseCategoryArchivedAsync(long id, bool archived, CancellationToken cancellationToken)
     {
+        await EnsureNotSystemAsync(id, cancellationToken);
         await SetArchivedAsync(
             db.CaseCategories, id, AuditTarget.CaseCategory, archived,
             c => new { c.Id, c.GroupName, c.Name, c.AssetTypeId, c.ArchivedAt }, cancellationToken);
         return (await ListCaseCategoriesAsync(cancellationToken)).Single(c => c.Id == id);
     }
 
-    public Task DeleteCaseCategoryAsync(long id, CancellationToken cancellationToken) =>
-        DeleteAsync(db.CaseCategories, id, AuditTarget.CaseCategory, () => db.Cases.CountAsync(c => c.CategoryId == id, cancellationToken),
+    public async Task DeleteCaseCategoryAsync(long id, CancellationToken cancellationToken)
+    {
+        await EnsureNotSystemAsync(id, cancellationToken);
+        await DeleteAsync(db.CaseCategories, id, AuditTarget.CaseCategory, () => db.Cases.CountAsync(c => c.CategoryId == id, cancellationToken),
             c => new { c.Id, c.GroupName, c.Name }, cancellationToken);
+    }
 
     // ----- asset categories -------------------------------------------------------------------------------------
 

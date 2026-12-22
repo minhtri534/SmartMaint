@@ -37,7 +37,7 @@ export function RejectDialog({ caseDetail, open, onClose }: Props) {
   )
 }
 
-/** Open cases of the same building the request may repeat; the same asset first. */
+/** Open cases of the same building the request may repeat (not one already reported done); the same room first. */
 function candidatesFor(c: CaseDetail, all: CaseSummary[]) {
   return all
     .filter(
@@ -45,6 +45,7 @@ function candidatesFor(c: CaseDetail, all: CaseSummary[]) {
         x.id !== c.id &&
         !x.isPreventive &&
         x.status !== 'pending' &&
+        x.status !== 'completed' &&
         !FINAL_STATUSES.includes(x.status) &&
         x.location.buildingId === c.location.buildingId,
     )

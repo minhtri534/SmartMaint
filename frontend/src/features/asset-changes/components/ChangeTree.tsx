@@ -295,12 +295,13 @@ function AssetInfoDialog({
 }) {
   const line = row.line
   const changes = line && (line.kind === 'add_asset' || line.kind === 'edit_asset')
-  const typeOf = (id: number | null | undefined) => {
-    const t = types.find((x) => x.id === id)
-    return t ? `${t.categoryName} · ${t.name}` : '—'
+  // A read-only page has no option lists: the names saved with the line are used.
+  const typeOf = (l: Line) => {
+    const t = types.find((x) => x.id === l.typeId)
+    return t ? `${t.categoryName} · ${t.name}` : (l.typeName ?? '—')
   }
-  const makerOf = (id: number | null | undefined) =>
-    makers.find((m) => m.id === id)?.name ?? 'Unknown'
+  const makerOf = (l: Line) =>
+    makers.find((m) => m.id === l.manufacturerId)?.name ?? l.manufacturerName ?? 'Unknown'
   return (
     <Dialog
       open
@@ -335,8 +336,8 @@ function AssetInfoDialog({
               title="After approval"
               rows={[
                 ['Name', line.name ?? '—'],
-                ['Type', typeOf(line.typeId)],
-                ['Manufacturer', makerOf(line.manufacturerId)],
+                ['Type', typeOf(line)],
+                ['Manufacturer', makerOf(line)],
                 ['Copyrighted', line.hasCopyright ? 'Yes' : 'No'],
                 ['Warranty until', formatDate(line.warrantyEndDate)],
                 ...detailRows(line.quantity ?? 1, {
@@ -501,7 +502,7 @@ function AssetGroups({
     const a = row.id !== null ? roomAssets.find((x) => x.id === row.id) : undefined
     const t = types.find((x) => x.id === row.typeId)
     return {
-      name: t?.name ?? a?.typeName ?? 'Other',
+      name: t?.name ?? row.line?.typeName ?? a?.typeName ?? 'Other',
       category: t?.categoryName ?? a?.categoryName ?? '',
     }
   }
@@ -686,6 +687,7 @@ function assetLine(a: RoomAsset, roomRef: string, key: string, makers: Manufactu
       installDate: a.info?.installDate ?? null,
       photo: a.info?.photoPath ?? null,
       specs: a.info?.specs ?? [],
+      targetUpdatedAt: a.info?.updatedAt ?? null,
     },
     roomRef,
   )
@@ -894,6 +896,7 @@ function PlaceDialog({
     stairs: outOf(num(stairs), 0, 50) ? 'A whole number from 0 to 50.' : null,
     inUse: outOf(num(inUse), 1900, year) ? `A year from 1900 to ${year}.` : null,
   }
+  const addressError = address.trim().length > 200 ? 'At most 200 characters.' : null
   const value = name.trim()
   const error =
     level === 'floor'
@@ -916,7 +919,11 @@ function PlaceDialog({
         onSubmit={(e) => {
           e.preventDefault()
           setTried(true)
-          if (error || (level === 'building' && Object.values(specErrors).some(Boolean))) return
+          if (
+            error ||
+            (level === 'building' && (addressError || Object.values(specErrors).some(Boolean)))
+          )
+            return
           onSave({
             ...line,
             name: value,
@@ -951,6 +958,7 @@ function PlaceDialog({
             label="Address"
             hint="Optional"
             value={address}
+            error={tried ? (addressError ?? undefined) : undefined}
             onChange={(e) => setAddress(e.target.value)}
           />
         )}

@@ -20,6 +20,7 @@ import {
   TextField,
   useTableSort,
 } from '@/shared/ui'
+import { errorText } from '@/lib/api-error'
 import { cn } from '@/shared/utils/cn'
 import { maintenanceApi } from '../api'
 import { IconAction } from '../components/IconAction'
@@ -29,14 +30,14 @@ import type { Checklist } from '../types'
 
 /**
  * PM-04 Checklist templates (ERD: CaseChecklists + ChecklistTasks). A plan copies the items of its checklist onto
- * every work order it makes. Staff edit; the Manager reads. A checklist used by a plan cannot be
- * deleted (the work orders keep their own copy, so editing is safe).
+ * every work order it makes. Staff edit; the Manager reads. A checklist used by a plan cannot be deleted; one used by a
+ * plan that runs or waits for approval cannot be edited either (the manager approved it as it is): it is copied.
  */
 export function ChecklistsPage() {
   const { user } = useAuth()
   const list = useChecklists()
   const remove = useMaintenanceMutation(maintenanceApi.deleteChecklist)
-  const [editing, setEditing] = useState<{ item: Checklist | null } | null>(null)
+  const [editing, setEditing] = useState<{ item: Checklist | null; copy?: boolean } | null>(null)
   const [deleting, setDeleting] = useState<Checklist | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
   const [search, setSearch] = useState('')
@@ -135,9 +136,11 @@ export function ChecklistsPage() {
                   <td className="py-2">
                     <span className="flex min-h-12 items-center justify-end">
                       <IconAction
-                        icon="compose"
-                        label={`Edit ${c.name}`}
-                        onClick={() => setEditing({ item: c })}
+                        icon={c.locked ? 'copy' : 'compose'}
+                        label={
+                          c.locked ? `Copy ${c.name} (a plan uses it: no edit)` : `Edit ${c.name}`
+                        }
+                        onClick={() => setEditing({ item: c, copy: c.locked })}
                       />
                       {c.usedByPlans === 0 && (
                         <IconAction
@@ -161,9 +164,11 @@ export function ChecklistsPage() {
           open
           wide
           onClose={() => setEditing(null)}
-          title={editing.item ? 'Edit checklist' : 'New checklist'}
+          title={
+            editing.copy ? 'Copy checklist' : editing.item ? 'Edit checklist' : 'New checklist'
+          }
         >
-          <ChecklistForm item={editing.item} onDone={() => setEditing(null)} />
+          <ChecklistForm item={editing.item} copy={editing.copy} onDone={() => setEditing(null)} />
         </Dialog>
       )}
       {deleting && (
@@ -184,7 +189,16 @@ export function ChecklistsPage() {
   )
 }
 
-function ChecklistForm({ item, onDone }: { item: Checklist | null; onDone: () => void }) {
+function ChecklistForm({
+  item,
+  copy = false,
+  onDone,
+}: {
+  item: Checklist | null
+  /** Saved as a new checklist filled from the item. */
+  copy?: boolean
+  onDone: () => void
+}) {
   const save = useMaintenanceMutation(maintenanceApi.saveChecklist)
   const {
     register,
@@ -194,7 +208,7 @@ function ChecklistForm({ item, onDone }: { item: Checklist | null; onDone: () =>
   } = useForm<ChecklistFormValues>({
     resolver: zodResolver(checklistSchema),
     defaultValues: {
-      name: item?.name ?? '',
+      name: item ? (copy ? `${item.name} (copy)`.slice(0, 120) : item.name) : '',
       description: item?.description ?? '',
       tasks: item?.tasks.map((t) => ({ name: t.name })) ?? [{ name: '' }],
     },
@@ -204,7 +218,7 @@ function ChecklistForm({ item, onDone }: { item: Checklist | null; onDone: () =>
   const onSubmit = handleSubmit((v) =>
     save.mutate(
       {
-        id: item?.id ?? null,
+        id: copy ? null : (item?.id ?? null),
         name: v.name,
         description: v.description || null,
         tasks: v.tasks.map((t) => ({ name: t.name })),
@@ -221,7 +235,11 @@ function ChecklistForm({ item, onDone }: { item: Checklist | null; onDone: () =>
         error={errors.name?.message}
         {...register('name')}
       />
-      <TextField label="Description" {...register('description')} />
+      <TextField
+        label="Description"
+        error={errors.description?.message}
+        {...register('description')}
+      />
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">Items *</legend>
         {tasks.fields.map((row, i) => (
@@ -253,7 +271,7 @@ function ChecklistForm({ item, onDone }: { item: Checklist | null; onDone: () =>
           </Button>
         </div>
       </fieldset>
-      {save.error && <Alert>{save.error.message}</Alert>}
+      {save.error && <Alert>{errorText(save.error)}</Alert>}
       <DialogActions>
         <Button variant="ghost" onClick={onDone}>
           Back

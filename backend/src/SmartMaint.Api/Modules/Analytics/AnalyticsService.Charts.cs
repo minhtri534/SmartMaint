@@ -19,7 +19,9 @@ internal sealed partial class AnalyticsService
         var now = clock.GetUtcNow();
         var buckets = Buckets(period, query.Step);
         var incidents = cases.Where(IsIncident).ToList();
+        // Hours and costs of every case; "jobs" counts a reassigned job once.
         var work = cases.Where(c => c.MergedIntoCaseId == null).ToList();
+        var jobs = cases.Where(IsCounted).ToList();
 
         static string Building(Case c) => c.Room.Floor.Building.Name;
 
@@ -33,11 +35,11 @@ internal sealed partial class AnalyticsService
             ChartMetric.CasesReported => Count("cases", "Building", incidents, c => c.SubmittedAt, Building),
             ChartMetric.CasesCompleted => Count("cases", "Building", incidents, c => c.CompletedAt, Building),
             ChartMetric.CasesLate => Count("cases", "Building",
-                incidents.Where(c => c.DueAt is { } due && due < now && (c.CompletedAt is { } done ? done > due : !Final.Contains(c.Status))).ToList(),
+                incidents.Where(c => c.DueAt is { } due && due < now && (c.CompletedAt is null ? !Final.Contains(c.Status) : !MetDeadline(c))).ToList(),
                 c => c.DueAt, Building),
             ChartMetric.TechnicianCompleted => Count("cases", "Technician",
-                work.Where(c => c.Technician != null).ToList(), c => c.CompletedAt, c => c.Technician!.FullName),
-            ChartMetric.TechnicianOnTime => OnTimeChart(work.Where(c => c.Technician != null).ToList(), now),
+                jobs.Where(c => c.Technician != null).ToList(), c => c.CompletedAt, c => c.Technician!.FullName),
+            ChartMetric.TechnicianOnTime => OnTimeChart(jobs.Where(c => c.Technician != null).ToList(), now),
             ChartMetric.TechnicianLabourHours => Sum("hours", "Technician",
                 work.Where(c => c.Technician != null && c.ActualCompletionHours != null).ToList(), c => c.CompletedAt,
                 c => c.Technician!.FullName, c => (double)c.ActualCompletionHours!.Value),
@@ -50,7 +52,7 @@ internal sealed partial class AnalyticsService
             ChartMetric.CostByKind => Sum("VND", "Case kind", work.Where(c => c.Costs.Count > 0).ToList(), c => c.CompletedAt,
                 KindOf, c => (double)c.Costs.Sum(x => x.Amount)),
             ChartMetric.SlaMet => SlaChart(incidents, now),
-            ChartMetric.Backlog => BacklogChart(incidents, now),
+            ChartMetric.Backlog => BacklogChart(jobs, now),
             _ => throw new ArgumentOutOfRangeException(nameof(query)),
         };
         return new ChartResponse(period, query.Metric, query.Step, unit, points, by, parts);
@@ -92,9 +94,10 @@ internal sealed partial class AnalyticsService
 
         (string, string, List<ChartPoint>, List<ChartPart>) BacklogChart(List<Case> rows, DateTimeOffset current)
         {
-            // Open at a moment = reported before it and not finished by then (a step not over yet: now).
+            // Open at a moment = reported before it and not closed by then (a step not over yet: now). The same work as the
+            // "Open" tile: preventive work orders too, and work reported done that the staff still has to check.
             int OpenAt(IEnumerable<Case> set, DateTimeOffset at) =>
-                set.Count(c => c.SubmittedAt < at && !(FinishedAt(c) <= at));
+                set.Count(c => c.SubmittedAt < at && !(LeftBacklogAt(c) <= at));
             // The moment just after now, so work reported this very instant is open too.
             var justNow = current.AddTicks(1);
             var line = buckets.Select(b => new ChartPoint(b.Start, OpenAt(rows, b.To < justNow ? b.To : justNow))).ToList();
@@ -122,25 +125,21 @@ internal sealed partial class AnalyticsService
         }
     }
 
+    /// <summary>When the request went out: the work was reported done, or it was rejected / cancelled. Null while open.</summary>
+    private static DateTimeOffset? FinishedAt(Case c) => c.CompletedAt ?? LeftBacklogAt(c);
+
     /// <summary>
-    /// When the work left the backlog: reported done, or (rejected / cancelled / closed without it) its last move to that
-    /// status. Null while open: a reopened case clears its CompletedAt, so it counts as open since it was reported.
+    /// When the case reached its final status (closed / rejected / cancelled). Null while open: a reopened case counts as
+    /// open since it was reported.
     /// </summary>
-    private static DateTimeOffset? FinishedAt(Case c) =>
-        c.CompletedAt ?? (Final.Contains(c.Status)
-            ? c.History.Where(h => h.NewStatus == c.Status).Select(h => (DateTimeOffset?)h.ChangedAt).Max() ?? c.SubmittedAt
-            : null);
+    private static DateTimeOffset? LeftBacklogAt(Case c) => Final.Contains(c.Status)
+        ? c.ClosedAt ?? c.History.Where(h => h.NewStatus == c.Status).Select(h => (DateTimeOffset?)h.ChangedAt).Max() ?? c.CompletedAt ?? c.SubmittedAt
+        : null;
 
     /// <summary>The first approve / reject of a reported request: who decided, when, and the minutes since the report.</summary>
     private static (string Staff, DateTimeOffset At, double Minutes)? FirstDecision(Case c)
     {
-        var history = c.History.OrderBy(h => h.ChangedAt).ThenBy(h => h.Id).ToList();
-        if (history.FirstOrDefault()?.NewStatus != CaseStatus.Pending)
-        {
-            return null;
-        }
-
-        var decision = history.Skip(1).FirstOrDefault(h => h.NewStatus is CaseStatus.Approved or CaseStatus.Rejected);
+        var decision = FirstDecisionRow(c);
         return decision?.ChangedBy is null
             ? null
             : (decision.ChangedBy.FullName, decision.ChangedAt, (decision.ChangedAt - c.SubmittedAt).TotalMinutes);

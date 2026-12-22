@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toApiError } from '@/lib/api-error'
 import { caseKeys, casesApi } from './api'
 import { suggestServiceType } from './suggest'
 import type { ServiceType, ServiceTypeSuggestion } from './types'
@@ -16,7 +18,6 @@ export function useServiceTypes() {
   return useQuery({
     queryKey: caseKeys.serviceTypes,
     queryFn: casesApi.serviceTypes,
-    staleTime: Infinity,
   })
 }
 
@@ -24,7 +25,6 @@ export function useBuildings() {
   return useQuery({
     queryKey: caseKeys.buildings,
     queryFn: casesApi.buildings,
-    staleTime: Infinity,
   })
 }
 
@@ -80,7 +80,23 @@ export function useCaseMutation<TVariables, TResult>(
       Promise.all(
         [caseKeys.all, ['schedule']].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
+    // Refused because someone changed the case meanwhile: show it as it is now.
+    onError: (error) => {
+      if (toApiError(error).status === 409)
+        void queryClient.invalidateQueries({ queryKey: caseKeys.all })
+    },
   })
+}
+
+/**
+ * The version a form sends. The case refreshes behind the form (a technician ticks a task): while the part the form
+ * edits is still as it was opened, the newest version is right. Once that part changed, it stays the opened one, which
+ * the server refuses.
+ */
+export function useFormVersion(version: number, edited: unknown): number {
+  const now = JSON.stringify(edited)
+  const [opened] = useState({ version, edited: now })
+  return opened.edited === now ? version : opened.version
 }
 
 /**

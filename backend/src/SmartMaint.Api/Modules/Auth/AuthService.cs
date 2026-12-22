@@ -28,18 +28,20 @@ internal sealed class AuthService(
         var now = clock.GetUtcNow();
         if (user.Status == UserStatus.Deactivated)
         {
+            await RecordFailedSignInAsync(user, "deactivated", cancellationToken);
             throw AuthErrors.AccountDeactivated();
         }
 
         if (user.IsLockedOut(now))
         {
+            await RecordFailedSignInAsync(user, "locked", cancellationToken);
             throw AuthErrors.AccountLocked(user.LockedUntil!.Value, now);
         }
 
         if (!passwordHasher.Verify(user.PasswordHash, request.Password))
         {
             user.RecordFailedLogin(now, _options.MaxFailedAttempts, TimeSpan.FromMinutes(_options.LockoutMinutes));
-            await db.SaveChangesAsync(cancellationToken);
+            await RecordFailedSignInAsync(user, "wrong_password", cancellationToken);
             throw user.IsLockedOut(now) ? AuthErrors.AccountLocked(user.LockedUntil!.Value, now) : AuthErrors.InvalidCredentials();
         }
 
@@ -49,6 +51,21 @@ internal sealed class AuthService(
 
         await db.SaveChangesAsync(cancellationToken);
         return IssueToken(user);
+    }
+
+    /// <summary>
+    /// BR-16: every refused sign-in on a known account, with the reason and never the password. An unknown e-mail leaves no
+    /// row: there is no account to name, and people sometimes type their password in the e-mail box.
+    /// </summary>
+    private async Task RecordFailedSignInAsync(Account user, string reason, CancellationToken cancellationToken)
+    {
+        audit.Record(user.Id, AuditTarget.Account, user.Id, AuditOperation.SignInFailed, null, new { user.Id, user.Email, Reason = reason });
+        if (reason == "wrong_password" && user.IsLockedOut(clock.GetUtcNow()))
+        {
+            audit.Record(user.Id, AuditTarget.Account, user.Id, AuditOperation.AccountLocked, null, new { user.Id, user.Email, user.LockedUntil });
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>
@@ -82,6 +99,7 @@ internal sealed class AuthService(
         }
 
         user.ChangePassword(passwordHasher.Hash(request.NewPassword));
+        audit.Record(user.Id, AuditTarget.Account, user.Id, AuditOperation.ChangePassword, null, new { user.Id, user.Email });
         await db.SaveChangesAsync(cancellationToken);
         return IssueToken(user);
     }
