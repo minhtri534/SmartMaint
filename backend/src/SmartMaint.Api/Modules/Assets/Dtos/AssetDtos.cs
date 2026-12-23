@@ -133,7 +133,7 @@ public sealed record AssetSpecDto(string Name, string Value);
 public sealed record AssetInfoResponse(
     string? SerialNumber,
     string? Model,
-    int? YearMade,
+    DateOnly? ProductionDate,
     DateOnly? InstallDate,
     string? PhotoPath,
     string? PhotoUrl,
@@ -151,7 +151,7 @@ public sealed record AssetRequest(
     int Quantity = 1,
     string? SerialNumber = null,
     string? Model = null,
-    int? YearMade = null,
+    DateOnly? ProductionDate = null,
     DateOnly? InstallDate = null,
     string? PhotoPath = null,
     IReadOnlyList<AssetSpecDto>? Specs = null);

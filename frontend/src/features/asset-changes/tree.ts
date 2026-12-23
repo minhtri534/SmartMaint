@@ -51,6 +51,8 @@ export interface Row {
   typeId?: number | null
   /** More than 1 = a lot. */
   quantity?: number
+  /** A room's m². */
+  areaM2?: number | null
 }
 
 export interface Stat {
@@ -58,6 +60,16 @@ export interface Stat {
   value: number
   label: string
 }
+
+/** B2, B1, G, 1, 2… (as the server orders them), other names last. */
+const floorOrder = (number: string) => {
+  const n = number.trim().toUpperCase()
+  if (/^B\d+$/.test(n)) return -Number(n.slice(1))
+  if (n === 'G') return 0
+  return /^\d+$/.test(n) ? Number(n) : 1000
+}
+const natural = (x: string, y: string) => x.localeCompare(y, undefined, { numeric: true })
+const numberOf = (row: Row) => row.name.replace(/^Floor /, '')
 
 const count = (rooms: { assetCount: number }[]) => rooms.reduce((n, r) => n + r.assetCount, 0)
 const roomsIn = (b: BuildingNode) => b.floors.flatMap((f) => f.rooms)
@@ -101,7 +113,7 @@ export function indexTree(tree: BuildingNode[]) {
 export type TreeIndex = ReturnType<typeof indexTree>
 
 /** Every ref above (and including) a place, following new places through their lines. */
-function chain(ref: string | null, lines: Line[], index: TreeIndex): string[] {
+export function chain(ref: string | null, lines: Line[], index: TreeIndex): string[] {
   const refs: string[] = []
   let current = ref
   while (current && !refs.includes(current)) {
@@ -178,9 +190,16 @@ export function buildingRows(tree: BuildingNode[], lines: Line[], dirty: Set<str
   })
   const added = lines
     .filter((l) => l.kind === 'add_building')
-    .map((l): Row => newRow(l, l.name ?? '', l.address ?? 'No address', dirty))
+    .map((l): Row => ({
+      ...newRow(l, l.name ?? '', l.address ?? 'No address', dirty),
+      stats: [{ icon: 'layers', value: newIn(lines, 'add_floor', l.key), label: 'Floors' }],
+    }))
   return [...existing, ...added]
 }
+
+/** How many new things of a kind the list puts in a place. */
+const newIn = (lines: Line[], kind: Line['kind'], ref: string) =>
+  lines.filter((l) => l.kind === kind && parentRef(l) === ref).length
 
 function newRow(l: Line, name: string, sub: string | null, dirty: Set<string>): Row {
   return {
@@ -227,8 +246,14 @@ export function floorRows(
   })
   const added = lines
     .filter((l) => l.kind === 'add_floor' && parentRef(l) === buildingRef)
-    .map((l) => newRow(l, `Floor ${l.name ?? ''}`, null, dirty))
-  return [...existing, ...added]
+    .map((l) => ({
+      ...newRow(l, `Floor ${l.name ?? ''}`, null, dirty),
+      stats: [{ icon: 'door' as const, value: newIn(lines, 'add_room', l.key), label: 'Rooms' }],
+    }))
+  return [...existing, ...added].sort(
+    (x, y) =>
+      floorOrder(numberOf(x)) - floorOrder(numberOf(y)) || natural(numberOf(x), numberOf(y)),
+  )
 }
 
 /** The rooms of a floor (existing or new). */
@@ -251,6 +276,7 @@ export function roomRows(
       name: line?.kind === 'rename_room' ? line.name! : r.roomNumber,
       sub: roomSub(r.assetCount, (line?.kind === 'rename_room' && line.roomKind) || r.kind),
       kind: (line?.kind === 'rename_room' && line.roomKind) || r.kind,
+      areaM2: line?.kind === 'rename_room' ? (line.areaM2 ?? null) : r.areaM2,
       stats: [{ icon: 'box', value: r.assetCount, label: 'Assets' }],
       alert: (r.openCases ?? 0) > 0,
       mark: markOf(line, ['delete_room']),
@@ -265,8 +291,10 @@ export function roomRows(
     .map((l) => ({
       ...newRow(l, l.name ?? '', ROOM_KIND_LABELS[l.roomKind ?? 'leased'], dirty),
       kind: l.roomKind ?? 'leased',
+      areaM2: l.areaM2 ?? null,
+      stats: [{ icon: 'box' as const, value: newIn(lines, 'add_asset', l.key), label: 'Assets' }],
     }))
-  return [...existing, ...added]
+  return [...existing, ...added].sort((x, y) => natural(x.name, y.name))
 }
 
 /** "3 assets · Common area": the kind is shown for every room, so lobbies and technical rooms stand out. */
@@ -334,6 +362,33 @@ export function assetRows(
     }))
   return [...existing, ...added]
 }
+
+/** B2, B1, G, 1…9 for 2 basements and 10 floors above ground (the ground floor is one of them). */
+export function floorNames(basements: number, floors: number): string[] {
+  return [
+    ...Array.from({ length: basements }, (_, i) => `B${basements - i}`),
+    ...Array.from({ length: floors }, (_, i) => (i === 0 ? 'G' : String(i))),
+  ]
+}
+
+/** The next free room numbers of a floor: 501, 502… on 5, G01… on G, B1-01… on B1. */
+export function roomNames(floor: string, rooms: number, taken: string[]): string[] {
+  const prefix = /^(\d+|G)$/i.test(floor) ? floor : `${floor}-`
+  const used = new Set(taken.map((t) => t.trim().toLowerCase()))
+  const names: string[] = []
+  for (let i = 1; names.length < rooms; i++) {
+    const name = `${prefix}${String(i).padStart(2, '0')}`
+    if (!used.has(name.toLowerCase())) names.push(name)
+  }
+  return names
+}
+
+/** "501 – 512" for a run of names, all of them when there are few. */
+export const namesInShort = (names: string[]) =>
+  names.length <= 6 ? names.join(', ') : `${names.slice(0, 3).join(', ')} … ${names.at(-1)}`
+
+/** The most lines one request may hold (mirrors backend ChangeListRequestValidator). */
+export const MAX_LINES = 1000
 
 /** The next free line key ("n7"). */
 export function nextKey(lines: Line[]): string {

@@ -110,7 +110,7 @@ internal sealed class AssetChangeService(
             i.ManufacturerId, i.ManufacturerId is { } m ? makers.GetValueOrDefault(m) : null,
             i.HasCopyright, i.WarrantyEndDate, i.TargetLabel, at.GetValueOrDefault(i.Id), problems.GetValueOrDefault(i.Position),
             i.AreaM2, i.BasementFloors, i.StairCount, i.YearInUse, i.RoomKind, i.Quantity, i.SerialNumber, i.Model,
-            i.YearMade, i.InstallDate, i.PhotoPath, i.PhotoPath is { } p ? photoUrls.GetValueOrDefault(p) : null,
+            i.ProductionDate, i.InstallDate, i.PhotoPath, i.PhotoPath is { } p ? photoUrls.GetValueOrDefault(p) : null,
             (i.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList(), i.TargetUpdatedAt)).ToList();
         var s = Summary(list, names[list.Id]);
         return new ChangeListDetailResponse(
@@ -290,84 +290,143 @@ internal sealed class AssetChangeService(
     {
         var newIds = new Dictionary<string, long>();
         long Parent(long? id, string? key) => id ?? newIds[key!];
-        foreach (var item in Ordered(list.Items))
+        foreach (var group in Ordered(list.Items).GroupBy(i => i.Kind))
         {
-            try
+            // Team note 23/12: a new building brings hundreds of floors, rooms and assets. They are added together (a few
+            // queries instead of several a line); SimulateAsync has just checked each of them.
+            if (group.Key is AssetChangeKind.AddFloor or AssetChangeKind.AddRoom or AssetChangeKind.AddAsset)
             {
-                switch (item.Kind)
+                foreach (var item in group)
                 {
-                    case AssetChangeKind.AddBuilding:
-                        // Made here, not by the facility service: its reply reads the tree of the caller's buildings, and
-                        // the new building is not one of them until the manager's assignment below. The name was checked above.
-                        var building = new Building { Name = item.Name!.Trim(), Address = item.Address };
-                        FacilityService.ApplySpecs(building, BuildingRequestOf(item));
-                        db.Buildings.Add(building);
-                        await db.SaveChangesAsync(cancellationToken);
-                        item.BuildingId = newIds[item.Key] = building.Id;
-                        db.ManagerBuildingAssignments.Add(new ManagerBuildingAssignment { ManagerId = currentUser.Id, BuildingId = building.Id });
-                        await db.SaveChangesAsync(cancellationToken);
-                        break;
-                    case AssetChangeKind.EditBuilding:
-                        await facilities.UpdateBuildingAsync(item.BuildingId!.Value, BuildingRequestOf(item), cancellationToken);
-                        break;
-                    case AssetChangeKind.AddFloor:
-                        var buildingId = Parent(item.BuildingId, item.ParentKey);
-                        var floor = await facilities.CreateFloorAsync(new FloorRequest(buildingId, item.Name!), cancellationToken);
-                        item.BuildingId = buildingId;
-                        item.FloorId = newIds[item.Key] = floor.Id;
-                        break;
-                    case AssetChangeKind.RenameFloor:
-                        var floorBuilding = await db.Floors.Where(f => f.Id == item.FloorId).Select(f => f.BuildingId).SingleAsync(cancellationToken);
-                        await facilities.UpdateFloorAsync(item.FloorId!.Value, new FloorRequest(floorBuilding, item.Name!), cancellationToken);
-                        break;
-                    case AssetChangeKind.AddRoom:
-                        var floorId = Parent(item.FloorId, item.ParentKey);
-                        var room = await facilities.CreateRoomAsync(
-                            new RoomRequest(floorId, item.Name!, item.RoomKind ?? RoomKind.Leased), cancellationToken);
-                        item.FloorId = floorId;
-                        item.RoomId = newIds[item.Key] = room.Id;
-                        break;
-                    case AssetChangeKind.RenameRoom:
-                        var current = await db.Rooms.Where(r => r.Id == item.RoomId).Select(r => new { r.FloorId, r.Kind })
-                            .SingleAsync(cancellationToken);
-                        await facilities.UpdateRoomAsync(item.RoomId!.Value,
-                            new RoomRequest(current.FloorId, item.Name!, item.RoomKind ?? current.Kind), cancellationToken);
-                        break;
-                    case AssetChangeKind.AddAsset:
-                        item.RoomId = Parent(item.RoomId, item.ParentKey);
-                        item.AssetId = (await assets.CreateAsync(AssetRequestOf(item), cancellationToken)).Id;
-                        break;
-                    case AssetChangeKind.EditAsset:
-                        item.RoomId = Parent(item.RoomId, item.ParentKey);
-                        var from = await BuildingOfAssetAsync(item.AssetId!.Value, cancellationToken);
-                        await assets.UpdateAsync(item.AssetId!.Value, AssetRequestOf(item), cancellationToken);
-                        if (await BuildingOfAssetAsync(item.AssetId!.Value, cancellationToken) != from)
-                        {
-                            await LeavePlansAsync(item.AssetId!.Value, cancellationToken);
-                        }
-
-                        break;
-                    case AssetChangeKind.RetireAsset:
-                        await assets.RetireAsync(item.AssetId!.Value, cancellationToken);
-                        break;
-                    case AssetChangeKind.DeleteAsset:
-                        await assets.DeleteAsync(item.AssetId!.Value, cancellationToken);
-                        break;
-                    case AssetChangeKind.DeleteRoom:
-                        await facilities.DeleteRoomAsync(item.RoomId!.Value, cancellationToken);
-                        break;
-                    case AssetChangeKind.DeleteFloor:
-                        await facilities.DeleteFloorAsync(item.FloorId!.Value, cancellationToken);
-                        break;
-                    case AssetChangeKind.DeleteBuilding:
-                        await facilities.DeleteBuildingAsync(item.BuildingId!.Value, cancellationToken);
-                        break;
+                    if (group.Key == AssetChangeKind.AddFloor) item.BuildingId = Parent(item.BuildingId, item.ParentKey);
+                    else if (group.Key == AssetChangeKind.AddRoom) item.FloorId = Parent(item.FloorId, item.ParentKey);
+                    else item.RoomId = Parent(item.RoomId, item.ParentKey);
                 }
+
+                await AddAllAsync(group.Key, group.ToList(), newIds, cancellationToken);
+                continue;
             }
-            catch (AppException e)
+
+            foreach (var item in group)
             {
-                throw AssetChangeErrors.HasProblems(item.Position, e.Message);
+                await ApplyLineAsync(item, newIds, Parent, cancellationToken);
             }
+        }
+    }
+
+    /// <summary>Adds every new floor, room or asset of the list, whose place is known by now, and writes their ids back.</summary>
+    private async Task AddAllAsync(
+        AssetChangeKind kind, IReadOnlyList<AssetChangeItem> lines, Dictionary<string, long> newIds, CancellationToken cancellationToken)
+    {
+        if (kind == AssetChangeKind.AddFloor)
+        {
+            var floors = lines.Select(i => (Line: i, Row: new Floor
+            {
+                BuildingId = i.BuildingId!.Value, FloorNumber = i.Name!.Trim(), PlanPath = i.PhotoPath,
+            })).ToList();
+            db.Floors.AddRange(floors.Select(f => f.Row));
+            await db.SaveChangesAsync(cancellationToken);
+            foreach (var (line, row) in floors)
+            {
+                line.FloorId = newIds[line.Key] = row.Id;
+                audit.Record(AuditTarget.Floor, row.Id, AuditOperation.Create, null, FacilityService.Snapshot(row));
+            }
+        }
+        else if (kind == AssetChangeKind.AddRoom)
+        {
+            var rooms = lines.Select(i => (Line: i, Row: new Room
+            {
+                FloorId = i.FloorId!.Value, RoomNumber = i.Name!.Trim(), Kind = i.RoomKind ?? RoomKind.Leased, AreaM2 = i.AreaM2,
+            })).ToList();
+            db.Rooms.AddRange(rooms.Select(r => r.Row));
+            await db.SaveChangesAsync(cancellationToken);
+            foreach (var (line, row) in rooms)
+            {
+                line.RoomId = newIds[line.Key] = row.Id;
+                audit.Record(AuditTarget.Room, row.Id, AuditOperation.Create, null, FacilityService.Snapshot(row));
+            }
+        }
+        else
+        {
+            var added = lines.Select(i =>
+            {
+                var row = new Asset();
+                AssetService.Apply(row, AssetRequestOf(i));
+                return (Line: i, Row: row);
+            }).ToList();
+            db.Assets.AddRange(added.Select(a => a.Row));
+            await db.SaveChangesAsync(cancellationToken);
+            foreach (var (line, row) in added)
+            {
+                line.AssetId = row.Id;
+                audit.Record(AuditTarget.Asset, row.Id, AuditOperation.Create, null, AssetService.Snapshot(row));
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task ApplyLineAsync(
+        AssetChangeItem item, Dictionary<string, long> newIds, Func<long?, string?, long> parent, CancellationToken cancellationToken)
+    {
+        try
+        {
+            switch (item.Kind)
+            {
+                case AssetChangeKind.AddBuilding:
+                    // Made here, not by the facility service: its reply reads the tree of the caller's buildings, and
+                    // the new building is not one of them until the manager's assignment below. The name was checked above.
+                    var building = new Building { Name = item.Name!.Trim(), Address = item.Address };
+                    FacilityService.ApplySpecs(building, BuildingRequestOf(item));
+                    db.Buildings.Add(building);
+                    await db.SaveChangesAsync(cancellationToken);
+                    item.BuildingId = newIds[item.Key] = building.Id;
+                    db.ManagerBuildingAssignments.Add(new ManagerBuildingAssignment { ManagerId = currentUser.Id, BuildingId = building.Id });
+                    await db.SaveChangesAsync(cancellationToken);
+                    break;
+                case AssetChangeKind.EditBuilding:
+                    await facilities.UpdateBuildingAsync(item.BuildingId!.Value, BuildingRequestOf(item), cancellationToken);
+                    break;
+                case AssetChangeKind.RenameFloor:
+                    var floorBuilding = await db.Floors.Where(f => f.Id == item.FloorId).Select(f => f.BuildingId).SingleAsync(cancellationToken);
+                    await facilities.UpdateFloorAsync(item.FloorId!.Value, new FloorRequest(floorBuilding, item.Name!, item.PhotoPath), cancellationToken);
+                    break;
+                case AssetChangeKind.RenameRoom:
+                    var current = await db.Rooms.Where(r => r.Id == item.RoomId).Select(r => new { r.FloorId, r.Kind })
+                        .SingleAsync(cancellationToken);
+                    await facilities.UpdateRoomAsync(item.RoomId!.Value,
+                        new RoomRequest(current.FloorId, item.Name!, item.RoomKind ?? current.Kind, item.AreaM2), cancellationToken);
+                    break;
+                case AssetChangeKind.EditAsset:
+                    item.RoomId = parent(item.RoomId, item.ParentKey);
+                    var from = await BuildingOfAssetAsync(item.AssetId!.Value, cancellationToken);
+                    await assets.UpdateAsync(item.AssetId!.Value, AssetRequestOf(item), cancellationToken);
+                    if (await BuildingOfAssetAsync(item.AssetId!.Value, cancellationToken) != from)
+                    {
+                        await LeavePlansAsync(item.AssetId!.Value, cancellationToken);
+                    }
+
+                    break;
+                case AssetChangeKind.RetireAsset:
+                    await assets.RetireAsync(item.AssetId!.Value, cancellationToken);
+                    break;
+                case AssetChangeKind.DeleteAsset:
+                    await assets.DeleteAsync(item.AssetId!.Value, cancellationToken);
+                    break;
+                case AssetChangeKind.DeleteRoom:
+                    await facilities.DeleteRoomAsync(item.RoomId!.Value, cancellationToken);
+                    break;
+                case AssetChangeKind.DeleteFloor:
+                    await facilities.DeleteFloorAsync(item.FloorId!.Value, cancellationToken);
+                    break;
+                case AssetChangeKind.DeleteBuilding:
+                    await facilities.DeleteBuildingAsync(item.BuildingId!.Value, cancellationToken);
+                    break;
+            }
+        }
+        catch (AppException e)
+        {
+            throw AssetChangeErrors.HasProblems(item.Position, e.Message);
         }
     }
 
@@ -405,7 +464,7 @@ internal sealed class AssetChangeService(
 
     private static AssetRequest AssetRequestOf(AssetChangeItem i) =>
         new(i.Name!.Trim(), i.RoomId!.Value, i.TypeId!.Value, i.ManufacturerId, i.HasCopyright ?? false, i.WarrantyEndDate,
-            i.Quantity ?? 1, i.SerialNumber, i.Model, i.YearMade, i.InstallDate, i.PhotoPath,
+            i.Quantity ?? 1, i.SerialNumber, i.Model, i.ProductionDate, i.InstallDate, i.PhotoPath,
             (i.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList());
 
     private static BuildingRequest BuildingRequestOf(AssetChangeItem i) =>
@@ -807,10 +866,14 @@ internal sealed class AssetChangeService(
         var knownPhotos = new HashSet<string>(savedPhotos, StringComparer.Ordinal);
         knownPhotos.UnionWith(await db.Assets.AsNoTracking()
             .Where(a => assetIds.Contains(a.Id) && a.PhotoPath != null).Select(a => a.PhotoPath!).ToListAsync(cancellationToken));
+        knownPhotos.UnionWith(await db.Floors.AsNoTracking()
+            .Where(f => floorIds.Contains(f.Id) && f.PlanPath != null).Select(f => f.PlanPath!).ToListAsync(cancellationToken));
         var photos = new Dictionary<int, string?>();
         for (var index = 0; index < request.Items.Count; index++)
         {
-            photos[index] = await AssetPhotos.ResolveAsync(storage, request.Items[index].Photo, knownPhotos, cancellationToken);
+            var folder = request.Items[index].Kind is AssetChangeKind.AddFloor or AssetChangeKind.RenameFloor
+                ? AssetPhotos.PlanFolder : AssetPhotos.Folder;
+            photos[index] = await AssetPhotos.ResolveAsync(storage, request.Items[index].Photo, knownPhotos, cancellationToken, folder);
         }
 
         // When each edited target was last changed: what the line is based on (Stale in SimulateAsync).
@@ -843,7 +906,7 @@ internal sealed class AssetChangeService(
             Quantity = r.Quantity,
             SerialNumber = string.IsNullOrWhiteSpace(r.SerialNumber) ? null : r.SerialNumber.Trim(),
             Model = string.IsNullOrWhiteSpace(r.Model) ? null : r.Model.Trim(),
-            YearMade = r.YearMade,
+            ProductionDate = r.ProductionDate,
             InstallDate = r.InstallDate,
             PhotoPath = photos[index],
             Specs = (r.Specs ?? []).Where(s => !string.IsNullOrWhiteSpace(s.Name))

@@ -1,5 +1,5 @@
-import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { useKeptState } from '@/shared/utils/trail'
 import { assetChangeDetailPath, paths } from '@/app/paths'
 import { useAuth } from '@/features/auth'
 import { TreePill } from '@/features/facilities'
@@ -40,7 +40,7 @@ export function ChangeListsPage() {
   const isStaff = user?.role === 'staff'
   const tabs = TABS.filter((t) => (t.roles as readonly string[]).includes(user?.role ?? ''))
   const tab = tabs.find((t) => t.value === params.get('tab')) ?? tabs[0]!
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useKeptState('search', '')
   const { sort, toggle } = useTableSort<'title' | 'building' | 'updated'>({
     key: 'updated',
     dir: 'desc',

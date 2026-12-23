@@ -1,43 +1,42 @@
 import { useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
+import { assetDetailPath, paths } from '@/app/paths'
 import type { BuildingNode } from '@/features/facilities'
-import {
-  Badge,
-  Button,
-  ConfirmDialog,
-  Dialog,
-  DialogActions,
-  EmptyBlock,
-  ErrorBlock,
-  Icon,
-  type IconName,
-  LoadingBlock,
-  SearchInput,
-  Select,
-  TextField,
-} from '@/shared/ui'
-import { formatAssetCode } from '@/shared/utils/asset-code'
-import { cn } from '@/shared/utils/cn'
-import { formatDate } from '@/shared/utils/format'
-import { useRoomAssets } from '../hooks'
+import { FloorPlanImage, FloorPlanView } from '@/features/facilities/components/FloorPlan'
 import {
   RoomKindLegend,
   TreeDot,
   TreePill,
   TreeTile,
 } from '@/features/facilities/components/TreeLook'
-import { AssetDialog } from './AssetDialog'
+import { useFloorPlan } from '@/features/facilities/hooks'
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyBlock,
+  Icon,
+  type IconName,
+  LinkButton,
+  SearchInput,
+} from '@/shared/ui'
+import { formatAssetCode } from '@/shared/utils/asset-code'
+import { cn } from '@/shared/utils/cn'
+import { formatDate } from '@/shared/utils/format'
+import { useKeptState } from '@/shared/utils/trail'
+import { useRoomAssets } from '../hooks'
 import {
   assetRows,
   buildingRows,
+  chain,
   dirtyRefs,
   emptyLine,
   floorRows,
   indexTree,
+  MAX_LINES,
   nextKey,
   parentRef,
   placedIn,
-  placeLabel,
   roomRows,
   withoutLine,
   type Line,
@@ -50,24 +49,58 @@ import {
   type AssetTypeOption,
   type ManufacturerOption,
   type RoomAsset,
-  type RoomKind,
 } from '../types'
+import { AssetDialog } from './AssetDialog'
+import {
+  ElevatorsDialog,
+  FloorPlanDialog,
+  FloorsDialog,
+  MoveDialog,
+  PlaceDialog,
+  RoomsDialog,
+  type Level,
+} from './PlaceDialogs'
 
-type Level = 'building' | 'floor' | 'room' | 'asset'
-/** Read when a dialog opens, so a page left open over New Year still allows the new year. */
-const thisYear = () => new Date().getFullYear()
 const NOUN: Record<Level, string> = {
   building: 'building',
   floor: 'floor',
   room: 'room',
   asset: 'asset',
 }
+const BELOW = { building: 'floor', floor: 'room' } as const
+/** A room with more assets than this shows them in one folder per type. */
+const FLAT_ASSETS = 8
+const GROUP_SHOWN = 5
+
+/** What is selected; an asset is named with the room it is shown in (a moving one is in two). */
+interface Place {
+  level: Level
+  ref: string
+  room: string | null
+}
+
+interface Node {
+  level: 'building' | 'floor' | 'room'
+  row: Row
+  children: Node[]
+  open: boolean
+}
+
+type DialogState =
+  | { type: 'place'; level: 'building' | 'floor' | 'room'; row: Row | null; area?: boolean }
+  | { type: 'floors' | 'rooms' | 'elevators' | 'plan'; row: Row }
+  | { type: 'asset'; room: string; row: Row | null; asset: RoomAsset | null }
+  | { type: 'move'; room: string; row: Row; asset: RoomAsset | null }
+  | { type: 'delete'; level: Level; row: Row }
+  // New elevators, filled in one after the other.
+  | { type: 'queue'; keys: string[]; at: number }
 
 /**
- * The building tree with a change list laid over it (meeting note 18/11, tree version 24/11): buildings, then the floors
- * of one, its rooms, then the assets of a room. The level is in the URL (?building=b1&floor=f3&room=n4). New, edited,
- * deleted and moved things are marked where they are; a red dot shows a change somewhere below. With onChange the staff
- * edit it (each edit changes the lines); without, it is the manager's read-only view.
+ * The buildings as a file explorer (team note 23/12, replaces the drill-down of 21/12): arrows open a building, a floor
+ * or a room; a click selects it and the panel beside the tree shows its details and what can be done. A change list is
+ * laid over it: new, edited, deleted and moved things are marked where they are, a dot shows a change further down. With
+ * onChange the staff edit it (each edit changes the lines); without, it is read only (the Buildings page, a manager's
+ * review). The selection is in the URL (?building=b1&floor=f3&room=n4&asset=a9), so Back and a reload keep it.
  */
 export function ChangeTree({
   tree,
@@ -75,203 +108,199 @@ export function ChangeTree({
   onChange,
   types,
   makers,
+  assetLinks = false,
 }: {
   tree: BuildingNode[]
   lines: Line[]
   onChange?: (lines: Line[]) => void
   types: AssetTypeOption[]
   makers: ManufacturerOption[]
+  /** Managers and Administrators can open the asset list of a room. */
+  assetLinks?: boolean
 }) {
   const [params, setParams] = useSearchParams()
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useKeptState('search', '')
   const [dialog, setDialog] = useState<DialogState | null>(null)
-  // Meeting note 01/12: an asset on the tree opens its details (now, and after approval).
-  const [info, setInfo] = useState<Row | null>(null)
   const index = indexTree(tree)
   const dirty = dirtyRefs(lines, index)
+  const parents = new Set(lines.map(parentRef))
   const editable = onChange !== undefined
 
-  const buildingRef = params.get('building')
-  const roomRef = params.get('room')
-  // Opened from an asset (building + room only): the floor comes from the tree.
-  const floorRef =
-    params.get('floor') ??
-    (roomRef && !roomRef.startsWith('n') ? (index.parent.get(roomRef) ?? null) : null)
-  const level: Level = roomRef ? 'asset' : floorRef ? 'room' : buildingRef ? 'floor' : 'building'
-  const roomId = roomRef && !roomRef.startsWith('n') ? Number(roomRef.slice(1)) : null
-  const roomAssets = useRoomAssets(level === 'asset' ? roomId : null)
+  const place = placeOf(params) ?? onlyBuilding(tree, lines)
+  const upOf = (p: Place | null) => (p ? chain(p.room ?? p.ref, lines, index) : [])
+  // What the URL points at is open from the start; so is what a short list changes.
+  const [openAtFirst] = useState(() => new Set(upOf(place)))
+  const [open, setOpen] = useKeptState<Record<string, boolean>>('open', {})
+  const isOpen = (level: Node['level'], ref: string) =>
+    open[ref] ??
+    (openAtFirst.has(ref) ||
+      (dirty.has(ref) && (level === 'building' || (lines.length <= 40 && level === 'floor'))))
 
-  const go = (next: { building?: string; floor?: string; room?: string }) => {
+  const select = (next: Place, inLines = lines) => {
     const p = new URLSearchParams(params)
-    for (const key of ['building', 'floor', 'room'] as const) {
-      if (next[key]) p.set(key, next[key]!)
-      else p.delete(key)
-    }
-    setSearch('')
-    setParams(p, { replace: false })
+    for (const key of ['building', 'floor', 'room', 'asset']) p.delete(key)
+    const down = chain(next.room ?? next.ref, inLines, index).reverse()
+    ;(['building', 'floor', 'room'] as const).forEach((key, i) => {
+      if (down[i]) p.set(key, down[i])
+    })
+    if (next.level === 'asset') p.set('asset', next.ref)
+    setParams(p, { replace: true })
+    setOpen((o) => ({ ...o, ...Object.fromEntries(down.map((ref) => [ref, true])) }))
   }
 
-  const rows: Row[] =
+  const rowsOf = (level: Node['level'], parent: string | null) =>
     level === 'building'
       ? buildingRows(tree, lines, dirty)
       : level === 'floor'
-        ? floorRows(tree, buildingRef!, lines, dirty)
-        : level === 'room'
-          ? roomRows(tree, floorRef!, lines, dirty)
-          : assetRows(roomRef!, roomAssets.data ?? [], lines, index)
+        ? floorRows(tree, parent!, lines, dirty)
+        : roomRows(tree, parent!, lines, dirty)
+
+  // A search shows the places that match, those they are in and what is inside them.
   const words = search.trim().toLowerCase()
-  const shown = rows.filter((r) => !words || r.name.toLowerCase().includes(words))
+  const build = (level: Node['level'], parent: string | null, inMatch: boolean): Node[] =>
+    rowsOf(level, parent).flatMap((row) => {
+      const matches = inMatch || !words || row.name.toLowerCase().includes(words)
+      const opened = isOpen(level, row.ref)
+      const children =
+        level !== 'room' && (words || opened) ? build(BELOW[level], row.ref, matches) : []
+      if (!matches && children.length === 0) return []
+      return [{ level, row, children, open: words && !matches ? true : opened }]
+    })
+  const nodes = build('building', null, false)
 
-  // The place on screen is itself marked deleted: nothing new goes in it.
-  const here =
-    level === 'building'
-      ? null
-      : level === 'floor'
-        ? buildingRef
-        : level === 'room'
-          ? floorRef
-          : roomRef
-  const hereDeleted =
-    here !== null &&
-    lines.some(
-      (l) =>
-        (l.kind === 'delete_building' && `b${l.buildingId}` === here) ||
-        (l.kind === 'delete_floor' && `f${l.floorId}` === here) ||
-        (l.kind === 'delete_room' && `r${l.roomId}` === here),
-    )
+  const onRow = (next: Place, opened: boolean) => {
+    const again = place?.ref === next.ref && place.room === next.room
+    if (again && next.level !== 'asset') setOpen((o) => ({ ...o, [next.ref]: !opened }))
+    else select(next)
+  }
 
-  const crumbs = [
-    { label: 'Buildings', to: {} },
-    buildingRef && { label: placeLabel(buildingRef, lines, index), to: { building: buildingRef } },
-    floorRef && {
-      label: placeLabel(floorRef, lines, index).split(' · ').pop()!,
-      to: { building: buildingRef!, floor: floorRef },
-    },
-    roomRef && { label: placeLabel(roomRef, lines, index).split(' · ').pop()!, to: null },
-  ].filter(Boolean) as { label: string; to: Parameters<typeof go>[0] | null }[]
+  const renderNode = (n: Node, depth: number): ReactNode => (
+    <li key={n.row.ref}>
+      <TreeRow
+        depth={depth}
+        row={n.row}
+        tile={<TreeTile small level={n.level} kind={n.row.kind} />}
+        open={(n.row.stats?.[0]?.value ?? 0) > 0 || parents.has(n.row.ref) ? n.open : null}
+        selected={place?.level !== 'asset' && place?.ref === n.row.ref}
+        onToggle={() => setOpen((o) => ({ ...o, [n.row.ref]: !n.open }))}
+        onSelect={() => onRow({ level: n.level, ref: n.row.ref, room: null }, n.open)}
+      />
+      {n.open && n.level !== 'room' && n.children.length > 0 && (
+        <ul>{n.children.map((c) => renderNode(c, depth + 1))}</ul>
+      )}
+      {n.open && n.level === 'room' && (
+        <RoomAssets
+          roomRef={n.row.ref}
+          lines={lines}
+          index={index}
+          types={types}
+          depth={depth + 1}
+          selected={place?.level === 'asset' && place.room === n.row.ref ? place.ref : null}
+          onSelect={(ref) => onRow({ level: 'asset', ref, room: n.row.ref }, false)}
+        />
+      )}
+    </li>
+  )
 
   const change = (next: Line[]) => onChange?.(next)
+  const level = place?.level
+  const row =
+    place && level !== 'asset'
+      ? (rowsOf(
+          level as Node['level'],
+          level === 'building' ? null : (upOf(place)[1] ?? null),
+        ).find((r) => r.ref === place.ref) ?? null)
+      : null
+  const gone = upOf(place).some((ref) => isDeleted(ref, lines))
 
   return (
     <div className="flex flex-col gap-4">
-      <nav aria-label="Location" className="flex flex-wrap items-center gap-1 text-sm">
-        {crumbs.map((c, i) => (
-          <span key={i} className="flex items-center gap-1">
-            {i > 0 && <Icon name="back" className="text-muted size-3.5 rotate-180" />}
-            {c.to ? (
-              <button
-                type="button"
-                onClick={() => go(c.to!)}
-                className="text-muted hover:text-ink underline-offset-2 hover:underline"
-              >
-                {c.label}
-              </button>
-            ) : (
-              <span className="font-medium">{c.label}</span>
-            )}
-          </span>
-        ))}
-      </nav>
-
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput
-          label={`Search ${NOUN[level]}s`}
-          placeholder={`Search ${NOUN[level]}s`}
+          label="Search floors and rooms"
+          placeholder="Search floors and rooms"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        {editable && !hereDeleted && (
-          <Button variant="secondary" onClick={() => setDialog({ type: 'add', level })}>
-            <Icon name="plus" className="size-4" />
-            New {NOUN[level]}
+        {editable && (
+          <Button
+            variant="secondary"
+            onClick={() => setDialog({ type: 'place', level: 'building', row: null })}
+          >
+            <Icon name="plus" /> New building
           </Button>
         )}
       </div>
 
-      {level === 'room' && <RoomKindLegend />}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-3">
+          {nodes.length === 0 ? (
+            <EmptyBlock>{words ? 'Nothing matches.' : 'No building here yet.'}</EmptyBlock>
+          ) : (
+            <ul
+              aria-label="Buildings"
+              className="border-border bg-surface rounded-card flex flex-col overflow-hidden border py-1.5"
+            >
+              {nodes.map((n) => renderNode(n, 0))}
+            </ul>
+          )}
+          <RoomKindLegend />
+        </div>
 
-      {level === 'asset' && roomAssets.isPending && roomId !== null ? (
-        <LoadingBlock rows={3} />
-      ) : level === 'asset' && roomAssets.error ? (
-        <ErrorBlock
-          what="the assets"
-          message={roomAssets.error.message}
-          onRetry={() => void roomAssets.refetch()}
-        />
-      ) : shown.length === 0 ? (
-        <EmptyBlock>
-          {rows.length === 0 ? `No ${NOUN[level]} here yet.` : 'Nothing matches.'}
-        </EmptyBlock>
-      ) : (
-        (() => {
-          const rowProps = (row: Row) => ({
-            row,
-            level,
-            onOpen:
-              level === 'asset'
-                ? () => setInfo(row)
-                : () =>
-                    go(
-                      level === 'building'
-                        ? { building: row.ref }
-                        : level === 'floor'
-                          ? { building: buildingRef!, floor: row.ref }
-                          : { building: buildingRef!, floor: floorRef!, room: row.ref },
-                    ),
-            actions: editable && (
-              <RowActions
-                row={row}
-                level={level}
-                onEdit={() => setDialog({ type: 'edit', level, row })}
-                onMove={() => setDialog({ type: 'move', row })}
-                onDelete={() => setDialog({ type: 'delete', level, row })}
-                onUndo={() => change(withoutLine(lines, row.line!.key))}
-              />
-            ),
-          })
-          return level === 'asset' ? (
-            <AssetGroups
-              key={roomRef}
-              rows={shown}
-              roomAssets={roomAssets.data ?? []}
+        {/* On a phone the panel stays at the bottom of the screen, under the tree. */}
+        <aside
+          aria-label="Details"
+          className="border-border bg-surface rounded-card sticky bottom-3 max-h-[38vh] overflow-y-auto border p-4 lg:top-4 lg:bottom-auto lg:max-h-[calc(100vh-2rem)]"
+        >
+          {place?.level === 'asset' ? (
+            <AssetPanel
+              key={`${place.room}/${place.ref}`}
+              place={place}
+              lines={lines}
+              index={index}
               types={types}
-              searching={words !== ''}
-              renderRow={(row) => <TreeRow key={row.ref} {...rowProps(row)} />}
+              makers={makers}
+              editable={editable}
+              onEdit={(r, asset) => setDialog({ type: 'asset', room: place.room!, row: r, asset })}
+              onMove={(r, asset) => setDialog({ type: 'move', room: place.room!, row: r, asset })}
+              onDelete={(r) => setDialog({ type: 'delete', level: 'asset', row: r })}
+              onUndo={(r) => change(withoutLine(lines, r.line!.key))}
+            />
+          ) : row && level ? (
+            <PlacePanel
+              level={level as Node['level']}
+              row={row}
+              tree={tree}
+              assetLinks={assetLinks}
+              actions={
+                editable && {
+                  canAdd: !gone,
+                  open: setDialog,
+                  undo: () => change(withoutLine(lines, row.line!.key)),
+                }
+              }
             />
           ) : (
-            <ul className="border-border bg-surface rounded-card flex flex-col overflow-hidden border">
-              {shown.map((row) => (
-                <TreeRow key={row.ref} {...rowProps(row)} />
-              ))}
-            </ul>
-          )
-        })()
-      )}
-
-      {info && (
-        <AssetInfoDialog
-          row={info}
-          asset={(roomAssets.data ?? []).find((a) => a.id === info.id) ?? null}
-          types={types}
-          makers={makers}
-          onClose={() => setInfo(null)}
-        />
-      )}
+            <p className="text-muted text-sm">Pick a building, a floor, a room or an asset.</p>
+          )}
+        </aside>
+      </div>
 
       {dialog && editable && (
         <ChangeDialog
+          key={dialog.type === 'queue' ? dialog.keys[dialog.at] : dialog.type}
           state={dialog}
           lines={lines}
           tree={tree}
           index={index}
-          parent={here}
-          roomAssets={roomAssets.data ?? []}
+          selected={place?.level === 'asset' ? null : (place?.ref ?? null)}
           types={types}
           makers={makers}
           onClose={() => setDialog(null)}
-          onDone={(next) => {
+          onDone={(next, then) => {
             change(next)
-            setDialog(null)
+            setDialog(then?.dialog ?? null)
+            if (then?.select) select(then.select, next)
           }}
         />
       )}
@@ -279,116 +308,576 @@ export function ChangeTree({
   )
 }
 
-/** One asset of the tree: what it is now and what the change list does to it. */
-function AssetInfoDialog({
+/** The place in the URL. Links from before the explorer have a bare id ("5"). */
+function placeOf(params: URLSearchParams): Place | null {
+  const get = (key: string, letter: string) => {
+    const v = params.get(key)
+    return v && /^\d+$/.test(v) ? `${letter}${v}` : v
+  }
+  const room = get('room', 'r')
+  const asset = get('asset', 'a')
+  if (asset && room) return { level: 'asset', ref: asset, room }
+  if (room) return { level: 'room', ref: room, room: null }
+  const floor = get('floor', 'f')
+  if (floor) return { level: 'floor', ref: floor, room: null }
+  const building = get('building', 'b')
+  return building ? { level: 'building', ref: building, room: null } : null
+}
+
+/** With one building there is nothing to pick: it is open at once. */
+function onlyBuilding(tree: BuildingNode[], lines: Line[]): Place | null {
+  return tree.length === 1 && !lines.some((l) => l.kind === 'add_building')
+    ? { level: 'building', ref: `b${tree[0]!.id}`, room: null }
+    : null
+}
+
+const isDeleted = (ref: string, lines: Line[]) =>
+  lines.some(
+    (l) =>
+      (l.kind === 'delete_building' && `b${l.buildingId}` === ref) ||
+      (l.kind === 'delete_floor' && `f${l.floorId}` === ref) ||
+      (l.kind === 'delete_room' && `r${l.roomId}` === ref),
+  )
+
+/** One line of the tree: the arrow, a small icon, the name, marks and a few numbers. */
+function TreeRow({
+  depth,
   row,
-  asset,
+  tile,
+  open,
+  selected,
+  onToggle,
+  onSelect,
+}: {
+  depth: number
+  row: Row
+  tile: ReactNode
+  /** null = nothing inside, no arrow. */
+  open: boolean | null
+  selected: boolean
+  onToggle?: () => void
+  onSelect: () => void
+}) {
+  return (
+    <div
+      className={cn('flex items-center pr-3', selected ? 'bg-accent-soft' : 'hover:bg-raised')}
+      style={{ paddingLeft: 4 + depth * 20 }}
+    >
+      {open === null ? (
+        <span className="w-8 flex-none" />
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`${open ? 'Close' : 'Open'} ${row.name}`}
+          onClick={onToggle}
+          className="text-muted hover:text-ink flex h-10 w-8 flex-none items-center justify-center"
+        >
+          <Icon
+            name="chevron"
+            className={cn('size-4 transition-transform duration-150', open && 'rotate-90')}
+          />
+        </button>
+      )}
+      <button
+        type="button"
+        aria-current={selected || undefined}
+        onClick={onSelect}
+        className="flex min-h-10 min-w-0 flex-1 items-center gap-2 py-1 text-left"
+      >
+        {tile}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 items-center gap-2">
+            <span
+              className={cn(
+                'text-ink truncate text-sm font-medium',
+                row.mark === 'deleted' && 'line-through',
+              )}
+            >
+              {row.name}
+            </span>
+            {row.mark && <Badge tone={MARKS[row.mark].tone}>{MARKS[row.mark].label}</Badge>}
+            {row.dirty && !row.mark && <TreeDot tone="change" label="Something inside changes" />}
+            {row.alert && <TreeDot tone="alert" label="Open case" />}
+          </span>
+          {row.note && <span className="text-muted text-xs">{row.note}</span>}
+          {row.problem && <span className="text-negative text-xs">{row.problem}</span>}
+        </span>
+        {(row.quantity ?? 1) > 1 && (
+          <TreePill icon="layers" value={`×${row.quantity}`} label="Lot" />
+        )}
+        {row.stats?.map((st, i) => (
+          <span key={st.label} className={cn(i < row.stats!.length - 1 && 'hidden sm:block')}>
+            <TreePill icon={st.icon} value={st.value} label={st.label} />
+          </span>
+        ))}
+      </button>
+    </div>
+  )
+}
+
+/** The assets of an open room; many of them are put in one folder per type. */
+function RoomAssets({
+  roomRef,
+  lines,
+  index,
   types,
-  makers,
-  onClose,
+  depth,
+  selected,
+  onSelect,
+}: {
+  roomRef: string
+  lines: Line[]
+  index: TreeIndex
+  types: AssetTypeOption[]
+  depth: number
+  selected: string | null
+  onSelect: (ref: string) => void
+}) {
+  const id = roomIdOf(roomRef)
+  const assets = useRoomAssets(id)
+  const [open, setOpen] = useState<Record<string, boolean>>({})
+  const [more, setMore] = useState<Record<string, boolean>>({})
+  const indent = { paddingLeft: 36 + depth * 20 }
+  if (id !== null && assets.isPending)
+    return (
+      <p className="text-muted py-2 text-sm" style={indent}>
+        Loading…
+      </p>
+    )
+  if (id !== null && assets.error)
+    return (
+      <p className="text-negative flex items-center gap-2 py-1 text-sm" style={indent}>
+        The assets could not be loaded.
+        <Button variant="ghost" onClick={() => void assets.refetch()}>
+          Retry
+        </Button>
+      </p>
+    )
+  const rows = assetRows(roomRef, assets.data ?? [], lines, index)
+  if (rows.length === 0) return null
+
+  const typeOf = (row: Row) => {
+    const a = row.id !== null ? assets.data?.find((x) => x.id === row.id) : undefined
+    const t = types.find((x) => x.id === row.typeId)
+    const name = t?.name ?? row.line?.typeName ?? a?.typeName ?? 'Other'
+    return { name, icon: assetIcon(`${t?.categoryName ?? a?.categoryName ?? ''} ${name}`) }
+  }
+  const asset = (row: Row, at: number) => (
+    <li key={row.ref}>
+      <TreeRow
+        depth={at}
+        row={row}
+        tile={<TreeTile small icon={typeOf(row).icon} />}
+        open={null}
+        selected={selected === row.ref}
+        onSelect={() => onSelect(row.ref)}
+      />
+    </li>
+  )
+  if (rows.length <= FLAT_ASSETS) return <ul>{rows.map((r) => asset(r, depth))}</ul>
+
+  const groups: { name: string; icon: IconName; rows: Row[] }[] = []
+  for (const row of rows) {
+    const t = typeOf(row)
+    const g = groups.find((x) => x.name === t.name)
+    if (g) g.rows.push(row)
+    else groups.push({ ...t, rows: [row] })
+  }
+  return (
+    <ul>
+      {groups.map((g) => {
+        const holds = g.rows.some((r) => r.ref === selected || r.mark || r.problem)
+        const isOpen = open[g.name] ?? holds
+        const all = more[g.name] ?? g.rows.slice(GROUP_SHOWN).some((r) => r.ref === selected)
+        const toggle = () => setOpen((o) => ({ ...o, [g.name]: !isOpen }))
+        return (
+          <li key={g.name}>
+            <TreeRow
+              depth={depth}
+              row={{
+                ref: g.name,
+                id: null,
+                name: g.name,
+                sub: null,
+                mark: null,
+                line: null,
+                dirty: g.rows.some((r) => r.mark),
+                note: null,
+                problem: null,
+                alert: g.rows.some((r) => r.alert),
+                stats: [{ icon: 'box', value: g.rows.length, label: 'Assets' }],
+              }}
+              tile={<TreeTile small icon={g.icon} />}
+              open={isOpen}
+              selected={false}
+              onToggle={toggle}
+              onSelect={toggle}
+            />
+            {isOpen && (
+              <ul>
+                {(all ? g.rows : g.rows.slice(0, GROUP_SHOWN)).map((r) => asset(r, depth + 1))}
+                {!all && g.rows.length > GROUP_SHOWN && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => setMore((m) => ({ ...m, [g.name]: true }))}
+                      className="text-accent-ink min-h-10 text-sm font-semibold"
+                      style={{ paddingLeft: 36 + (depth + 1) * 20 }}
+                    >
+                      +{g.rows.length - GROUP_SHOWN} more
+                    </button>
+                  </li>
+                )}
+              </ul>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+const roomIdOf = (ref: string) => (ref.startsWith('r') ? Number(ref.slice(1)) : null)
+
+function PanelTitle({ tile, row, sub }: { tile: ReactNode; row: Row; sub: string | null }) {
+  return (
+    <div className="flex items-start gap-3">
+      {tile}
+      <div className="min-w-0 flex-1">
+        <h2 className="text-section truncate font-semibold" title={row.name}>
+          {row.name}
+        </h2>
+        {sub && <p className="text-muted text-sm">{sub}</p>}
+        {row.mark && <Badge tone={MARKS[row.mark].tone}>{MARKS[row.mark].label}</Badge>}
+      </div>
+    </div>
+  )
+}
+
+/** Edit, then Undo (a changed thing) or Delete. */
+function PanelEnd({
+  row,
+  onEdit,
+  onUndo,
+  onDelete,
+  children,
 }: {
   row: Row
-  asset: RoomAsset | null
+  onEdit: () => void
+  onUndo: () => void
+  onDelete: () => void
+  children?: ReactNode
+}) {
+  const deleted = row.mark === 'deleted'
+  return (
+    <div className="border-rule flex flex-wrap gap-2 border-t pt-3">
+      {!deleted && (
+        <Button variant="secondary" onClick={onEdit}>
+          <Icon name="compose" /> Edit
+        </Button>
+      )}
+      {!deleted && children}
+      {row.line !== null && row.mark !== 'new' ? (
+        <Button variant="secondary" onClick={onUndo}>
+          <Icon name="back" /> Undo
+        </Button>
+      ) : (
+        <Button variant="danger" onClick={onDelete}>
+          <Icon name="close" /> {row.mark === 'new' ? 'Remove' : 'Delete'}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** The selected building, floor, room or area. */
+function PlacePanel({
+  level,
+  row,
+  tree,
+  assetLinks,
+  actions,
+}: {
+  level: Node['level']
+  row: Row
+  tree: BuildingNode[]
+  assetLinks: boolean
+  /** Nothing new goes into a place marked deleted (canAdd). */
+  actions: false | { canAdd: boolean; open: (d: DialogState) => void; undo: () => void }
+}) {
+  const add = (icon: IconName, label: string, dialog: DialogState) =>
+    actions && (
+      <Button key={label} variant="secondary" onClick={() => actions.open(dialog)}>
+        <Icon name={icon} /> {label}
+      </Button>
+    )
+  return (
+    <div className="flex flex-col gap-4">
+      <PanelTitle
+        tile={<TreeTile level={level} kind={row.kind} />}
+        row={row}
+        sub={level === 'building' ? row.sub : level === 'room' ? roomLine(row) : null}
+      />
+      {level === 'building' ? (
+        <InfoList rows={buildingInfo(row, tree)} />
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {row.stats?.map((st) => (
+            <TreePill
+              key={st.label}
+              icon={st.icon}
+              value={`${st.value} ${st.label.toLowerCase()}`}
+              label={st.label}
+            />
+          ))}
+        </div>
+      )}
+      {level === 'floor' && (
+        <FloorPlanBox
+          row={row}
+          tree={tree}
+          onEdit={actions && actions.canAdd ? () => actions.open({ type: 'plan', row }) : undefined}
+        />
+      )}
+      {actions && actions.canAdd && (
+        <div className="flex flex-wrap gap-2">
+          {level === 'building' && [
+            add('layers', 'Add floors', { type: 'floors', row }),
+            add('plus', 'New floor', { type: 'place', level: 'floor', row: null }),
+          ]}
+          {level === 'floor' && [
+            add('door', 'Add rooms', { type: 'rooms', row }),
+            add('plus', 'New room', { type: 'place', level: 'room', row: null }),
+            add('area', 'New area', { type: 'place', level: 'room', row: null, area: true }),
+          ]}
+          {level === 'room' && [
+            add('plus', 'New asset', { type: 'asset', room: row.ref, row: null, asset: null }),
+            row.kind !== 'leased' && add('lift', 'Elevators', { type: 'elevators', row }),
+          ]}
+        </div>
+      )}
+      {assetLinks && level === 'room' && row.id !== null && (
+        <LinkButton
+          variant="secondary"
+          className="self-start"
+          to={`${paths.assets}?roomId=${row.id}`}
+        >
+          <Icon name="list" /> Asset list
+        </LinkButton>
+      )}
+      {actions && (
+        <PanelEnd
+          row={row}
+          onEdit={() => actions.open({ type: 'place', level, row })}
+          onUndo={actions.undo}
+          onDelete={() => actions.open({ type: 'delete', level, row })}
+        />
+      )}
+    </div>
+  )
+}
+
+const squareMetres = (v: number) => `${v.toLocaleString('en-US')} m²`
+const roomLine = (row: Row) =>
+  [ROOM_KIND_LABELS[row.kind ?? 'leased'], row.areaM2 != null && squareMetres(row.areaM2)]
+    .filter(Boolean)
+    .join(', ')
+
+/** The building's specs; its floors, rooms and lifts are counted by the server (a new one: what the list adds). */
+function buildingInfo(row: Row, tree: BuildingNode[]): [string, string][] {
+  const b = tree.find((x) => x.id === row.id)
+  const typed = row.line && row.line.kind !== 'delete_building' ? row.line : b
+  const rows: [string, string | null][] = [
+    ['Area', typed?.areaM2 != null ? squareMetres(typed.areaM2) : null],
+    ['In use since', typed?.yearInUse != null ? String(typed.yearInUse) : null],
+    ['Floors', String(b ? b.floorCount : (row.stats?.[0]?.value ?? 0))],
+    ['Basements', typed?.basementFloors != null ? String(typed.basementFloors) : null],
+    ['Rooms', b ? String(b.roomCount) : null],
+    ['Elevators', b ? String(b.liftCount) : null],
+    ['Staircases', typed?.stairCount != null ? String(typed.stairCount) : null],
+  ]
+  return rows.filter((r): r is [string, string] => r[1] !== null)
+}
+
+/** The floor plan of the floor: the one the list brings, or the stored one. */
+function FloorPlanBox({
+  row,
+  tree,
+  onEdit,
+}: {
+  row: Row
+  tree: BuildingNode[]
+  onEdit?: () => void
+}) {
+  const { photo, url, stored } = planOf(row, tree)
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium">Floor plan</span>
+        {onEdit && (
+          <Button variant="ghost" onClick={onEdit}>
+            <Icon name={photo ? 'compose' : 'plus'} /> {photo ? 'Change' : 'Upload'}
+          </Button>
+        )}
+      </div>
+      {url ? (
+        <FloorPlanImage url={url} floor={row.name} />
+      ) : stored !== null ? (
+        <FloorPlanView floorId={stored} floor={row.name} />
+      ) : (
+        <p className="text-muted text-sm">None yet.</p>
+      )}
+    </div>
+  )
+}
+
+/** photo: the image or stored path the floor will have; url: ready to show; stored: the floor whose saved plan it is. */
+function planOf(row: Row, tree: BuildingNode[]) {
+  const floor = tree.flatMap((b) => b.floors).find((f) => f.id === row.id)
+  const line = row.line && row.line.kind !== 'delete_floor' ? row.line : null
+  const photo = line ? (line.photo ?? null) : (floor?.planPath ?? null)
+  const url = photo?.startsWith('data:') ? photo : photo ? (line?.photoUrl ?? null) : null
+  return { photo, url, stored: photo && !url && photo === floor?.planPath ? floor.id : null }
+}
+
+/** The selected asset: as it is now and what the list makes of it. */
+function AssetPanel({
+  place,
+  lines,
+  index,
+  types,
+  makers,
+  editable,
+  onEdit,
+  onMove,
+  onDelete,
+  onUndo,
+}: {
+  place: Place
+  lines: Line[]
+  index: TreeIndex
   types: AssetTypeOption[]
   makers: ManufacturerOption[]
-  onClose: () => void
+  editable: boolean
+  onEdit: (row: Row, asset: RoomAsset | null) => void
+  onMove: (row: Row, asset: RoomAsset | null) => void
+  onDelete: (row: Row) => void
+  onUndo: (row: Row) => void
 }) {
+  const id = roomIdOf(place.room!)
+  const assets = useRoomAssets(id)
+  if (id !== null && assets.isPending) return <p className="text-muted text-sm">Loading…</p>
+  const row = assetRows(place.room!, assets.data ?? [], lines, index).find(
+    (r) => r.ref === place.ref,
+  )
+  if (!row) return <p className="text-muted text-sm">This asset is no longer here.</p>
+  const asset = assets.data?.find((a) => a.id === row.id) ?? null
   const line = row.line
   const changes = line && (line.kind === 'add_asset' || line.kind === 'edit_asset')
   // A read-only page has no option lists: the names saved with the line are used.
-  const typeOf = (l: Line) => {
-    const t = types.find((x) => x.id === l.typeId)
-    return t ? `${t.categoryName} · ${t.name}` : (l.typeName ?? '—')
-  }
+  const type = types.find((x) => x.id === row.typeId)
+  const typeName = type?.name ?? line?.typeName ?? asset?.typeName ?? '—'
   const makerOf = (l: Line) =>
     makers.find((m) => m.id === l.manufacturerId)?.name ?? l.manufacturerName ?? 'Unknown'
+  const photoUrl = line?.photo?.startsWith('data:')
+    ? line.photo
+    : (line?.photoUrl ?? asset?.info?.photoUrl)
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={row.name}
-      description={row.id ? formatAssetCode(row.id) : 'New asset, gets its code when approved'}
-    >
-      <div className="flex flex-col gap-4 text-sm">
-        {row.mark && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={MARKS[row.mark].tone}>{MARKS[row.mark].label}</Badge>
-            {row.note && <span className="text-muted">{row.note}</span>}
-          </div>
-        )}
-        <div className={cn('grid gap-4', asset && changes && 'sm:grid-cols-2')}>
-          {asset && (
-            <InfoList
-              title={changes ? 'Now' : 'Asset'}
-              rows={[
-                ['Name', asset.name],
-                ['Type', asset.typeName],
-                ['Manufacturer', asset.manufacturerName ?? 'Unknown'],
-                ['Copyrighted', asset.hasCopyright ? 'Yes' : 'No'],
-                ['Warranty until', formatDate(asset.warrantyEndDate)],
-                ...detailRows(asset.quantity, asset.info),
-                ['Open cases', String(asset.openCases)],
-              ]}
-            />
-          )}
-          {changes && line && (
-            <InfoList
-              title="After approval"
-              rows={[
-                ['Name', line.name ?? '—'],
-                ['Type', typeOf(line)],
-                ['Manufacturer', makerOf(line)],
-                ['Copyrighted', line.hasCopyright ? 'Yes' : 'No'],
-                ['Warranty until', formatDate(line.warrantyEndDate)],
-                ...detailRows(line.quantity ?? 1, {
-                  serialNumber: line.serialNumber ?? null,
-                  model: line.model ?? null,
-                  yearMade: line.yearMade ?? null,
-                  installDate: line.installDate ?? null,
-                  specs: line.specs ?? [],
-                }),
-              ]}
-            />
-          )}
-        </div>
-        {asset?.info?.photoUrl && (
-          <img
-            src={asset.info.photoUrl}
-            alt={`Photo of ${asset.name}`}
-            className="border-rule max-h-48 self-start rounded-lg border object-cover"
-          />
-        )}
-        {row.problem && <p className="text-negative">{row.problem}</p>}
-        <DialogActions>
-          <Button variant="ghost" onClick={onClose}>
-            Close
+    <div className="flex flex-col gap-4 text-sm">
+      <PanelTitle
+        tile={
+          <TreeTile icon={assetIcon(`${type?.categoryName ?? asset?.categoryName} ${typeName}`)} />
+        }
+        row={row}
+        sub={row.id ? formatAssetCode(row.id) : 'Gets its code when approved'}
+      />
+      {row.note && <p className="text-muted">{row.note}</p>}
+      {row.problem && <p className="text-negative">{row.problem}</p>}
+      {photoUrl && (
+        <img
+          src={photoUrl}
+          alt={`Photo of ${row.name}`}
+          className="border-rule max-h-40 self-start rounded-lg border object-cover"
+        />
+      )}
+      {changes && (
+        <InfoList
+          title={asset ? 'After approval' : undefined}
+          rows={[
+            ['Name', line.name ?? '—'],
+            ['Type', typeName],
+            ['Manufacturer', makerOf(line)],
+            ['Service', line.hasCopyright ? 'Maker only' : 'Anyone'],
+            ['Warranty until', formatDate(line.warrantyEndDate)],
+            ...detailRows(line.quantity ?? 1, {
+              serialNumber: line.serialNumber ?? null,
+              model: line.model ?? null,
+              productionDate: line.productionDate ?? null,
+              installDate: line.installDate ?? null,
+              specs: line.specs ?? [],
+            }),
+          ]}
+        />
+      )}
+      {asset && (
+        <InfoList
+          title={changes ? 'Now' : undefined}
+          rows={[
+            ['Name', asset.name],
+            ['Type', asset.typeName],
+            ['Manufacturer', asset.manufacturerName ?? 'Unknown'],
+            ['Service', asset.hasCopyright ? 'Maker only' : 'Anyone'],
+            ['Warranty until', formatDate(asset.warrantyEndDate)],
+            ...detailRows(asset.quantity, asset.info),
+            ['Open cases', String(asset.openCases)],
+          ]}
+        />
+      )}
+      {row.id !== null && (
+        <LinkButton variant="ghost" className="-ml-3 self-start" to={assetDetailPath(row.id)}>
+          <Icon name="arrowRight" /> Asset page
+        </LinkButton>
+      )}
+      {editable && (
+        <PanelEnd
+          row={row}
+          onEdit={() => onEdit(row, asset)}
+          onUndo={() => onUndo(row)}
+          onDelete={() => onDelete(row)}
+        >
+          <Button variant="secondary" onClick={() => onMove(row, asset)}>
+            <Icon name="swap" /> Move
           </Button>
-        </DialogActions>
-      </div>
-    </Dialog>
+        </PanelEnd>
+      )}
+    </div>
   )
 }
 
 /** Council 21/12: the asset's own details, only those filled in (a lot shows its quantity). */
 function detailRows(
   quantity: number,
-  info: Pick<AssetInfo, 'serialNumber' | 'model' | 'yearMade' | 'installDate' | 'specs'> | null,
+  info: Pick<
+    AssetInfo,
+    'serialNumber' | 'model' | 'productionDate' | 'installDate' | 'specs'
+  > | null,
 ): [string, string][] {
   const rows: [string, string | null | undefined][] = [
     ['Quantity', quantity > 1 ? `${quantity} (one lot)` : null],
     ['Model', info?.model],
     ['Serial number', info?.serialNumber],
-    ['Year made', info?.yearMade ? String(info.yearMade) : null],
+    ['Production date', info?.productionDate ? formatDate(info.productionDate) : null],
     ['Installed on', info?.installDate ? formatDate(info.installDate) : null],
     ...(info?.specs ?? []).map((s): [string, string] => [s.name, s.value]),
   ]
   return rows.filter((r): r is [string, string] => !!r[1])
 }
 
-function InfoList({ title, rows }: { title: string; rows: [string, string][] }) {
+function InfoList({ title, rows }: { title?: string; rows: [string, string][] }) {
   return (
     <div>
-      <div className="text-muted mb-2 text-xs">{title}</div>
+      {title && <div className="text-muted mb-2 text-xs">{title}</div>}
       <dl className="flex flex-col gap-2">
         {rows.map(([label, value]) => (
           <div key={label} className="flex items-baseline justify-between gap-3">
@@ -412,158 +901,6 @@ const MARKS: Record<
   'moving-in': { label: 'Moving here', tone: 'positive' },
 }
 
-/** Council 21/12 (Leader picked look E): an icon tile, the name, a few icon + number pills, no line of text. */
-function TreeRow({
-  row,
-  level,
-  onOpen,
-  actions,
-}: {
-  row: Row
-  level: Level
-  onOpen?: () => void
-  actions: ReactNode
-}) {
-  const deleted = row.mark === 'deleted'
-  const asset = level === 'asset'
-  return (
-    <li className="border-rule flex items-center gap-2 border-b px-4 py-2 last:border-0">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="group flex min-h-12 min-w-0 flex-1 items-center gap-3 text-left"
-      >
-        {asset ? (
-          <TreeDot
-            tone={row.alert ? 'alert' : 'ok'}
-            label={row.alert ? 'Open case' : 'In service'}
-          />
-        ) : (
-          <TreeTile
-            level={level === 'floor' ? 'floor' : level === 'building' ? 'building' : 'room'}
-            kind={row.kind}
-          />
-        )}
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 items-center gap-2">
-            <span
-              className={cn(
-                'text-ink truncate font-medium underline-offset-2 group-hover:underline',
-                deleted && 'line-through',
-              )}
-            >
-              {row.name}
-            </span>
-            {row.mark && <Badge tone={MARKS[row.mark].tone}>{MARKS[row.mark].label}</Badge>}
-            {row.dirty && !row.mark && <TreeDot tone="change" label="Something inside changes" />}
-            {!asset && row.alert && <TreeDot tone="alert" label="Open case inside" />}
-          </span>
-          {row.note && <span className="text-muted text-[13px]">{row.note}</span>}
-          {row.problem && <span className="text-negative text-[13px]">{row.problem}</span>}
-        </span>
-        {asset && (row.quantity ?? 1) > 1 && (
-          <span
-            title="Lot"
-            className="bg-pill-accent-bg text-pill-accent-ink flex h-6 flex-none items-center rounded-full px-2 text-xs font-semibold tabular-nums"
-          >
-            ×{row.quantity}
-          </span>
-        )}
-        {row.stats?.map((st) => (
-          <TreePill key={st.label} icon={st.icon} value={st.value} label={st.label} />
-        ))}
-        {!asset && <Icon name="chevron" className="text-muted size-4" />}
-      </button>
-      {actions}
-    </li>
-  )
-}
-
-/**
- * The assets of a room grouped by type (council 21/12): a room with many assets stays short. A group shows 3, then
- * "+N more"; a big room opens only the groups with something to see (an open case, a change).
- */
-function AssetGroups({
-  rows,
-  roomAssets,
-  types,
-  searching,
-  renderRow,
-}: {
-  rows: Row[]
-  roomAssets: RoomAsset[]
-  types: AssetTypeOption[]
-  searching: boolean
-  renderRow: (row: Row) => ReactNode
-}) {
-  const [open, setOpen] = useState<Record<string, boolean>>({})
-  const [more, setMore] = useState<Record<string, boolean>>({})
-  const typeOf = (row: Row) => {
-    const a = row.id !== null ? roomAssets.find((x) => x.id === row.id) : undefined
-    const t = types.find((x) => x.id === row.typeId)
-    return {
-      name: t?.name ?? row.line?.typeName ?? a?.typeName ?? 'Other',
-      category: t?.categoryName ?? a?.categoryName ?? '',
-    }
-  }
-  const groups: { name: string; icon: IconName; rows: Row[] }[] = []
-  for (const row of rows) {
-    const t = typeOf(row)
-    const g = groups.find((x) => x.name === t.name)
-    if (g) g.rows.push(row)
-    else groups.push({ name: t.name, icon: assetIcon(`${t.category} ${t.name}`), rows: [row] })
-  }
-  const small = rows.length <= 8
-  return (
-    <div className="flex flex-col gap-2">
-      {groups.map((g) => {
-        const busy = g.rows.some((r) => r.alert || r.mark || r.problem)
-        const isOpen = searching || (open[g.name] ?? (small || busy))
-        const full = more[g.name] ?? false
-        const shownRows = full || searching ? g.rows : g.rows.slice(0, 3)
-        return (
-          <section
-            key={g.name}
-            className="border-border bg-surface rounded-card overflow-hidden border"
-          >
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              onClick={() => setOpen((o) => ({ ...o, [g.name]: !isOpen }))}
-              className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left"
-            >
-              <TreeTile icon={g.icon} />
-              <span className="text-ink min-w-0 flex-1 truncate font-medium">{g.name}</span>
-              {g.rows.some((r) => r.alert) && <TreeDot tone="alert" label="Open case inside" />}
-              <TreePill icon="box" value={g.rows.length} label="Assets" />
-              <Icon
-                name="chevron"
-                className={cn('text-muted size-4 transition-transform', isOpen && 'rotate-90')}
-              />
-            </button>
-            {isOpen && (
-              <>
-                <ul className="border-rule flex flex-col border-t pl-9">
-                  {shownRows.map(renderRow)}
-                </ul>
-                {!searching && g.rows.length > 3 && (
-                  <button
-                    type="button"
-                    onClick={() => setMore((m) => ({ ...m, [g.name]: !full }))}
-                    className="text-accent-ink min-h-10 w-full px-4 pb-2 pl-13 text-left text-sm font-semibold"
-                  >
-                    {full ? 'Less' : `+${g.rows.length - 3} more`}
-                  </button>
-                )}
-              </>
-            )}
-          </section>
-        )
-      })}
-    </div>
-  )
-}
-
 /** A type's icon from its category and name; anything else is a box. */
 function assetIcon(text: string): IconName {
   const t = text.toLowerCase()
@@ -578,95 +915,15 @@ function assetIcon(text: string): IconName {
   return 'box'
 }
 
-function RowActions({
-  row,
-  level,
-  onEdit,
-  onMove,
-  onDelete,
-  onUndo,
-}: {
-  row: Row
-  level: Level
-  onEdit: () => void
-  onMove: () => void
-  onDelete: () => void
-  onUndo: () => void
-}) {
-  const deleted = row.mark === 'deleted'
-  // A new one is removed with its line; a changed one gets its line undone.
-  const undoable = row.line !== null && row.mark !== 'new'
-  const edit = level === 'floor' || level === 'room' ? 'Rename' : 'Edit'
-  return (
-    <div className="flex flex-none items-center">
-      {!deleted && <IconAction icon="compose" label={`${edit} ${row.name}`} onClick={onEdit} />}
-      {level === 'asset' && !deleted && (
-        <IconAction icon="swap" label={`Move ${row.name}`} onClick={onMove} />
-      )}
-      {undoable ? (
-        <IconAction icon="back" label={`Undo the change to ${row.name}`} onClick={onUndo} />
-      ) : (
-        <IconAction
-          icon="close"
-          danger
-          label={`${row.mark === 'new' ? 'Remove' : 'Delete'} ${row.name}`}
-          onClick={onDelete}
-        />
-      )}
-    </div>
-  )
-}
-
-function IconAction({
-  icon,
-  label,
-  onClick,
-  danger,
-}: {
-  icon: IconName
-  label: string
-  onClick: () => void
-  danger?: boolean
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      className={cn(
-        'text-muted hover:bg-active flex size-10 items-center justify-center rounded-lg',
-        danger ? 'hover:text-negative' : 'hover:text-ink',
-      )}
-    >
-      <Icon name={icon} className="size-4.5" />
-    </button>
-  )
-}
-
-type DialogState =
-  | { type: 'add'; level: Level }
-  | { type: 'edit'; level: Level; row: Row }
-  | { type: 'move'; row: Row }
-  | { type: 'delete'; level: Level; row: Row }
-
 const DELETE_KIND = {
   building: 'delete_building',
   floor: 'delete_floor',
   room: 'delete_room',
   asset: 'retire_asset',
 } as const
-const EDIT_KIND = {
-  building: 'edit_building',
-  floor: 'rename_floor',
-  room: 'rename_room',
-  asset: 'edit_asset',
-} as const
 const ADD_KIND = {
-  building: 'add_building',
   floor: 'add_floor',
   room: 'add_room',
-  asset: 'add_asset',
 } as const
 
 /** The edit line of an existing asset as it is now (an edit or a move starts from it). */
@@ -683,7 +940,7 @@ function assetLine(a: RoomAsset, roomRef: string, key: string, makers: Manufactu
       quantity: a.quantity,
       serialNumber: a.info?.serialNumber ?? null,
       model: a.info?.model ?? null,
-      yearMade: a.info?.yearMade ?? null,
+      productionDate: a.info?.productionDate ?? null,
       installDate: a.info?.installDate ?? null,
       photo: a.info?.photoPath ?? null,
       specs: a.info?.specs ?? [],
@@ -715,13 +972,14 @@ function put(lines: Line[], line: Line, replacing?: Line | null): Line[] {
     : [...lines, line]
 }
 
+type Then = { select?: Place; dialog?: DialogState }
+
 function ChangeDialog({
   state,
   lines,
   tree,
   index,
-  parent,
-  roomAssets,
+  selected,
   types,
   makers,
   onClose,
@@ -731,383 +989,305 @@ function ChangeDialog({
   lines: Line[]
   tree: BuildingNode[]
   index: TreeIndex
-  /** The place on screen (null on the building list). */
-  parent: string | null
-  roomAssets: RoomAsset[]
+  /** The selected place: new things go in it. */
+  selected: string | null
   types: AssetTypeOption[]
   makers: ManufacturerOption[]
   onClose: () => void
-  onDone: (lines: Line[]) => void
+  onDone: (lines: Line[], then?: Then) => void
 }) {
   const key = nextKey(lines)
-
-  if (state.type === 'delete') {
-    const { row, level } = state
-    const removeNew = row.mark === 'new'
-    return (
-      <ConfirmDialog
-        open
-        onClose={onClose}
-        title={removeNew ? `Remove the new ${NOUN[level]}` : `Delete ${NOUN[level]}`}
-        description={
-          removeNew
-            ? `${row.name} leaves this list, with anything you added inside it.`
-            : level === 'asset'
-              ? `${row.name} is marked for deletion: once approved it leaves the lists, its history stays.`
-              : `${row.name} is marked for deletion: once approved it is hidden everywhere (its history stays). Everything inside it must be deleted or moved in this list too.`
-        }
-        confirmLabel={removeNew ? 'Remove' : 'Mark for deletion'}
-        onConfirm={() => {
-          if (removeNew) return onDone(withoutLine(lines, row.line!.key))
-          const target =
-            level === 'building'
-              ? { buildingId: row.id }
-              : level === 'floor'
-                ? { floorId: row.id }
-                : level === 'room'
-                  ? { roomId: row.id }
-                  : { assetId: row.id }
-          onDone(put(lines, { ...emptyLine(DELETE_KIND[level], key), ...target }, row.line))
-        }}
-      />
-    )
-  }
-
-  if (state.type === 'move') {
-    const { row } = state
-    const base =
-      row.line ??
-      assetLine(
-        roomAssets.find((a) => a.id === row.id)!,
-        parent!,
-        key,
-        makers,
-      )
-    return (
-      <MoveDialog
-        tree={tree}
-        lines={lines}
-        index={index}
-        current={parentRef(base)}
-        name={row.name}
-        onClose={onClose}
-        onMove={(room) => onDone(put(lines, placedIn(base, room), row.line))}
-      />
-    )
-  }
-
-  const { level } = state
-  const row = state.type === 'edit' ? state.row : null
-  // The line the dialog fills: the row's own line (a new one, or an earlier edit), or a fresh one.
-  const start: Line =
-    row?.line && row.line.kind !== 'retire_asset'
-      ? row.line
-      : row
-        ? level === 'asset'
-          ? assetLine(
-              roomAssets.find((a) => a.id === row.id)!,
-              parent!,
-              key,
-              makers,
-            )
-          : {
-              ...emptyLine(EDIT_KIND[level], key),
-              ...(level === 'building'
-                ? buildingStart(tree, row.id!, row.name, row.sub)
-                : level === 'floor'
-                  ? { floorId: row.id, name: row.name.replace(/^Floor /, '') }
-                  : {
-                      roomId: row.id,
-                      name: row.name,
-                      roomKind:
-                        tree
-                          .flatMap((b) => b.floors.flatMap((f) => f.rooms))
-                          .find((r) => r.id === row.id)?.kind ?? 'leased',
-                    }),
-            }
-        : level === 'building'
-          ? emptyLine(ADD_KIND.building, key)
-          : placedIn(emptyLine(ADD_KIND[level], key), parent!)
-
-  // The line's own saved photo first; an edit that still keeps the asset's photo shows the asset's current one.
-  const keptAsset =
-    start.kind === 'edit_asset' ? roomAssets.find((a) => a.id === start.assetId)?.info : undefined
-  const assetPhotoUrl = (l: Line) =>
-    keptAsset && l.photo && l.photo === keptAsset.photoPath ? keptAsset.photoUrl : null
-
-  return level === 'asset' ? (
-    <AssetDialog
-      title={row ? `Edit ${row.name}` : 'New asset'}
-      line={start}
-      photoUrl={start.photoUrl ?? assetPhotoUrl(start)}
-      types={types}
-      makers={makers}
-      onClose={onClose}
-      onSave={(line) => onDone(put(lines, line, row?.line))}
-    />
-  ) : (
-    <PlaceDialog
-      level={level}
-      title={row ? `${level === 'building' ? 'Edit' : 'Rename'} ${row.name}` : `New ${NOUN[level]}`}
-      line={start}
-      onClose={onClose}
-      onSave={(line) => onDone(put(lines, line, row?.line))}
-    />
-  )
-}
-
-function PlaceDialog({
-  level,
-  title,
-  line,
-  onClose,
-  onSave,
-}: {
-  level: Level
-  title: string
-  line: Line
-  onClose: () => void
-  onSave: (line: Line) => void
-}) {
-  const [name, setName] = useState(line.name ?? '')
-  const [address, setAddress] = useState(line.address ?? '')
-  const [kind, setKind] = useState<RoomKind>(line.roomKind ?? 'leased')
-  const [area, setArea] = useState(line.areaM2 != null ? String(line.areaM2) : '')
-  const [basements, setBasements] = useState(
-    line.basementFloors != null ? String(line.basementFloors) : '',
-  )
-  const [stairs, setStairs] = useState(line.stairCount != null ? String(line.stairCount) : '')
-  const [inUse, setInUse] = useState(line.yearInUse != null ? String(line.yearInUse) : '')
-  const year = thisYear()
-  const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')))
-  // Digits with at most one decimal mark and 2 decimals: "12,500" or "12.500" is not read as 12.5.
-  const decimal = (s: string) =>
-    s.trim() === '' ? null : /^\d+([.,]\d{1,2})?$/.test(s.trim()) ? num(s.trim()) : NaN
-  const outOf = (v: number | null, min: number, max: number, whole = true) =>
-    v !== null && (Number.isNaN(v) || v < min || v > max || (whole && !Number.isInteger(v)))
-  // Mirrors backend FacilityRules (council 21/12).
-  const specErrors = {
-    area: Number.isNaN(decimal(area))
-      ? 'Digits only, e.g. 12500 or 12500.5'
-      : outOf(decimal(area), 1, 1_000_000, false)
-        ? 'From 1 to 1,000,000 m².'
-        : null,
-    basements: outOf(num(basements), 0, 10) ? 'A whole number from 0 to 10.' : null,
-    stairs: outOf(num(stairs), 0, 50) ? 'A whole number from 0 to 50.' : null,
-    inUse: outOf(num(inUse), 1900, year) ? `A year from 1900 to ${year}.` : null,
-  }
-  const addressError = address.trim().length > 200 ? 'At most 200 characters.' : null
-  const value = name.trim()
-  const error =
-    level === 'floor'
-      ? /^[A-Za-z0-9]{1,10}$/.test(value)
-        ? null
-        : 'Letters and digits, e.g. G, B1, 12.'
-      : level === 'building'
-        ? value.length >= 2 && value.length <= 100
-          ? null
-          : '2 to 100 characters.'
-        : value.length >= 1 && value.length <= 50
-          ? null
-          : '1 to 50 characters.'
-  const [tried, setTried] = useState(false)
-  return (
-    <Dialog open onClose={onClose} title={title}>
-      <form
-        noValidate
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          setTried(true)
-          if (
-            error ||
-            (level === 'building' && (addressError || Object.values(specErrors).some(Boolean)))
-          )
-            return
-          onSave({
-            ...line,
-            name: value,
-            address: address.trim() || null,
-            ...(level === 'building' && {
-              areaM2: decimal(area),
-              basementFloors: num(basements),
-              stairCount: num(stairs),
-              yearInUse: num(inUse),
-            }),
-            ...(level === 'room' && { roomKind: kind }),
-          })
-        }}
-      >
-        <TextField
-          label={
-            level === 'floor' ? 'Floor number' : level === 'room' ? 'Room number or name' : 'Name'
-          }
-          hint={
-            level === 'floor'
-              ? 'G for ground, B1 for the first basement, then 1, 2, 3…'
-              : level === 'room'
-                ? 'e.g. 503, Lobby or Restroom G'
-                : undefined
-          }
-          value={name}
-          error={tried ? (error ?? undefined) : undefined}
-          onChange={(e) => setName(e.target.value)}
-        />
-        {level === 'building' && (
-          <TextField
-            label="Address"
-            hint="Optional"
-            value={address}
-            error={tried ? (addressError ?? undefined) : undefined}
-            onChange={(e) => setAddress(e.target.value)}
-          />
-        )}
-        {level === 'building' && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <TextField
-              label="Area (m²)"
-              inputMode="decimal"
-              hint="Optional"
-              value={area}
-              error={tried ? (specErrors.area ?? undefined) : undefined}
-              onChange={(e) => setArea(e.target.value)}
-            />
-            <TextField
-              label="In use since (year)"
-              inputMode="numeric"
-              hint="Optional"
-              value={inUse}
-              error={tried ? (specErrors.inUse ?? undefined) : undefined}
-              onChange={(e) => setInUse(e.target.value)}
-            />
-            <TextField
-              label="Basement floors"
-              inputMode="numeric"
-              hint="Optional"
-              value={basements}
-              error={tried ? (specErrors.basements ?? undefined) : undefined}
-              onChange={(e) => setBasements(e.target.value)}
-            />
-            <TextField
-              label="Stairs"
-              inputMode="numeric"
-              hint="Optional. Floors, rooms and lifts are counted for you."
-              value={stairs}
-              error={tried ? (specErrors.stairs ?? undefined) : undefined}
-              onChange={(e) => setStairs(e.target.value)}
-            />
-          </div>
-        )}
-        {level === 'room' && (
-          <Select
-            label="Kind of room"
-            hint="Common areas (lobby, corridor, restroom) and technical rooms hold the assets outside leased rooms."
-            value={kind}
-            onChange={(e) => setKind(e.target.value as RoomKind)}
-          >
-            {(Object.keys(ROOM_KIND_LABELS) as RoomKind[]).map((k) => (
-              <option key={k} value={k}>
-                {ROOM_KIND_LABELS[k]}
-              </option>
-            ))}
-          </Select>
-        )}
-        <DialogActions>
-          <Button variant="ghost" onClick={onClose}>
-            Back
-          </Button>
-          <Button type="submit" variant="primary">
-            Save
-          </Button>
-        </DialogActions>
-      </form>
-    </Dialog>
-  )
-}
-
-/** Chooses another room (existing or new in this list) for an asset: building, then floor, then room. */
-function MoveDialog({
-  tree,
-  lines,
-  index,
-  current,
-  name,
-  onClose,
-  onMove,
-}: {
-  tree: BuildingNode[]
-  lines: Line[]
-  index: TreeIndex
-  current: string | null
-  name: string
-  onClose: () => void
-  onMove: (roomRef: string) => void
-}) {
+  const free = MAX_LINES - lines.length
   const none = new Set<string>()
-  const usable = (rows: Row[]) => rows.filter((r) => r.mark !== 'deleted')
-  const [building, setBuilding] = useState('')
-  const [floor, setFloor] = useState('')
-  const [room, setRoom] = useState('')
-  const buildings = usable(buildingRows(tree, lines, none))
-  const floors = building ? usable(floorRows(tree, building, lines, none)) : []
-  const rooms = floor
-    ? usable(roomRows(tree, floor, lines, none)).filter((r) => r.ref !== current)
-    : []
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={`Move ${name}`}
-      description={current ? `Now in ${placeLabel(current, lines, index)}.` : undefined}
-    >
-      <div className="flex flex-col gap-4">
-        <Select
-          label="Building"
-          placeholder="Choose…"
-          value={building}
-          onChange={(e) => (setBuilding(e.target.value), setFloor(''), setRoom(''))}
-        >
-          {buildings.map((b) => (
-            <option key={b.ref} value={b.ref}>
-              {b.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          label="Floor"
-          placeholder="Choose…"
-          value={floor}
-          disabled={!building}
-          onChange={(e) => (setFloor(e.target.value), setRoom(''))}
-        >
-          {floors.map((f) => (
-            <option key={f.ref} value={f.ref}>
-              {f.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          label="Room"
-          placeholder="Choose…"
-          value={room}
-          disabled={!floor}
-          onChange={(e) => setRoom(e.target.value)}
-        >
-          {rooms.map((r) => (
-            <option key={r.ref} value={r.ref}>
-              {r.name}
-            </option>
-          ))}
-        </Select>
-        <DialogActions>
-          <Button variant="ghost" onClick={onClose}>
-            Back
-          </Button>
-          <Button variant="primary" disabled={!room} onClick={() => onMove(room)}>
-            Move here
-          </Button>
-        </DialogActions>
-      </div>
-    </Dialog>
+  const plan = useFloorPlan(state.type === 'plan' ? planOf(state.row, tree).stored : null)
+
+  /** Adds elevators to a room or area, then opens the form of the first one. */
+  const elevatorType = pickElevator(types)
+  const withElevators = (base: Line[], room: string, count: number): [Line[], Then] => {
+    const up = chain(room, base, index)
+    const building = up.at(-1)
+    const inBuilding = (l: Line) => chain(parentRef(l), base, index).at(-1) === building
+    const used = new Set(base.filter(inBuilding).map((l) => l.name?.toLowerCase()))
+    const next = [...base]
+    const keys: string[] = []
+    let n = tree.find((b) => `b${b.id}` === building)?.liftCount ?? 0
+    while (keys.length < count) {
+      const name = `Elevator ${++n}`
+      if (used.has(name.toLowerCase())) continue
+      const line = placedIn(emptyLine('add_asset', nextKey(next)), room)
+      next.push({ ...line, name, typeId: elevatorType!.id, hasCopyright: false, quantity: 1 })
+      keys.push(line.key)
+    }
+    return [
+      next,
+      { select: { level: 'room', ref: room, room: null }, dialog: { type: 'queue', keys, at: 0 } },
+    ]
+  }
+
+  switch (state.type) {
+    case 'delete': {
+      const { row, level } = state
+      const removeNew = row.mark === 'new'
+      return (
+        <ConfirmDialog
+          open
+          onClose={onClose}
+          title={removeNew ? `Remove the new ${NOUN[level]}` : `Delete ${NOUN[level]}`}
+          description={
+            removeNew
+              ? `${row.name} leaves this list, with anything you added inside it.`
+              : level === 'asset'
+                ? `${row.name} is marked for deletion: once approved it leaves the lists, its history stays.`
+                : `${row.name} is marked for deletion: once approved it is hidden everywhere (its history stays). Everything inside it must be deleted or moved in this list too.`
+          }
+          confirmLabel={removeNew ? 'Remove' : 'Mark for deletion'}
+          onConfirm={() => {
+            if (removeNew) return onDone(withoutLine(lines, row.line!.key))
+            const target = {
+              building: { buildingId: row.id },
+              floor: { floorId: row.id },
+              room: { roomId: row.id },
+              asset: { assetId: row.id },
+            }[level]
+            onDone(put(lines, { ...emptyLine(DELETE_KIND[level], key), ...target }, row.line))
+          }}
+        />
+      )
+    }
+
+    case 'move': {
+      const { row, asset, room } = state
+      const base = row.line ?? assetLine(asset!, room, key, makers)
+      return (
+        <MoveDialog
+          tree={tree}
+          lines={lines}
+          index={index}
+          current={parentRef(base)}
+          name={row.name}
+          onClose={onClose}
+          onMove={(to) => {
+            const next = put(lines, placedIn(base, to), row.line)
+            onDone(next, { select: { level: 'asset', ref: row.ref, room: to } })
+          }}
+        />
+      )
+    }
+
+    case 'floors': {
+      const { row } = state
+      const existing = floorRows(tree, row.ref, lines, none)
+      return (
+        <FloorsDialog
+          building={row.name}
+          basements={
+            row.line?.basementFloors ?? tree.find((b) => b.id === row.id)?.basementFloors ?? 0
+          }
+          taken={existing.map((f) => f.name.replace(/^Floor /, ''))}
+          free={free}
+          onClose={onClose}
+          onSave={(names) =>
+            onDone(withNew(lines, names, 'add_floor', row.ref), {
+              select: { level: 'building', ref: row.ref, room: null },
+            })
+          }
+        />
+      )
+    }
+
+    case 'rooms': {
+      const { row } = state
+      return (
+        <RoomsDialog
+          floor={row.name.replace(/^Floor /, '')}
+          taken={roomRows(tree, row.ref, lines, none).map((r) => r.name)}
+          free={free}
+          onClose={onClose}
+          onSave={(names) =>
+            onDone(withNew(lines, names, 'add_room', row.ref), {
+              select: { level: 'floor', ref: row.ref, room: null },
+            })
+          }
+        />
+      )
+    }
+
+    case 'elevators':
+      return (
+        <ElevatorsDialog
+          place={state.row.name}
+          free={elevatorType ? free : 0}
+          onClose={onClose}
+          onSave={(count) => onDone(...withElevators(lines, state.row.ref, count))}
+        />
+      )
+
+    case 'plan': {
+      const { row } = state
+      const now = planOf(row, tree)
+      return (
+        <FloorPlanDialog
+          key={plan.data ? 'loaded' : 'loading'}
+          floor={row.name}
+          photo={now.photo}
+          photoUrl={now.url ?? plan.data?.url ?? null}
+          onClose={onClose}
+          onSave={(photo) =>
+            onDone(
+              put(
+                lines,
+                { ...placeLine('floor', row, tree, key), photo, photoUrl: null },
+                row.line,
+              ),
+            )
+          }
+        />
+      )
+    }
+
+    case 'queue': {
+      const { keys, at } = state
+      const line = lines.find((l) => l.key === keys[at])
+      if (!line) return null
+      const last = at === keys.length - 1
+      return (
+        <AssetDialog
+          title={`${line.name} (${at + 1} of ${keys.length})`}
+          line={line}
+          photoUrl={null}
+          types={types}
+          makers={makers}
+          saveLabel={last ? 'Save' : 'Save and next'}
+          onClose={onClose}
+          onSave={(saved) => {
+            // The next ones are usually the same make: they start with its maker and model.
+            const rest = keys.slice(at + 1)
+            const next = put(lines, saved, line).map((l) =>
+              rest.includes(l.key)
+                ? {
+                    ...l,
+                    manufacturerId: l.manufacturerId ?? saved.manufacturerId,
+                    model: l.model ?? saved.model,
+                  }
+                : l,
+            )
+            onDone(next, last ? undefined : { dialog: { type: 'queue', keys, at: at + 1 } })
+          }}
+        />
+      )
+    }
+
+    case 'asset': {
+      const { row, asset, room } = state
+      const start: Line =
+        row?.line && row.line.kind !== 'retire_asset'
+          ? row.line
+          : row
+            ? assetLine(asset!, room, key, makers)
+            : placedIn(emptyLine('add_asset', key), room)
+      // The line's own saved photo first; an edit that still keeps the asset's photo shows the asset's current one.
+      const kept = start.kind === 'edit_asset' ? asset?.info : undefined
+      const keptUrl = kept && start.photo && start.photo === kept.photoPath ? kept.photoUrl : null
+      return (
+        <AssetDialog
+          title={row ? `Edit ${row.name}` : 'New asset'}
+          line={start}
+          photoUrl={start.photoUrl ?? keptUrl}
+          types={types}
+          makers={makers}
+          onClose={onClose}
+          onSave={(line) =>
+            onDone(
+              put(lines, line, row?.line),
+              row ? undefined : { select: { level: 'asset', ref: line.key, room } },
+            )
+          }
+        />
+      )
+    }
+
+    case 'place': {
+      const { level, row, area } = state
+      const start = row
+        ? placeLine(level, row, tree, key)
+        : level === 'building'
+          ? emptyLine('add_building', key)
+          : placedIn(emptyLine(ADD_KIND[level], key), selected!)
+      const noun = area ? 'area' : NOUN[level]
+      return (
+        <PlaceDialog
+          level={level}
+          title={row ? `Edit ${row.name}` : `New ${noun}`}
+          line={start}
+          area={area}
+          elevators={area && elevatorType !== undefined}
+          onClose={onClose}
+          onSave={(line, elevators) => {
+            const next = put(lines, line, row?.line)
+            if (row) return onDone(next)
+            if (elevators > 0) return onDone(...withElevators(next, line.key, elevators))
+            const made = { level, ref: line.key, room: null }
+            // A new building gets its floors at once.
+            const added = buildingRows(tree, next, none).find((b) => b.ref === line.key)
+            onDone(next, {
+              select: made,
+              ...(level === 'building' && added && { dialog: { type: 'floors', row: added } }),
+            })
+          }}
+        />
+      )
+    }
+  }
+}
+
+/** The line that edits a building, floor or room: its own one, or a fresh one with the values as they are now. */
+function placeLine(level: Node['level'], row: Row, tree: BuildingNode[], key: string): Line {
+  if (row.line && row.line.kind !== DELETE_KIND[level]) return row.line
+  const floors = tree.flatMap((b) => b.floors)
+  if (level === 'building')
+    return {
+      ...emptyLine('edit_building', key),
+      ...buildingStart(tree, row.id!, row.name, row.sub),
+    }
+  if (level === 'floor') {
+    const floor = floors.find((f) => f.id === row.id)
+    return {
+      ...emptyLine('rename_floor', key),
+      floorId: row.id,
+      name: floor?.floorNumber ?? row.name.replace(/^Floor /, ''),
+      photo: floor?.planPath ?? null,
+    }
+  }
+  const room = floors.flatMap((f) => f.rooms).find((r) => r.id === row.id)
+  return {
+    ...emptyLine('rename_room', key),
+    roomId: row.id,
+    name: row.name,
+    roomKind: room?.kind ?? 'leased',
+    areaM2: room?.areaM2 ?? null,
+  }
+}
+
+/** Adds one new floor or leased room per name to a place. */
+function withNew(
+  lines: Line[],
+  names: string[],
+  kind: 'add_floor' | 'add_room',
+  parent: string,
+): Line[] {
+  const next = [...lines]
+  let n = Number(nextKey(lines).slice(1))
+  for (const name of names) {
+    const line = placedIn(emptyLine(kind, `n${n++}`), parent)
+    next.push({ ...line, name, ...(line.kind === 'add_room' && { roomKind: 'leased' as const }) })
+  }
+  return next
+}
+
+/** The type new elevators get: the passenger elevator when there is one. */
+function pickElevator(types: AssetTypeOption[]) {
+  const lifts = types.filter(
+    (t) => t.tracking === 'item' && /elevator|\blift\b/i.test(`${t.categoryName} ${t.name}`),
   )
+  return lifts.find((t) => /passenger/i.test(t.name)) ?? lifts[0]
 }

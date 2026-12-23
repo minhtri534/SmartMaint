@@ -9,7 +9,7 @@ public sealed record RoomResponse(long Id, string Name);
 
 public sealed record FloorResponse(long Id, string Name, IReadOnlyList<RoomResponse> Rooms);
 
-public sealed record BuildingResponse(long Id, string Name, IReadOnlyList<FloorResponse> Floors);
+public sealed record BuildingResponse(long Id, string Name, IReadOnlyList<FloorResponse> Floors, bool CanReport = true);
 
 /// <summary><see cref="Quantity"/> &gt; 1 = a lot: the request asks how many are broken (council 21/12).</summary>
 public sealed record AssetOptionResponse(long Id, string Name, long RoomId, long TypeId, int Quantity = 1);

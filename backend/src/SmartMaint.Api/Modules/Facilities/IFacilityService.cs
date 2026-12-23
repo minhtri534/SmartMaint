@@ -12,6 +12,9 @@ public interface IFacilityService
 {
     Task<IReadOnlyList<BuildingNodeResponse>> GetTreeAsync(CancellationToken cancellationToken);
 
+    /// <summary>Team note 23/12: the plan image of a floor of the caller's buildings, or of a technician's case.</summary>
+    Task<FloorPlanResponse> GetFloorPlanAsync(long floorId, CancellationToken cancellationToken);
+
     Task<BuildingNodeResponse> CreateBuildingAsync(BuildingRequest request, CancellationToken cancellationToken);
     Task<BuildingNodeResponse> UpdateBuildingAsync(long id, BuildingRequest request, CancellationToken cancellationToken);
     Task DeleteBuildingAsync(long id, CancellationToken cancellationToken);

@@ -259,6 +259,9 @@ export function NewRequestPage() {
     setFound(null)
   }
 
+  // Team note 23/12: without a primary staff member nobody receives the request, so it cannot be sent.
+  const closed = building && !building.canReport
+
   // Council 21/12: a lot (24 corridor lights under one code) asks how many are broken.
   const lotSize = assets.data?.find((a) => String(a.id) === assetId)?.quantity ?? 1
 
@@ -359,8 +362,8 @@ export function NewRequestPage() {
                   value={buildingId}
                 >
                   {buildings.data.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
+                    <option key={b.id} value={b.id} disabled={!b.canReport}>
+                      {b.canReport ? b.name : `${b.name} (no staff yet)`}
                     </option>
                   ))}
                 </Select>
@@ -489,10 +492,15 @@ export function NewRequestPage() {
                 <Alert>{create.error.message}</Alert>
               </div>
             )}
+            {closed && (
+              <p className="text-negative mr-auto text-sm">
+                {building.name} has no staff yet, so it takes no requests.
+              </p>
+            )}
             <LinkButton to={paths.myRequests} variant="ghost">
               Cancel
             </LinkButton>
-            <Button type="submit" variant="primary" loading={create.isPending}>
+            <Button type="submit" variant="primary" loading={create.isPending} disabled={closed}>
               Send request
             </Button>
           </div>

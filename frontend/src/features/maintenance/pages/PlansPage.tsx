@@ -1,5 +1,5 @@
-import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { useKeptState } from '@/shared/utils/trail'
 import { paths, planDetailPath } from '@/app/paths'
 import { useAuth } from '@/features/auth'
 import { TreePill, TreeTile } from '@/features/facilities'
@@ -59,7 +59,7 @@ export function PlansPage() {
 
   const inTab = (t: (typeof TABS)[number], p: PlanSummary) =>
     (t.statuses as readonly PlanStatus[]).includes(p.status) && p.expired === t.expired
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useKeptState('search', '')
   const { sort, toggle } = useTableSort<'name' | 'staff' | 'next'>()
   const words = search.trim().toLowerCase()
   const rows = sortRows(

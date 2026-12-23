@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useKeptState } from '@/shared/utils/trail'
 import { useAuth } from '@/features/auth'
 import { Button, Card, EmptyBlock, ErrorBlock, Icon, LoadingBlock, PageHeader } from '@/shared/ui'
 import { KindLegend } from '../components/DayTrack'
@@ -13,7 +14,10 @@ import { addDays, dayKey, formatWeekRange, sameDay, weekStart } from '../week'
 export function CalendarPage() {
   const { user } = useAuth()
   const [thisMonday] = useState(() => weekStart(new Date()))
-  const [monday, setMonday] = useState(thisMonday)
+  // Kept with the page: back from a case shows the week it was opened from (team note 23/12).
+  const [day, setDay] = useKeptState('monday', () => dayKey(thisMonday))
+  const monday = new Date(`${day}T00:00:00`)
+  const setMonday = (date: Date) => setDay(dayKey(date))
   const from = dayKey(monday)
   const to = dayKey(addDays(monday, 6))
   const query = useSchedule(from, to)

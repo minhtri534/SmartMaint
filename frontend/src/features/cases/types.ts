@@ -172,6 +172,8 @@ export interface Building {
   id: number
   name: string
   floors: Floor[]
+  /** false = no primary staff member yet, so nobody would receive the request. */
+  canReport: boolean
 }
 
 /** ERD: Assets(Name, RoomID, TypeID). */
@@ -231,6 +233,9 @@ export interface CaseLocation {
   floorName: string
   roomId: number
   roomName: string
+  floorId: number
+  /** The floor has a plan image (staff, managers and technicians can open it). */
+  hasFloorPlan: boolean
 }
 
 // ---------------------------------------------------------------------------

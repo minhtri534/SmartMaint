@@ -125,7 +125,7 @@ public class AssetChangeItem : AuditableEntity
     public bool? HasCopyright { get; set; }
     public DateOnly? WarrantyEndDate { get; set; }
 
-    // Council 21/12: the new building specs, room kind and asset details, carried until the line is applied.
+    // Council 21/12: the new building specs (AreaM2 also for a room, 23/12), room kind and asset details, carried until the line is applied.
     public decimal? AreaM2 { get; set; }
     public int? BasementFloors { get; set; }
     public int? StairCount { get; set; }
@@ -134,8 +134,10 @@ public class AssetChangeItem : AuditableEntity
     public int? Quantity { get; set; }
     public string? SerialNumber { get; set; }
     public string? Model { get; set; }
-    public int? YearMade { get; set; }
+    public DateOnly? ProductionDate { get; set; }
     public DateOnly? InstallDate { get; set; }
+
+    /// <summary>The photo of an asset, or the floor plan image on an Add / RenameFloor line (team note 23/12).</summary>
     public string? PhotoPath { get; set; }
     public List<AssetSpec> Specs { get; set; } = [];
 

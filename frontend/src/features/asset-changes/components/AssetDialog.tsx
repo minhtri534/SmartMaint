@@ -10,14 +10,13 @@ const MAX_QUANTITY = 100_000
 const MAX_SPECS = 20
 /** The local date (Vietnam), not the UTC one: before 07:00 toISOString() would still give yesterday. */
 const today = () => dayKey(new Date())
-const thisYear = () => new Date().getFullYear()
 
 /** "" stays empty, anything else must be a whole number. */
 const whole = (s: string) => (s.trim() === '' ? null : /^\d+$/.test(s.trim()) ? Number(s) : NaN)
 
 /**
  * A new asset or the edit of one on the building tree. Council 21/12: a bulk type (lights, sockets) is kept as one lot
- * with a quantity; every asset may have a serial, model, year made, install date, a photo and free specs rows.
+ * with a quantity; every asset may have a serial, model, production date, install date, a photo and free specs rows.
  */
 export function AssetDialog({
   title,
@@ -27,6 +26,7 @@ export function AssetDialog({
   makers,
   onClose,
   onSave,
+  saveLabel = 'Save',
 }: {
   title: string
   line: Line
@@ -36,6 +36,8 @@ export function AssetDialog({
   makers: ManufacturerOption[]
   onClose: () => void
   onSave: (line: Line) => void
+  /** "Save and next" while several new assets are filled in one after the other. */
+  saveLabel?: string
 }) {
   const [name, setName] = useState(line.name ?? '')
   const [typeId, setTypeId] = useState(line.typeId ? String(line.typeId) : '')
@@ -45,7 +47,7 @@ export function AssetDialog({
   const [quantity, setQuantity] = useState(String(line.quantity ?? 1))
   const [serial, setSerial] = useState(line.serialNumber ?? '')
   const [model, setModel] = useState(line.model ?? '')
-  const [yearMade, setYearMade] = useState(line.yearMade ? String(line.yearMade) : '')
+  const [productionDate, setProductionDate] = useState(line.productionDate ?? '')
   const [installDate, setInstallDate] = useState(line.installDate ?? '')
   // A data URL is a new photo; a stored path ("assets/…") keeps the current one.
   const [photo, setPhoto] = useState(line.photo ?? null)
@@ -54,9 +56,7 @@ export function AssetDialog({
 
   const type = types.find((t) => String(t.id) === typeId)
   const bulk = type?.tracking === 'bulk'
-  const year = thisYear()
   const qty = whole(quantity)
-  const made = whole(yearMade)
 
   const errors = {
     name: name.trim().length < 2 || name.trim().length > 150 ? '2 to 150 characters.' : null,
@@ -67,15 +67,15 @@ export function AssetDialog({
         : null,
     serial: serial.trim().length > 100 ? 'At most 100 characters.' : null,
     model: model.trim().length > 100 ? 'At most 100 characters.' : null,
-    yearMade:
-      made !== null && (Number.isNaN(made) || made < 1950 || made > year)
-        ? `A year from 1950 to ${year}.`
+    productionDate:
+      productionDate && (productionDate < '1950-01-01' || productionDate > today())
+        ? 'From 01/01/1950 to today.'
         : null,
     installDate:
       installDate && (installDate < '1990-01-01' || installDate > today())
         ? 'From 01/01/1990 to today.'
-        : installDate && made && !Number.isNaN(made) && Number(installDate.slice(0, 4)) < made
-          ? 'Cannot be before the year it was made.'
+        : installDate && productionDate && installDate < productionDate
+          ? 'Cannot be before the production date.'
           : null,
     warranty:
       warranty && (warranty < '1990-01-01' || warranty > '2099-12-31')
@@ -119,7 +119,7 @@ export function AssetDialog({
             quantity: bulk ? qty : 1,
             serialNumber: serial.trim() || null,
             model: model.trim() || null,
-            yearMade: made,
+            productionDate: productionDate || null,
             installDate: installDate || null,
             photo,
             // A new or removed photo has no saved URL until the next save.
@@ -183,12 +183,13 @@ export function AssetDialog({
             onChange={(e) => setSerial(e.target.value)}
           />
           <TextField
-            label="Year made"
-            inputMode="numeric"
-            hint="Optional"
-            value={yearMade}
-            error={show(errors.yearMade)}
-            onChange={(e) => setYearMade(e.target.value)}
+            label="Production date"
+            type="date"
+            max={today()}
+            hint="Optional. Only the year known? Add it to the specs."
+            value={productionDate}
+            error={show(errors.productionDate)}
+            onChange={(e) => setProductionDate(e.target.value)}
           />
           <TextField
             label="Installed on"
@@ -272,7 +273,7 @@ export function AssetDialog({
             Back
           </Button>
           <Button type="submit" variant="primary">
-            Save
+            {saveLabel}
           </Button>
         </DialogActions>
       </form>

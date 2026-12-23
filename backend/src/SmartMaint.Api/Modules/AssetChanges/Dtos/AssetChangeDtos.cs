@@ -31,7 +31,7 @@ public sealed record ChangeItemRequest(
     long? ManufacturerId,
     bool? HasCopyright,
     DateOnly? WarrantyEndDate,
-    // Council 21/12. Add/EditBuilding: the specs. Add/RenameRoom: the room kind. Add/EditAsset: the asset's details;
+    // Council 21/12. Add/EditBuilding: the specs. Add/RenameRoom: the room kind and AreaM2. Add/RenameFloor: Photo = the floor plan. Add/EditAsset: the asset's details;
     // Photo = a new image data URL, or the path the line or asset already has (kept).
     decimal? AreaM2 = null,
     int? BasementFloors = null,
@@ -41,7 +41,7 @@ public sealed record ChangeItemRequest(
     int? Quantity = null,
     string? SerialNumber = null,
     string? Model = null,
-    int? YearMade = null,
+    DateOnly? ProductionDate = null,
     DateOnly? InstallDate = null,
     string? Photo = null,
     IReadOnlyList<AssetSpecDto>? Specs = null,
@@ -100,7 +100,7 @@ public sealed record ChangeItemResponse(
     int? Quantity,
     string? SerialNumber,
     string? Model,
-    int? YearMade,
+    DateOnly? ProductionDate,
     DateOnly? InstallDate,
     string? Photo,
     string? PhotoUrl,

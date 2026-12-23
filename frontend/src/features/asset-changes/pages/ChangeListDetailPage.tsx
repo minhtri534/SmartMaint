@@ -2,8 +2,10 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate, useParams } from 'react-router'
+import { BackLink } from '@/app/BackLink'
 import { useAuth } from '@/features/auth'
 import { TreePill, useFacilityTree } from '@/features/facilities'
+import { FloorPlanImage } from '@/features/facilities/components/FloorPlan'
 import { assetChangeEditPath, assetDetailPath, paths } from '@/app/paths'
 import {
   Alert,
@@ -27,7 +29,13 @@ import { ChangeListStatusBadge } from '../components/ChangeListStatusBadge'
 import { ChangeTree } from '../components/ChangeTree'
 import { useChangeList, useChangeMutation } from '../hooks'
 import { rejectChangeListSchema, type RejectChangeListValues } from '../schemas'
-import { CHANGE_KIND_LABELS, type ChangeItem, type ChangeListDetail } from '../types'
+import { namesInShort } from '../tree'
+import {
+  CHANGE_KIND_LABELS,
+  ROOM_KIND_LABELS,
+  type ChangeItem,
+  type ChangeListDetail,
+} from '../types'
 
 /**
  * One change list: the building tree with its changes marked (the manager reviews it the way the staff wrote it,
@@ -101,11 +109,7 @@ function ListView({ l }: { l: ChangeListDetail }) {
   return (
     <div className="flex max-w-[1040px] flex-col gap-5">
       <PageHeader
-        above={
-          <LinkButton variant="ghost" to={paths.assetChanges} className="-ml-3">
-            Setup requests
-          </LinkButton>
-        }
+        above={<BackLink to={paths.assetChanges} label="Setup requests" />}
         title={l.title}
         description={
           <span className="flex flex-wrap items-center gap-1.5">
@@ -220,9 +224,13 @@ function ListView({ l }: { l: ChangeListDetail }) {
         )
       ) : (
         <ol className="border-border bg-surface rounded-card flex flex-col border">
-          {l.items.map((i) => (
-            <ItemRow key={i.id} item={i} items={l.items} approved={l.status === 'approved'} />
-          ))}
+          {reviewRows(l.items).map((row) =>
+            Array.isArray(row) ? (
+              <GroupRow key={row[0]!.id} group={row} items={l.items} />
+            ) : (
+              <ItemRow key={row.id} item={row} items={l.items} approved={l.status === 'approved'} />
+            ),
+          )}
         </ol>
       )}
 
@@ -256,6 +264,67 @@ function ListView({ l }: { l: ChangeListDetail }) {
         </Dialog>
       )}
     </div>
+  )
+}
+
+/**
+ * Team note 23/12: a whole building is hundreds of lines. New floors of one building and new plain rooms of one floor
+ * become one row, so the manager reads what was made by hand.
+ */
+function reviewRows(items: ChangeItem[]): (ChangeItem | ChangeItem[])[] {
+  const groupOf = (i: ChangeItem) =>
+    !i.problem &&
+    !i.photo &&
+    (i.kind === 'add_floor' ||
+      (i.kind === 'add_room' && i.roomKind !== 'common' && i.roomKind !== 'technical'))
+      ? `${i.kind}/${i.buildingId ?? i.floorId ?? i.parentKey}`
+      : null
+  const groups = new Map<string, ChangeItem[]>()
+  const rows: (ChangeItem | ChangeItem[])[] = []
+  for (const i of items) {
+    const key = groupOf(i)
+    const group = key && groups.get(key)
+    if (group) group.push(i)
+    else if (key) {
+      const started = [i]
+      groups.set(key, started)
+      rows.push(started)
+    } else rows.push(i)
+  }
+  return rows.map((r) => (Array.isArray(r) && r.length === 1 ? r[0]! : r))
+}
+
+/** "12 new rooms, 501, 502, 503 … 512"; a click shows every name. */
+function GroupRow({ group, items }: { group: ChangeItem[]; items: ChangeItem[] }) {
+  const [open, setOpen] = useState(false)
+  const first = group[0]!
+  const parent = items.find((o) => o.key === first.parentKey)
+  const floors = first.kind === 'add_floor'
+  const names = group.map((i) => i.name ?? '')
+  const where = parent
+    ? `${parent.kind === 'add_floor' ? 'Floor ' : ''}${parent.name}`
+    : first.targetLabel
+  return (
+    <li className="border-rule flex gap-4 border-b px-5 py-3 last:border-0">
+      <span className="text-muted w-6 flex-none pt-0.5 text-right text-sm tabular-nums">
+        {first.position}.
+      </span>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex min-w-0 flex-1 flex-col gap-1 text-left"
+      >
+        <span className="flex flex-wrap items-center gap-2">
+          <Badge tone="positive">{floors ? 'New floors' : 'New rooms'}</Badge>
+          <span className="font-medium tabular-nums">{group.length}</span>
+          {where && <TreePill icon="pin" value={where} label="Where" />}
+        </span>
+        <span className="text-muted text-sm tabular-nums">
+          {open ? names.join(', ') : namesInShort(names)}
+        </span>
+      </button>
+    </li>
   )
 }
 
@@ -296,8 +365,26 @@ function ItemRow({
     where || '',
     'Where',
   )
-  add(i.kind === 'add_building' || i.kind === 'edit_building', 'pin', i.address ?? '—', 'Address')
+  add(
+    i.kind === 'edit_building' || (i.kind === 'add_building' && i.address),
+    'pin',
+    i.address ?? '—',
+    'Address',
+  )
   add(i.kind === 'edit_building', 'building', i.name ?? '', 'Name')
+  add(i.areaM2, 'area', `${i.areaM2?.toLocaleString('en-US')} m²`, 'Area')
+  add(
+    i.kind === 'add_room' || i.kind === 'rename_room',
+    'door',
+    ROOM_KIND_LABELS[i.roomKind ?? 'leased'],
+    'Kind',
+  )
+  add(
+    (i.kind === 'add_floor' || i.kind === 'rename_floor') && i.photo,
+    'layers',
+    'Floor plan',
+    'Plan',
+  )
   add(i.kind === 'rename_floor' || i.kind === 'rename_room', 'compose', i.name ?? '', 'New name')
   add(i.kind === 'edit_asset' && i.name, 'compose', i.name ?? '', 'Name')
   add(moved, 'swap', parent ? (where ?? '') : 'Another room', 'Moves')
@@ -346,6 +433,11 @@ function ItemRow({
             {details.map((d) => (
               <TreePill key={d.label} icon={d.icon} value={d.value} label={d.label} />
             ))}
+          </div>
+        )}
+        {(i.kind === 'add_floor' || i.kind === 'rename_floor') && i.photoUrl && (
+          <div className="max-w-72">
+            <FloorPlanImage url={i.photoUrl} floor={`Floor ${i.name}`} />
           </div>
         )}
         {i.problem && <p className="text-negative text-[13px]">{i.problem}</p>}

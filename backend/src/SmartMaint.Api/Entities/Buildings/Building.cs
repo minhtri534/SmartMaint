@@ -40,6 +40,12 @@ public class Floor : AuditableEntity
     public List<Room> Rooms { get; set; } = [];
 
     /// <summary>
+    /// NOT IN ERD v5 (team note 23/12): storage path of the floor plan image the staff uploaded
+    /// ("floor-plans/2026/12/….jpg"). Read by staff, managers and technicians, never by customers.
+    /// </summary>
+    public string? PlanPath { get; set; }
+
+    /// <summary>
     /// NOT IN ERD v5 (meeting note 18/11): deleting it through an approved change list only marks it; it leaves every
     /// list and pick list, its history stays.
     /// </summary>
@@ -75,6 +81,9 @@ public class Room : AuditableEntity
 
     /// <summary>"501" for a leased room, a short name for a common area ("Lobby", "Restroom G").</summary>
     public string RoomNumber { get; set; } = string.Empty;
+
+    /// <summary>NOT IN ERD v5 (team note 23/12): floor area in square metres, typed by the staff.</summary>
+    public decimal? AreaM2 { get; set; }
 
     /// <summary>
     /// NOT IN ERD v5 (meeting note 18/11): deleting it through an approved change list only marks it; it leaves every
@@ -150,7 +159,9 @@ public class Asset : AuditableEntity
 
     public string? SerialNumber { get; set; }
     public string? Model { get; set; }
-    public int? YearMade { get; set; }
+
+    /// <summary>Optional. Only the year known: it goes in <see cref="Specs"/> (team note 23/12).</summary>
+    public DateOnly? ProductionDate { get; set; }
     public DateOnly? InstallDate { get; set; }
 
     /// <summary>Storage path of its photo ("assets/2026/12/….jpg").</summary>

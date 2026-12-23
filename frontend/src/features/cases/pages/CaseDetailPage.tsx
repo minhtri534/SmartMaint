@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
+import { BackLink } from '@/app/BackLink'
 import { caseDetailPath, paths, planDetailPath, resubmitPath } from '@/app/paths'
 import type { Role } from '@/shared/types/role'
-import { Alert, Button, Card, CardHeader, Icon, LinkButton, PageHeader, Tabs } from '@/shared/ui'
+import { Alert, Button, Card, CardHeader, LinkButton, PageHeader, Tabs } from '@/shared/ui'
 import { formatDateTime, formatVnd } from '@/shared/utils/format'
 import { useAuth } from '@/features/auth'
+import { FloorPlanButton } from '@/features/facilities/components/FloorPlan'
 import { TreePill } from '@/features/facilities/components/TreeLook'
 import { CaseActions } from '../components/CaseActions'
 import { IconAction, IconLine } from '../components/CaseLook'
@@ -40,12 +42,7 @@ export function CaseDetailPage() {
   const [tab, setTab] = useState<'details' | 'history'>('details')
   const back = user ? BACK[user.role] : undefined
 
-  const above = back && (
-    <Link to={back.to} className="hover:text-ink inline-flex items-center gap-1">
-      <Icon name="back" className="size-3.5" />
-      {back.label}
-    </Link>
-  )
+  const above = back && <BackLink to={back.to} label={back.label} />
 
   if (query.isPending) return <DetailSkeleton above={above} />
   // A failed refresh keeps the page (and an open dialog with what was typed): only a first load shows the error.
@@ -214,6 +211,12 @@ export function CaseDetailPage() {
                     <div className="text-muted text-xs">
                       {c.location.buildingName} · {c.location.floorName}
                     </div>
+                    {/* Team note 23/12: the building's people see where the room is; the customer does not. */}
+                    {seesWork && c.location.hasFloorPlan && (
+                      <div className="mt-2">
+                        <FloorPlanButton floorId={c.location.floorId} />
+                      </div>
+                    )}
                   </IconLine>
                   <IconLine icon="box" label="Asset">
                     <span className="flex flex-wrap items-center gap-2">

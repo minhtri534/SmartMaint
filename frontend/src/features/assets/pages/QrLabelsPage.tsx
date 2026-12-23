@@ -1,18 +1,10 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { BackLink } from '@/app/BackLink'
 import { paths, qrLandingPath } from '@/app/paths'
 import { useAuth } from '@/features/auth'
 import { TreePill } from '@/features/facilities'
-import {
-  Button,
-  EmptyBlock,
-  ErrorBlock,
-  Icon,
-  LinkButton,
-  LoadingBlock,
-  PageHeader,
-  Select,
-} from '@/shared/ui'
+import { Button, EmptyBlock, ErrorBlock, Icon, LoadingBlock, PageHeader, Select } from '@/shared/ui'
 import { formatAssetCode } from '@/shared/utils/asset-code'
 import { QrCode } from '../components/QrCode'
 import { qrUrl } from '../qr-url'
@@ -38,15 +30,10 @@ export function QrLabelsPage() {
       <div className="print:hidden">
         <PageHeader
           above={
-            isStaff ? (
-              <LinkButton variant="ghost" to={paths.facilities} className="-ml-3">
-                Buildings
-              </LinkButton>
-            ) : (
-              <LinkButton variant="ghost" to={paths.assets} className="-ml-3">
-                Assets
-              </LinkButton>
-            )
+            <BackLink
+              to={isStaff ? paths.facilities : paths.assets}
+              label={isStaff ? 'Buildings' : 'Assets'}
+            />
           }
           title="QR labels"
           description={

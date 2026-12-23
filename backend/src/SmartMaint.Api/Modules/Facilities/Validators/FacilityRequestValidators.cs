@@ -54,5 +54,6 @@ public sealed class RoomRequestValidator : AbstractValidator<RoomRequest>
         RuleFor(x => x.FloorId).GreaterThan(0);
         RuleFor(x => x.RoomNumber).NotEmpty().MaximumLength(50);
         RuleFor(x => x.Kind).IsInEnum();
+        RuleFor(x => x.AreaM2).Must(FacilityRules.ValidArea).WithMessage(FacilityRules.AreaMessage);
     }
 }

@@ -12,6 +12,7 @@ import { accountDetailPath, paths } from '@/app/paths'
 import { ROLE_LABELS, ROLES } from '@/shared/types/role'
 import {
   Alert,
+  Badge,
   Button,
   ErrorBlock,
   FormActions,
@@ -20,6 +21,7 @@ import {
   LinkButton,
   LoadingBlock,
   PageHeader,
+  SearchInput,
   Segmented,
   Select,
   TextField,
@@ -300,7 +302,9 @@ function RoleDetailsCard({
   active,
   specialties,
 }: RoleDetailsProps) {
-  const chosenBuildings = useWatch({ control, name: 'buildingIds' })
+  const { field: buildingField } = useController({ control, name: 'buildingIds' })
+  const chosenBuildings = buildingField.value
+  const [search, setSearch] = useState('')
   const { field: primaryField } = useController({ control, name: 'primaryBuildingIds' })
 
   if (role === 'admin' || role === 'customer') return null
@@ -331,14 +335,30 @@ function RoleDetailsCard({
     )
   }
 
-  // staff and manager: the buildings they look after
+  // staff and manager: the buildings they look after. For staff the ones without a primary come first (team note 23/12):
+  // nobody can report a problem there yet.
+  const missing = (id: number) =>
+    role === 'staff' && !buildingStaff.find((x) => x.buildingId === id)?.primary
+  const words = search.trim().toLowerCase()
+  const shown = buildings
+    .filter((b) => !words || b.name.toLowerCase().includes(words))
+    .sort((x, y) => Number(missing(y.id)) - Number(missing(x.id)) || x.name.localeCompare(y.name))
   return (
     <FormSection
       title="Buildings"
       aside={role === 'staff' ? '1 primary + 1 backup each' : undefined}
     >
-      <ul className="-my-2.5 flex flex-col">
-        {buildings.map((b) => {
+      <div className="mb-3">
+        <SearchInput
+          label="Search buildings"
+          placeholder="Search buildings"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+      {shown.length === 0 && <p className="text-muted text-sm">Nothing matches.</p>}
+      <ul className="flex max-h-105 flex-col overflow-y-auto">
+        {shown.map((b) => {
           const id = String(b.id)
           const chosen = chosenBuildings.includes(id)
           return (
@@ -349,12 +369,21 @@ function RoleDetailsCard({
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
-                  value={id}
                   className="accent-primary size-4"
-                  {...register('buildingIds')}
+                  checked={chosen}
+                  onChange={() => {
+                    // Controlled: a building hidden by the search keeps its tick.
+                    buildingField.onChange(
+                      chosen ? chosenBuildings.filter((x) => x !== id) : [...chosenBuildings, id],
+                    )
+                    // A building without a primary takes no backup yet, so its first staff is the primary.
+                    if (!chosen && missing(b.id) && !primaryField.value.includes(id))
+                      primaryField.onChange([...primaryField.value, id])
+                  }}
                 />
                 <Icon name="building" className="text-muted" />
                 {b.name}
+                {missing(b.id) && <Badge tone="warning">No primary</Badge>}
               </label>
               {role === 'staff' && chosen && (
                 <Segmented
@@ -475,7 +504,9 @@ function PlaceNote({
   const wasPrimary = staff.primary?.id === accountId && accountId !== null
 
   let warning: string | null = null
-  if (wasPrimary && (!chosen || !primary)) {
+  if (chosen && !primary && !staff.primary) {
+    warning = 'Needs a primary first: choose Primary, or another account for it.'
+  } else if (wasPrimary && (!chosen || !primary)) {
     warning = 'Is the primary here: choose another primary first.'
   } else if (chosen && primary && oldPrimary) {
     warning = `${oldPrimary.fullName} becomes backup${oldBackup ? `, ${oldBackup.fullName} leaves` : ''}.`

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useKeptState } from '@/shared/utils/trail'
 import { ROLE_ICONS } from '@/features/accounts'
 import { TreePill } from '@/features/facilities'
 import {
@@ -31,7 +31,7 @@ import {
  * new values.
  */
 export function AuditLogPage() {
-  const [filters, setFilters] = useState<AuditFilters>({ page: 1 })
+  const [filters, setFilters] = useKeptState<AuditFilters>('filters', { page: 1 })
   const rows = useAuditLog(filters)
   const set = (patch: Partial<AuditFilters>) => setFilters((f) => ({ ...f, ...patch, page: 1 }))
   const data = rows.data

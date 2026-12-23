@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
+import { useKeptState } from '@/shared/utils/trail'
 import { useAuth } from '@/features/auth'
 import { TreePill, TreeTile } from '@/features/facilities'
 import {
@@ -40,7 +41,7 @@ export function ChecklistsPage() {
   const [editing, setEditing] = useState<{ item: Checklist | null; copy?: boolean } | null>(null)
   const [deleting, setDeleting] = useState<Checklist | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useKeptState('search', '')
   const { sort, toggle } = useTableSort<'name' | 'plans'>({ key: 'name', dir: 'asc' })
   const words = search.trim().toLowerCase()
   const rows = sortRows(

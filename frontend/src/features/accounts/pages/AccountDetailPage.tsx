@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import { BackLink } from '@/app/BackLink'
 import { accountEditPath, paths } from '@/app/paths'
 import { TreePill } from '@/features/facilities'
 import { ROLE_LABELS } from '@/shared/types/role'
@@ -110,11 +111,7 @@ function AccountView({ a }: { a: AccountDetail }) {
   return (
     <div className="flex max-w-[860px] flex-col gap-5">
       <PageHeader
-        above={
-          <LinkButton variant="ghost" to={paths.accounts} className="-ml-3">
-            Accounts
-          </LinkButton>
-        }
+        above={<BackLink to={paths.accounts} label="Accounts" />}
         title={a.fullName}
         description={
           <span className="flex flex-wrap items-center gap-1.5">

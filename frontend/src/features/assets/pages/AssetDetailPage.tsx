@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
+import { BackLink } from '@/app/BackLink'
 import {
   assetChangeDraftPath,
   caseDetailPath,
@@ -63,19 +64,10 @@ function AssetView({ a }: { a: AssetDetail }) {
     <div className="flex max-w-[960px] flex-col gap-5">
       <PageHeader
         above={
-          isStaff ? (
-            <LinkButton
-              variant="ghost"
-              to={facilityPath(a.location.buildingId, a.location.floorId)}
-              className="-ml-3"
-            >
-              {a.location.buildingName}
-            </LinkButton>
-          ) : (
-            <LinkButton variant="ghost" to={paths.assets} className="-ml-3">
-              Assets
-            </LinkButton>
-          )
+          <BackLink
+            to={isStaff ? facilityPath(a.location.buildingId, a.location.floorId) : paths.assets}
+            label={isStaff ? a.location.buildingName : 'Assets'}
+          />
         }
         title={a.name}
         description={
@@ -149,7 +141,9 @@ function AssetView({ a }: { a: AssetDetail }) {
             )}
             {a.info?.model && <Row label="Model">{a.info.model}</Row>}
             {a.info?.serialNumber && <Row label="Serial">{a.info.serialNumber}</Row>}
-            {a.info?.yearMade && <Row label="Made">{a.info.yearMade}</Row>}
+            {a.info?.productionDate && (
+              <Row label="Production date">{formatDate(a.info.productionDate)}</Row>
+            )}
             {a.info?.installDate && <Row label="Installed">{formatDate(a.info.installDate)}</Row>}
             <Row icon="clock" label="Added">
               {formatDateTime(a.createdAt)}

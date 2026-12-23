@@ -1,5 +1,5 @@
-import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { useKeptState } from '@/shared/utils/trail'
 import { assetDetailPath, paths } from '@/app/paths'
 import { TreePill, TreeTile } from '@/features/facilities'
 import {
@@ -24,7 +24,7 @@ import type { AssetFilters, AssetListStatus } from '../types'
 /** AST-02 Asset list. Question: "What is installed where, and what is broken or out of warranty?" */
 export function AssetListPage() {
   const [params] = useSearchParams()
-  const [filters, setFilters] = useState<AssetFilters>({
+  const [filters, setFilters] = useKeptState<AssetFilters>('filters', {
     page: 1,
     includeRetired: true,
     roomId: Number(params.get('roomId')) || undefined,

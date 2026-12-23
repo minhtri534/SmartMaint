@@ -4797,3 +4797,108 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051551_AddFloorPlansAreasAndProductionDates') THEN
+    ALTER TABLE rooms ADD area_m2 numeric(10,2);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051551_AddFloorPlansAreasAndProductionDates') THEN
+    ALTER TABLE floors ADD plan_path character varying(300);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051551_AddFloorPlansAreasAndProductionDates') THEN
+    ALTER TABLE assets ADD production_date date;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051551_AddFloorPlansAreasAndProductionDates') THEN
+    ALTER TABLE asset_change_items ADD production_date date;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051551_AddFloorPlansAreasAndProductionDates') THEN
+    ALTER TABLE rooms ADD CONSTRAINT ck_rooms_area_m2 CHECK (area_m2 IS NULL OR area_m2 > 0);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051551_AddFloorPlansAreasAndProductionDates') THEN
+    ALTER TABLE assets ADD CONSTRAINT ck_assets_production_date CHECK (production_date IS NULL OR production_date >= DATE '1950-01-01');
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051551_AddFloorPlansAreasAndProductionDates') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261223051551_AddFloorPlansAreasAndProductionDates', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051600_DropYearMade') THEN
+    UPDATE assets
+    SET specs = COALESCE(specs, '[]'::jsonb)
+                || jsonb_build_array(jsonb_build_object('Name', 'Year made', 'Value', year_made::text))
+    WHERE year_made IS NOT NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051600_DropYearMade') THEN
+    UPDATE asset_change_items
+    SET specs = COALESCE(specs, '[]'::jsonb)
+                || jsonb_build_array(jsonb_build_object('Name', 'Year made', 'Value', year_made::text))
+    WHERE year_made IS NOT NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051600_DropYearMade') THEN
+    ALTER TABLE assets DROP CONSTRAINT ck_assets_year_made;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051600_DropYearMade') THEN
+    ALTER TABLE assets DROP COLUMN year_made;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051600_DropYearMade') THEN
+    ALTER TABLE asset_change_items DROP COLUMN year_made;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261223051600_DropYearMade') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261223051600_DropYearMade', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+

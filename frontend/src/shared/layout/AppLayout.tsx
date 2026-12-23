@@ -7,6 +7,7 @@ import { clearJustSignedIn, useAuth, wasJustSignedIn } from '@/features/auth'
 import { Icon } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { pageFade } from '@/shared/utils/motion'
+import { useTrailKeeper } from '@/shared/utils/trail'
 import { Ribbon } from './Ribbon'
 import { Sidebar } from './Sidebar'
 import { TopBarActions, TopBarStart } from './TopBar'
@@ -26,6 +27,7 @@ export function AppLayout() {
   const { user } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const { pathname } = useLocation()
+  useTrailKeeper()
   if (!user) return null
 
   const closeMenu = () => setMenuOpen(false)

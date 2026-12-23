@@ -197,5 +197,6 @@ internal static class CaseMapper
     private static PersonResponse? ToPersonOrNull(Account? account) => account is null ? null : ToPerson(account);
 
     private static LocationResponse ToLocation(Case c) => new(
-        c.Room.Floor.BuildingId, c.Room.Floor.Building.Name, c.Room.Floor.DisplayName, c.RoomId, c.Room.RoomNumber);
+        c.Room.Floor.BuildingId, c.Room.Floor.Building.Name, c.Room.Floor.DisplayName, c.RoomId, c.Room.RoomNumber,
+        c.Room.FloorId, c.Room.Floor.PlanPath is not null);
 }

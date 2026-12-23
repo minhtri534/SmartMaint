@@ -40,7 +40,7 @@ public sealed class PlanAutoAddTests : CaseTestBase
     private AssetService Assets => new(Db, Me, Scope, Audit, Storage, Clock);
 
     private AssetChangeService Changes => new(
-        Db, Me, Scope, Assets, new FacilityService(Db, Scope, Audit, Clock), Notifications, Audit, Storage,
+        Db, Me, Scope, Assets, new FacilityService(Db, Scope, Audit, Clock, Me, Storage), Notifications, Audit, Storage,
         new PlanAutoAdd(Db, Notifications, Audit, Generator, Clock), Clock);
 
     private AssetType AcType => Db.AssetTypes.Single(t => t.Code == "AC");
@@ -235,5 +235,57 @@ public sealed class PlanAutoAddTests : CaseTestBase
 
         // 01-31 + 1 month = 02-28 (past), + 2 months = 03-31, not 03-28
         Assert.Equal(new DateOnly(2026, 3, 31), MaintenanceSchedule.FirstDueFrom(new DateOnly(2026, 1, 31), trigger, new DateOnly(2026, 3, 1)));
+    }
+
+    // ----- who gets it: the right specialty, the least busy, at random on a tie (team note 23/12) -----
+
+    private void Knows(Technician technician, string specialty)
+    {
+        var s = Db.Specialties.SingleOrDefault(x => x.Name == specialty) ?? new Specialty { Name = specialty };
+        Db.TechnicianSpecialties.Add(new TechnicianSpecialty { Technician = technician, Specialty = s });
+        Db.SaveChanges();
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Approve_NewAsset_GoesToTheTechnicianOfItsTradeNotThePlansUsualOne()
+    {
+        await RunningPlanAsync();
+        Knows(Technician, "Plumbing");
+        Knows(Technician2, "HVAC");
+
+        var assetId = await ApprovedAssetAsync(NewAsset(RoomA2, AcType.Id, "AC 502 new"));
+
+        Assert.Equal(Technician2.Id, RowOf(assetId)!.TechnicianId);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Approve_TwoTechniciansOfTheTrade_TheLessBusyOneGetsIt()
+    {
+        await RunningPlanAsync(); // Technician already services one asset
+        Knows(Technician, "HVAC");
+        Knows(Technician2, "HVAC");
+
+        var first = await ApprovedAssetAsync(NewAsset(RoomA2, AcType.Id, "AC 502 new"));
+        Assert.Equal(Technician2.Id, RowOf(first)!.TechnicianId);
+
+        // now both have one: either may get the next
+        var second = await ApprovedAssetAsync(NewAsset(RoomA2, AcType.Id, "AC 502 newer"));
+        Assert.Contains(RowOf(second)!.TechnicianId!.Value, new[] { Technician.Id, Technician2.Id });
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Approve_OnlyADeactivatedTechnicianOfTheTrade_FallsBackToThePlansUsualOne()
+    {
+        await RunningPlanAsync();
+        Knows(Technician2, "HVAC");
+        Technician2.Status = UserStatus.Deactivated;
+        await Db.SaveChangesAsync();
+
+        var assetId = await ApprovedAssetAsync(NewAsset(RoomA2, AcType.Id, "AC 502 new"));
+
+        Assert.Equal(Technician.Id, RowOf(assetId)!.TechnicianId);
     }
 }

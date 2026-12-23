@@ -198,3 +198,7 @@ Tài khoản demo đăng nhập bằng **e-mail** (từ 08/12 là Gmail tên + s
   - `cases.plan_due_date` (date, có thể trống) + index duy nhất `ux_cases_trigger_asset_plan_due_date`: mỗi thiết bị trong kế hoạch chỉ có một phiếu cho một ngày đến hạn. Phiếu cũ được điền từ mô tả.
   - `asset_change_items.target_updated_at` (timestamptz, có thể trống): lúc ghi dòng, đối tượng đang ở bản nào. Đối tượng bị sửa sau đó thì dòng báo lỗi, không ghi đè.
   - `audit_log_target_operations` thêm 3 dòng: `sign_in_failed`, `account_locked`, `change_password`.
+- 23/12 — Góp ý của nhóm (Leader chốt). Hai migration:
+  - `AddFloorPlansAreasAndProductionDates` (chỉ thêm, API cũ vẫn chạy): `floors.plan_path` (ảnh sơ đồ tầng, Storage thư mục `floor-plans/`), `rooms.area_m2` (+ CHECK > 0), `assets.production_date` và `asset_change_items.production_date` (đủ ngày tháng năm, không bắt buộc). Dòng thêm / sửa phòng dùng `asset_change_items.area_m2`; dòng thêm / sửa tầng dùng `asset_change_items.photo_path` cho ảnh sơ đồ.
+  - `DropYearMade` (chạy **sau khi** API mới đã lên): chép năm cũ vào `specs` thành dòng "Year made", rồi xóa `year_made` ở `assets` và `asset_change_items`.
+  - Không đổi DB: tòa chưa có Primary thì không nhận yêu cầu và chưa gán được Backup; một yêu cầu cài đặt có tối đa 1.000 dòng.

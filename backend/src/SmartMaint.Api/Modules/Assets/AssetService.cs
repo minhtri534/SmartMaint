@@ -109,7 +109,7 @@ internal sealed class AssetService(
             ? (await storage.GetUrlsAsync([path], cancellationToken)).GetValueOrDefault(path)
             : null;
         var info = new AssetInfoResponse(
-            asset.SerialNumber, asset.Model, asset.YearMade, asset.InstallDate, asset.PhotoPath, photoUrl,
+            asset.SerialNumber, asset.Model, asset.ProductionDate, asset.InstallDate, asset.PhotoPath, photoUrl,
             (asset.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList(), asset.UpdatedAt);
 
         var summary = ToSummary(asset, openCases);
@@ -275,7 +275,7 @@ internal sealed class AssetService(
             throw AssetErrors.NameTaken();
     }
 
-    private static void Apply(Asset asset, AssetRequest request)
+    internal static void Apply(Asset asset, AssetRequest request)
     {
         asset.Name = request.Name.Trim();
         asset.RoomId = request.RoomId;
@@ -286,7 +286,7 @@ internal sealed class AssetService(
         asset.Quantity = request.Quantity;
         asset.SerialNumber = Blank(request.SerialNumber);
         asset.Model = Blank(request.Model);
-        asset.YearMade = request.YearMade;
+        asset.ProductionDate = request.ProductionDate;
         asset.InstallDate = request.InstallDate;
         asset.PhotoPath = Blank(request.PhotoPath);
         asset.Specs = (request.Specs ?? [])
@@ -311,33 +311,37 @@ internal sealed class AssetService(
             a.Id, a.Name, a.TypeId, a.Type.Name, a.Type.Category.CategoryName, a.Manufacturer?.Name, ToLocation(a.Room),
             a.WarrantyEndDate, a.WarrantyEndDate >= today, a.HasCopyright, a.RetiredAt, openCases, a.Type.Tracking, a.Quantity,
             // The list sends the details too (the tree's Edit starts from them); only the detail signs a photo URL.
-            new AssetInfoResponse(a.SerialNumber, a.Model, a.YearMade, a.InstallDate, a.PhotoPath, null,
+            new AssetInfoResponse(a.SerialNumber, a.Model, a.ProductionDate, a.InstallDate, a.PhotoPath, null,
                 (a.Specs ?? []).Select(s => new AssetSpecDto(s.Name, s.Value)).ToList(), a.UpdatedAt));
     }
 
     private static AssetLocationResponse ToLocation(Room r) =>
         new(r.Floor.BuildingId, r.Floor.Building.Name, r.Floor.DisplayName, r.Id, r.RoomNumber, r.FloorId, r.Kind);
 
-    private static object Snapshot(Asset a) =>
+    internal static object Snapshot(Asset a) =>
         new
         {
             a.Id, a.Name, a.RoomId, a.TypeId, a.ManufacturerId, a.HasCopyright, a.WarrantyEndDate, a.RetiredAt, a.Quantity,
-            a.SerialNumber, a.Model, a.YearMade, a.InstallDate, a.PhotoPath,
+            a.SerialNumber, a.Model, a.ProductionDate, a.InstallDate, a.PhotoPath,
             Specs = (a.Specs ?? []).Select(s => $"{s.Name}: {s.Value}").ToList(),
         };
 }
 
-/// <summary>Council 21/12: where asset photos are stored, and how a photo sent by the web becomes a path.</summary>
+/// <summary>
+/// Council 21/12: where asset photos and floor plans (23/12) are stored, and how an image sent by the web becomes a path.
+/// </summary>
 public static class AssetPhotos
 {
     public const string Folder = "assets";
+    public const string PlanFolder = "floor-plans";
 
-    /// <summary>The exact shape IFileStorage.SaveAsync gives a photo: assets/yyyy/MM/&lt;32 hex&gt;.jpg|png|webp.</summary>
+    /// <summary>The exact shape IFileStorage.SaveAsync gives a photo: &lt;folder&gt;/yyyy/MM/&lt;32 hex&gt;.jpg|png|webp.</summary>
     private static readonly Regex StoredPath = new(
-        @"^assets/\d{4}/\d{2}/[0-9a-f]{32}\.(jpg|png|webp)$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        @"^(assets|floor-plans)/\d{4}/\d{2}/[0-9a-f]{32}\.(jpg|png|webp)$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
-    /// <summary>True for a path saved in the assets folder; "..", other folders and other shapes are refused.</summary>
-    public static bool IsStoredPath(string path) => StoredPath.IsMatch(path);
+    /// <summary>True for a path saved in that folder; "..", other folders and other shapes are refused.</summary>
+    public static bool IsStoredPath(string path, string folder = Folder) =>
+        StoredPath.IsMatch(path) && path.StartsWith(folder + "/", StringComparison.Ordinal);
 
     /// <summary>
     /// A data URL is saved and its new path returned. A stored path is kept only when it is one this line may already
@@ -345,11 +349,12 @@ public static class AssetPhotos
     /// line cannot point at another module's files or another asset's photo. Anything else is refused.
     /// </summary>
     public static async Task<string?> ResolveAsync(
-        IFileStorage storage, string? photo, IReadOnlySet<string> known, CancellationToken cancellationToken)
+        IFileStorage storage, string? photo, IReadOnlySet<string> known, CancellationToken cancellationToken,
+        string folder = Folder)
     {
         if (string.IsNullOrWhiteSpace(photo)) return null;
-        if (IsStoredPath(photo)) return known.Contains(photo) ? photo : throw AssetErrors.UnknownPhoto();
-        if (DataUrl.TryParseImage(photo, out var file)) return await storage.SaveAsync(Folder, file, cancellationToken);
+        if (IsStoredPath(photo, folder)) return known.Contains(photo) ? photo : throw AssetErrors.UnknownPhoto();
+        if (DataUrl.TryParseImage(photo, out var file)) return await storage.SaveAsync(folder, file, cancellationToken);
         throw AssetErrors.UnknownPhoto();
     }
 }

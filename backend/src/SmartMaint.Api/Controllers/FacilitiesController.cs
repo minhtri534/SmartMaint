@@ -13,13 +13,19 @@ namespace SmartMaint.Api.Controllers;
 [ApiController]
 [Route("api/facilities")]
 [Produces("application/json")]
-[AuthorizeRoles(UserRole.Staff, UserRole.Manager, UserRole.Admin)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
 public sealed class FacilitiesController(IFacilityService facilities) : ControllerBase
 {
     [HttpGet("tree")]
+    [AuthorizeRoles(UserRole.Staff, UserRole.Manager, UserRole.Admin)]
     public Task<IReadOnlyList<BuildingNodeResponse>> Tree(CancellationToken cancellationToken) =>
         facilities.GetTreeAsync(cancellationToken);
+
+    /// <summary>Team note 23/12: the floor plan image. A technician reads the floors of his own cases; customers never.</summary>
+    [HttpGet("floors/{id:long}/plan")]
+    [AuthorizeRoles(UserRole.Staff, UserRole.Manager, UserRole.Technician, UserRole.Admin)]
+    public Task<FloorPlanResponse> FloorPlan(long id, CancellationToken cancellationToken) =>
+        facilities.GetFloorPlanAsync(id, cancellationToken);
 }
