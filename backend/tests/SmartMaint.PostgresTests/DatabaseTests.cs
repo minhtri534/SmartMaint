@@ -74,10 +74,10 @@ public sealed class DatabaseTests(PostgresApi api)
 
             await migrator.MigrateAsync("DropYearMade");
 
-            var specs = await db.Assets.Where(a => a.Name.Contains("#AC-50")).OrderBy(a => a.Name).Select(a => a.Specs).ToListAsync();
+            var specs = await db.Assets.AsNoTracking().Where(a => a.Name.Contains("#AC-50")).OrderBy(a => a.Name).Select(a => a.Specs).ToListAsync();
             Assert.All(specs, s => Assert.Equal("2021", s!.Single(x => x.Name == "Year made").Value));
             Assert.Contains(specs[0]!, x => x.Name == "Capacity");
-            var elevator = await db.Assets.Where(a => a.Name.Contains("#EV-01")).Select(a => a.Specs).SingleAsync();
+            var elevator = await db.Assets.AsNoTracking().Where(a => a.Name.Contains("#EV-01")).Select(a => a.Specs).SingleAsync();
             Assert.DoesNotContain(elevator!, x => x.Name == "Year made");
 
             await migrator.MigrateAsync("AddFloorPlansAreasAndProductionDates");
