@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useBlocker, useNavigate, useParams } from 'react-router'
+import { BackLink } from '@/app/BackLink'
 import { assetChangeDetailPath, paths } from '@/app/paths'
 import { useAuth } from '@/features/auth'
 import { TreeDot, TreePill, useFacilityTree } from '@/features/facilities'
@@ -11,7 +12,6 @@ import {
   ConfirmDialog,
   ErrorBlock,
   Icon,
-  LinkButton,
   LoadingBlock,
   PageHeader,
 } from '@/shared/ui'
@@ -349,11 +349,7 @@ function Editor({
   return (
     <div className="flex max-w-[1040px] flex-col gap-5">
       <PageHeader
-        above={
-          <LinkButton variant="ghost" to={paths.assetChanges} className="-ml-3">
-            Setup requests
-          </LinkButton>
-        }
+        above={<BackLink to={paths.assetChanges} label="Setup requests" />}
         title="Edit setup"
         description={
           <span className="flex flex-wrap items-center gap-1.5">

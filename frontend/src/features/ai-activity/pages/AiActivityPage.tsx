@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useKeptState } from '@/shared/utils/trail'
 import { StatStrip } from '@/features/analytics'
 import {
   Badge,
@@ -28,7 +28,7 @@ import {
  * The question and the answer are never sent to this page.
  */
 export function AiActivityPage() {
-  const [filters, setFilters] = useState<AiActivityFilters>({ page: 1 })
+  const [filters, setFilters] = useKeptState<AiActivityFilters>('filters', { page: 1 })
   const rows = useAiActivity(filters)
   const summary = useAiActivitySummary(filters)
   const set = (patch: Partial<AiActivityFilters>) =>

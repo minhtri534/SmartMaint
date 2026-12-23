@@ -31,6 +31,7 @@ import { CalendarPage } from '@/features/schedule'
 import { SlaSettingsPage } from '@/features/settings'
 import { AppLayout } from '@/shared/layout/AppLayout'
 import { AuthLayout } from '@/shared/layout/AuthLayout'
+import { nameFirstEntry } from '@/shared/utils/trail'
 import { paths } from './paths'
 
 /**
@@ -39,6 +40,8 @@ import { paths } from './paths'
  *  - Signed-in pages go under AppLayout. Restrict by role with <RequireAuth roles={[...]}> on the route element,
  *    using the same roles as the API endpoint's [AuthorizeRoles] and the sidebar entry in navigation.ts.
  */
+nameFirstEntry()
+
 export const router = createBrowserRouter([
   {
     errorElement: <RouteErrorPage />,

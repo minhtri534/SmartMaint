@@ -10,6 +10,7 @@ export interface RoomNode {
   kind: RoomKind
   /** Cases not yet closed in the room (a red dot on the tree). */
   openCases: number
+  areaM2: number | null
 }
 
 export interface FloorNode {
@@ -19,6 +20,16 @@ export interface FloorNode {
   /** "Floor 5" */
   name: string
   rooms: RoomNode[]
+  /** Stored path of the floor plan image; its URL comes from GET /facilities/floors/{id}/plan. */
+  planPath: string | null
+}
+
+export interface FloorPlan {
+  floorId: number
+  floorName: string
+  buildingName: string
+  /** Signed for an hour; null = no plan yet. */
+  url: string | null
 }
 
 export interface BuildingNode {

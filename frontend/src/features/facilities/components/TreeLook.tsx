@@ -19,10 +19,13 @@ export function TreeTile({
   level,
   kind,
   icon,
+  small = false,
 }: {
   level?: TreeLevel
   kind?: RoomKind
   icon?: IconName
+  /** In a row of the explorer tree. */
+  small?: boolean
 }) {
   const tile =
     icon !== undefined
@@ -34,8 +37,14 @@ export function TreeTile({
           : KIND_TILE[kind ?? 'leased']
   return (
     // taste-skill-ignore: the Leader asked for icon tiles on the building tree (council 21/12, look E)
-    <span className={cn('flex size-10 flex-none items-center justify-center rounded-xl', tile.box)}>
-      <Icon name={tile.icon} className="size-5" />
+    <span
+      className={cn(
+        'flex flex-none items-center justify-center',
+        small ? 'size-7 rounded-lg' : 'size-10 rounded-xl',
+        tile.box,
+      )}
+    >
+      <Icon name={tile.icon} className={small ? 'size-4' : 'size-5'} />
     </span>
   )
 }

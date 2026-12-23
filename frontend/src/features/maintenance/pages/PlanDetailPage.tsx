@@ -2,6 +2,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useParams, useSearchParams } from 'react-router'
+import { BackLink } from '@/app/BackLink'
+import { useKeptState } from '@/shared/utils/trail'
 import {
   caseDetailPath,
   paths,
@@ -117,11 +119,7 @@ function PlanView({ p }: { p: PlanDetail }) {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        above={
-          <LinkButton variant="ghost" to={paths.plans} className="-ml-3">
-            Maintenance plans
-          </LinkButton>
-        }
+        above={<BackLink to={paths.plans} label="Maintenance plans" />}
         title={p.name}
         description={
           <span className="flex flex-wrap items-center gap-1.5">
@@ -344,9 +342,9 @@ type WorkOrderSort = 'code' | 'asset' | 'status' | 'due'
 /** The whole history of the work orders the plan made (UpKeep's "Work Orders" tab), with search, filters and sort. */
 function WorkOrdersTab({ p }: { p: PlanDetail }) {
   const workOrders = usePlanWorkOrders(p.id)
-  const [search, setSearch] = useState('')
-  const [state, setState] = useState<'' | 'open' | 'finished'>('')
-  const [trigger, setTrigger] = useState('')
+  const [search, setSearch] = useKeptState('search', '')
+  const [state, setState] = useKeptState<'' | 'open' | 'finished'>('state', '')
+  const [trigger, setTrigger] = useKeptState('trigger', '')
   const { sort, toggle } = useTableSort<WorkOrderSort>({ key: 'due', dir: 'desc' })
   const triggerNo = new Map(p.triggers.map((t, i) => [t.id, i + 1]))
   const words = search.trim().toLowerCase()

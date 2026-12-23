@@ -32,10 +32,10 @@ export const CHANGE_KIND_LABELS: Record<ChangeKind, string> = {
   edit_building: 'Edit building',
   delete_building: 'Delete building',
   add_floor: 'New floor',
-  rename_floor: 'Rename floor',
+  rename_floor: 'Edit floor',
   delete_floor: 'Delete floor',
   add_room: 'New room',
-  rename_room: 'Rename room',
+  rename_room: 'Edit room',
   delete_room: 'Delete room',
   add_asset: 'New asset',
   edit_asset: 'Edit or move asset',
@@ -68,7 +68,7 @@ export interface ChangeItemRequest {
   hasCopyright: boolean | null
   /** yyyy-MM-dd */
   warrantyEndDate: string | null
-  // Council 21/12: building specs (add / edit building), the kind of a room, an asset's own details.
+  // Council 21/12: building specs (add / edit building), the kind of a room, an asset's own details. m² also for a room.
   areaM2?: number | null
   basementFloors?: number | null
   stairCount?: number | null
@@ -78,10 +78,11 @@ export interface ChangeItemRequest {
   quantity?: number | null
   serialNumber?: string | null
   model?: string | null
-  yearMade?: number | null
+  /** yyyy-MM-dd (team note 23/12, before: only the year) */
+  productionDate?: string | null
   /** yyyy-MM-dd */
   installDate?: string | null
-  /** A new photo as a data URL, or the stored path ("assets/…") to keep it. */
+  /** A new photo as a data URL, or the stored path ("assets/…") to keep it. Add / edit floor: the floor plan image. */
   photo?: string | null
   specs?: AssetSpec[] | null
   /** Edits: when the target was last changed, as the staff saw it; the server refuses to undo a newer change. */
@@ -106,7 +107,7 @@ export interface AssetSpec {
 export interface AssetInfo {
   serialNumber: string | null
   model: string | null
-  yearMade: number | null
+  productionDate: string | null
   installDate: string | null
   photoPath: string | null
   photoUrl: string | null

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { useKeptState } from '@/shared/utils/trail'
 import { caseDetailPath } from '@/app/paths'
 import {
   EmptyBlock,
@@ -37,7 +38,7 @@ export function EmergencyPage() {
   const cases = useCases(30_000)
   const [params, setParams] = useSearchParams()
   const tab = TABS.find((t) => t.value === params.get('tab'))?.value ?? 'open'
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useKeptState('search', '')
   const [order, setOrder] = useState<'' | 'oldest' | 'newest'>('')
 
   const all = (cases.data ?? []).filter((c) => c.emergency && !c.emergency.mergedInto)

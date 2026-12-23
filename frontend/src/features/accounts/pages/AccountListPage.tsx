@@ -1,5 +1,5 @@
-import { useState } from 'react'
 import { Link } from 'react-router'
+import { useKeptState } from '@/shared/utils/trail'
 import { accountDetailPath, paths } from '@/app/paths'
 import { TreePill } from '@/features/facilities'
 import { ROLE_LABELS, ROLES, type Role } from '@/shared/types/role'
@@ -23,7 +23,7 @@ import { STATUS_LABELS, type AccountListFilters, type AccountStatus } from '../t
 
 /** ADM-02 User list. Question: "Who has an account, in which role, and can they sign in?" */
 export function AccountListPage() {
-  const [filters, setFilters] = useState<AccountListFilters>({ page: 1 })
+  const [filters, setFilters] = useKeptState<AccountListFilters>('filters', { page: 1 })
   const accounts = useAccounts(filters)
   const set = (patch: Partial<AccountListFilters>) =>
     setFilters((f) => ({ ...f, ...patch, page: 1 }))

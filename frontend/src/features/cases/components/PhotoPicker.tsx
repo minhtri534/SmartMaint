@@ -15,10 +15,12 @@ interface PhotoPickerProps {
   /** Photos already saved, shown first with their own remove button; they count toward max. */
   saved?: { id: number; url: string; caption: string | null }[]
   onRemoveSaved?: (id: number) => void
+  /** The longest side kept, in px: a floor plan needs more than a photo to stay readable. */
+  maxSide?: number
 }
 
 /**
- * Pick photos from the device and preview them. Photos are shrunk to max 960 px JPEG data URLs.
+ * Pick photos from the device and preview them. Photos are shrunk to JPEG data URLs of at most maxSide px.
  * TODO(api): upload to Supabase Storage through the Attachment module and keep the returned ids instead.
  */
 export function PhotoPicker({
@@ -32,6 +34,7 @@ export function PhotoPicker({
   onPicked,
   saved = [],
   onRemoveSaved,
+  maxSide = 960,
 }: PhotoPickerProps) {
   const inputId = useId()
   const [reading, setReading] = useState(false)
@@ -44,7 +47,7 @@ export function PhotoPicker({
       const picked = Array.from(files)
         .filter((f) => f.type.startsWith('image/'))
         .slice(0, room)
-      const urls = await Promise.all(picked.map((f) => shrinkToDataUrl(f)))
+      const urls = await Promise.all(picked.map((f) => shrinkToDataUrl(f, maxSide)))
       if (onPicked) onPicked(urls)
       else onChange([...value, ...urls])
     } finally {
@@ -124,13 +127,19 @@ export function PhotoPicker({
   )
 }
 
-async function shrinkToDataUrl(file: File, maxSide = 960): Promise<string> {
+async function shrinkToDataUrl(file: File, maxSide: number): Promise<string> {
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(bitmap.width * scale)
   canvas.height = Math.round(bitmap.height * scale)
-  canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  const context = canvas.getContext('2d')
+  if (context) {
+    // JPEG has no transparency: a plan saved as a transparent PNG would turn black.
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+  }
+  context?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
   return canvas.toDataURL('image/jpeg', 0.8)
 }
