@@ -35,7 +35,7 @@ public abstract class SetupRequestTestBase : F1TestBase
     internal AssetChangeService Sut => With(_files);
 
     internal AssetChangeService With(IFileStorage storage) => new(
-        Db, Me, Scope, Assets, new FacilityService(Db, Scope, Audit, Clock),
+        Db, Me, Scope, Assets, new FacilityService(Db, Scope, Audit, Clock, Me, _files),
         new NotificationService(Db, Me, Clock), Audit, storage, PlanAutoAdd, Clock);
 
     protected static ChangeItemRequest Line(AssetChangeKind kind, string key) =>

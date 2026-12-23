@@ -28,7 +28,7 @@ public sealed class AssetChangeTests : F1TestBase
     }
 
     private AssetChangeService Sut => new(
-        Db, Me, Scope, new AssetService(Db, Me, Scope, Audit, new FakeFileStorage(), Clock), new FacilityService(Db, Scope, Audit, Clock),
+        Db, Me, Scope, new AssetService(Db, Me, Scope, Audit, new FakeFileStorage(), Clock), new FacilityService(Db, Scope, Audit, Clock, Me, new FakeFileStorage()),
         new NotificationService(Db, Me, Clock), Audit, new FakeFileStorage(), PlanAutoAdd, Clock);
 
     private static ChangeItemRequest Line(AssetChangeKind kind, string key) =>
@@ -155,7 +155,7 @@ public sealed class AssetChangeTests : F1TestBase
 
         Assert.NotNull(Db.Rooms.Single(r => r.Id == Corridor.Id).DeletedAt);
         As(Staff);
-        var tree = await new FacilityService(Db, Scope, Audit, Clock).GetTreeAsync(default);
+        var tree = await new FacilityService(Db, Scope, Audit, Clock, Me, new FakeFileStorage()).GetTreeAsync(default);
         Assert.DoesNotContain(tree.SelectMany(b => b.Floors).SelectMany(f => f.Rooms), r => r.Id == Corridor.Id);
         // its name is free again (02/12)
         var again = await SentAsync(List(Line(AssetChangeKind.AddRoom, "n1") with { FloorId = Floor5.Id, Name = "Corridor 5" }));

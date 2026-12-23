@@ -546,4 +546,33 @@ public sealed class CaseIntakeTests : CaseTestBase
         Assert.Equal("case.invalid_transition",
             await ErrorCodeAsync(() => Sut.RejectAsync(id, new RejectCaseRequest(RejectReason.OutOfScope, "Tenant's own equipment"), default)));
     }
+
+    // ----- a building without a primary staff member takes no request (team note 23/12) -----
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Create_InABuildingWithoutPrimary_IsRefusedAndNothingIsSaved()
+    {
+        Db.StaffBuildingAssignments.RemoveRange(Db.StaffBuildingAssignments.Where(a => a.StaffId == Staff.Id));
+        await Db.SaveChangesAsync();
+        As(Customer);
+
+        var error = await Assert.ThrowsAsync<SmartMaint.Api.Common.Errors.AppException>(() => Sut.CreateAsync(NewRequest(NotCooling, RoomA), default));
+
+        Assert.Equal("case.building_without_primary", error.Code);
+        Assert.Contains("Tower A", error.Message);
+        Assert.Empty(Db.Cases);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Buildings_OnlyABackup_CannotReportThere()
+    {
+        Db.StaffBuildingAssignments.Single(a => a.StaffId == Staff.Id).IsPrimary = false;
+        await Db.SaveChangesAsync();
+
+        var buildings = await new SmartMaint.Api.Modules.Catalog.CatalogService(Db, Me).GetBuildingsAsync(default);
+
+        Assert.Equal([("Office B", true), ("Tower A", false)], buildings.Select(b => (b.Name, b.CanReport)));
+    }
 }

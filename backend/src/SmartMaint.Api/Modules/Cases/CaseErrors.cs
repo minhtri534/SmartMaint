@@ -19,6 +19,10 @@ internal static class CaseErrors
     public static AppException UnknownRoom() =>
         new(ErrorKind.BadRequest, "case.unknown_room", "Choose a room or area.");
 
+    public static AppException BuildingWithoutPrimary(string building) =>
+        new(ErrorKind.Conflict, "case.building_without_primary",
+            $"Nobody is in charge of {building} yet, so it cannot take requests. Please contact the building management.");
+
     public static AppException FaultNotForAsset() =>
         new(ErrorKind.BadRequest, "case.fault_not_for_asset", "This fault category does not apply to the chosen asset.");
 

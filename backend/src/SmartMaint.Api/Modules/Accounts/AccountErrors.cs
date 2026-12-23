@@ -35,6 +35,10 @@ internal static class AccountErrors
         new(ErrorKind.Conflict, "account.primary_leaves",
             $"This staff member is the primary of {building}. Choose another primary staff member for {building} first.");
 
+    public static AppException BackupNeedsPrimary(string building) =>
+        new(ErrorKind.Conflict, "account.backup_needs_primary",
+            $"{building} has no primary staff member yet. Choose its primary first, then the backup.");
+
     public static AppException LastManager(string building) =>
         new(ErrorKind.Conflict, "account.last_manager",
             $"This is the only active manager of {building}. Assign another manager to {building} first.");

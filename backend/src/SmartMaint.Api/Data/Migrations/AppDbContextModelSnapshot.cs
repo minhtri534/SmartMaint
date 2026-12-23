@@ -228,6 +228,10 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("photo_path");
 
+                    b.Property<DateOnly?>("ProductionDate")
+                        .HasColumnType("date")
+                        .HasColumnName("production_date");
+
                     b.Property<int>("Quantity")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -261,10 +265,6 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("warranty_end_date");
 
-                    b.Property<int?>("YearMade")
-                        .HasColumnType("integer")
-                        .HasColumnName("year_made");
-
                     b.HasKey("Id")
                         .HasName("pk_assets");
 
@@ -281,9 +281,9 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.ToTable("assets", null, t =>
                         {
-                            t.HasCheckConstraint("ck_assets_quantity", "quantity BETWEEN 1 AND 100000");
+                            t.HasCheckConstraint("ck_assets_production_date", "production_date IS NULL OR production_date >= DATE '1950-01-01'");
 
-                            t.HasCheckConstraint("ck_assets_year_made", "year_made IS NULL OR year_made BETWEEN 1950 AND 2100");
+                            t.HasCheckConstraint("ck_assets_quantity", "quantity BETWEEN 1 AND 100000");
                         });
                 });
 
@@ -428,6 +428,10 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("position");
 
+                    b.Property<DateOnly?>("ProductionDate")
+                        .HasColumnType("date")
+                        .HasColumnName("production_date");
+
                     b.Property<int?>("Quantity")
                         .HasColumnType("integer")
                         .HasColumnName("quantity");
@@ -476,10 +480,6 @@ namespace SmartMaint.Api.Data.Migrations
                     b.Property<int?>("YearInUse")
                         .HasColumnType("integer")
                         .HasColumnName("year_in_use");
-
-                    b.Property<int?>("YearMade")
-                        .HasColumnType("integer")
-                        .HasColumnName("year_made");
 
                     b.HasKey("Id")
                         .HasName("pk_asset_change_items");
@@ -761,6 +761,11 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("floor_number");
 
+                    b.Property<string>("PlanPath")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("plan_path");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -853,6 +858,11 @@ namespace SmartMaint.Api.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<decimal?>("AreaM2")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("area_m2");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -897,6 +907,8 @@ namespace SmartMaint.Api.Data.Migrations
 
                     b.ToTable("rooms", null, t =>
                         {
+                            t.HasCheckConstraint("ck_rooms_area_m2", "area_m2 IS NULL OR area_m2 > 0");
+
                             t.HasCheckConstraint("ck_rooms_kind", "kind IN ('leased', 'common', 'technical')");
                         });
                 });

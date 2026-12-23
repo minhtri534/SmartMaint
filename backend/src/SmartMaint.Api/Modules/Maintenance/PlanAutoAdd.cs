@@ -2,9 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using SmartMaint.Api.Data;
 using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Buildings;
+using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Entities.Core;
 using SmartMaint.Api.Entities.Maintenance;
+using SmartMaint.Api.Modules.Assets;
 using SmartMaint.Api.Modules.Audit;
+using SmartMaint.Api.Modules.Catalog;
 using SmartMaint.Api.Modules.Notifications;
 
 namespace SmartMaint.Api.Modules.Maintenance;
@@ -63,6 +66,8 @@ internal sealed class PlanAutoAdd(
             .OrderBy(p => p.Id)
             .ToListAsync(cancellationToken);
 
+        var trades = await TradesAsync(assets, cancellationToken);
+        var load = await LoadAsync(cancellationToken);
         var today = MaintenanceSchedule.Today(clock);
         var changed = new List<long>();
         foreach (var plan in plans)
@@ -73,7 +78,7 @@ internal sealed class PlanAutoAdd(
             var added = new List<string>();
             foreach (var asset in assets.Where(a => a.BuildingId == buildingId))
             {
-                if (TryAdd(plan, asset, today) is { } first)
+                if (TryAdd(plan, asset, today, d => Choose(trades[asset.TypeId], load) ?? TechnicianOf(d)) is { } first)
                 {
                     var code = Asset.CodeOf(asset.Id);
                     added.Add(code);
@@ -105,7 +110,8 @@ internal sealed class PlanAutoAdd(
     /// Adds the asset to the plan's trigger of its type and returns its first due day, or null when it does not fit: no
     /// trigger of that type, already in the plan (one asset, one trigger) or the rows end before its first due day.
     /// </summary>
-    private static DateOnly? TryAdd(MaintenanceTrigger plan, NewAsset asset, DateOnly today)
+    private static DateOnly? TryAdd(
+        MaintenanceTrigger plan, NewAsset asset, DateOnly today, Func<MaintenanceWorkOrderDetail, long?> technician)
     {
         var trigger = plan.Details.Where(d => d.AssetTypeId == asset.TypeId).OrderBy(d => d.Id).FirstOrDefault();
         if (trigger is null || plan.Details.Any(d => d.Assets.Any(a => a.AssetId == asset.Id)))
@@ -127,7 +133,7 @@ internal sealed class PlanAutoAdd(
             AssetId = asset.Id,
             StartTime = first,
             EndTime = end,
-            TechnicianId = TechnicianOf(trigger),
+            TechnicianId = technician(trigger),
             AutoAdded = true,
         });
         return first;
@@ -146,7 +152,49 @@ internal sealed class PlanAutoAdd(
         return plan.EndDate is { } planEnd && planEnd < end ? planEnd : end;
     }
 
-    /// <summary>The active technician used most by the trigger's rows (fewest id on a tie); none = the staff assigns.</summary>
+    /// <summary>Team note 23/12: the active technicians whose specialty fits each new asset's type.</summary>
+    private async Task<Dictionary<long, List<long>>> TradesAsync(IReadOnlyList<NewAsset> assets, CancellationToken cancellationToken)
+    {
+        var typeIds = assets.Select(a => a.TypeId).Distinct().ToList();
+        var types = await db.AssetTypes.AsNoTracking().Where(t => typeIds.Contains(t.Id))
+            .Select(t => new { t.Id, t.Name, t.Category.CategoryName, t.Category.Code }).ToListAsync(cancellationToken);
+        var technicians = await db.Technicians.AsNoTracking().Where(t => t.Status == UserStatus.Active)
+            .Select(t => new { t.Id, Specialties = t.Specialties.Select(s => s.Specialty.Name).ToList() })
+            .ToListAsync(cancellationToken);
+        return types.ToDictionary(t => t.Id, t =>
+        {
+            var work = TechnicianOptions.Words($"{t.Name} {t.CategoryName} {t.Code}").ToHashSet();
+            return technicians.Where(x => TechnicianOptions.Fits(x.Specialties, work)).Select(x => x.Id).ToList();
+        });
+    }
+
+    /// <summary>How much each technician has: the open cases, and the assets he services on running plans.</summary>
+    private async Task<Dictionary<long, int>> LoadAsync(CancellationToken cancellationToken)
+    {
+        var cases = await db.Cases.AsNoTracking()
+            .Where(c => c.AssignedTechnicianId != null && !AssetService.FinishedStatuses.Contains(c.Status) && c.Status != CaseStatus.Completed)
+            .Select(c => c.AssignedTechnicianId!.Value).ToListAsync(cancellationToken);
+        var rows = await db.MaintenanceWorkOrderAssets.AsNoTracking()
+            .Where(a => a.TechnicianId != null && a.Asset.RetiredAt == null && a.WorkOrderDetail.Trigger.Status != TriggerStatus.Archived)
+            .Select(a => a.TechnicianId!.Value).ToListAsync(cancellationToken);
+        return cases.Concat(rows).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    /// <summary>The least busy of them, at random when several are; the pick counts at once, so a batch is shared out.</summary>
+    private static long? Choose(IReadOnlyList<long> technicians, Dictionary<long, int> load)
+    {
+        if (technicians.Count == 0) return null;
+        var least = technicians.Min(id => load.GetValueOrDefault(id));
+        var free = technicians.Where(id => load.GetValueOrDefault(id) == least).ToList();
+        var chosen = free[Random.Shared.Next(free.Count)];
+        load[chosen] = least + 1;
+        return chosen;
+    }
+
+    /// <summary>
+    /// Nobody has the specialty: the active technician used most by the trigger's rows (fewest id on a tie); none = the
+    /// staff assigns.
+    /// </summary>
     private static long? TechnicianOf(MaintenanceWorkOrderDetail trigger) =>
         trigger.Assets
             .Where(a => a.Technician is { Status: UserStatus.Active })

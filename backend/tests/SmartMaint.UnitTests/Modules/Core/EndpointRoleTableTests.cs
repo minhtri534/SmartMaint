@@ -136,6 +136,7 @@ public sealed class EndpointRoleTableTests
         GET    api/specialties                                             staff, admin
         // Facilities
         GET    api/facilities/tree                                         staff, manager, admin
+        GET    api/facilities/floors/{id:long}/plan                        staff, technician, manager, admin
         // Maintenance
         GET    api/maintenance/checklists                                  staff, manager
         POST   api/maintenance/checklists                                  staff

@@ -257,4 +257,28 @@ public sealed class AccountLeaveRuleTests : IDisposable
         Assert.Contains("Tower A", row.OldValue);
         Assert.Contains("\"buildings\":[]", row.NewValue);
     }
+
+    // ----- a building gets its primary before its backup (team note 23/12) -----
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Update_BackupOfABuildingWithoutPrimary_IsRefused()
+    {
+        var id = await CreateAsync("backup", UserRole.Staff);
+
+        Assert.Equal("account.backup_needs_primary", await ErrorCodeAsync(() => SaveAsync(id, "backup", InTower(false))));
+
+        Assert.Empty(_db.StaffBuildingAssignments);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Update_OldBackupOfABuildingWithoutPrimary_CanStillBeRenamed()
+    {
+        var id = await CreateAsync("backup", UserRole.Staff);
+        _db.StaffBuildingAssignments.Add(new StaffBuildingAssignment { StaffId = id, BuildingId = InTower(false)[0].BuildingId });
+        await _db.SaveChangesAsync();
+
+        Assert.Equal("renamed", (await SaveAsync(id, "renamed", InTower(false))).FullName);
+    }
 }

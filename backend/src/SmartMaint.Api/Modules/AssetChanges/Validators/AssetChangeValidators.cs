@@ -11,7 +11,8 @@ namespace SmartMaint.Api.Modules.AssetChanges.Validators;
 
 public sealed class ChangeListRequestValidator : AbstractValidator<ChangeListRequest>
 {
-    public const int MaxItems = 300;
+    /// <summary>Team note 23/12: a new building with every floor and room in one request (40 floors × 20 rooms and more).</summary>
+    public const int MaxItems = 1000;
 
     private static readonly AssetChangeKind[] OnBuilding = [AssetChangeKind.EditBuilding, AssetChangeKind.DeleteBuilding];
     private static readonly AssetChangeKind[] OnFloor = [AssetChangeKind.RenameFloor, AssetChangeKind.DeleteFloor];
@@ -70,9 +71,9 @@ public sealed class ChangeListRequestValidator : AbstractValidator<ChangeListReq
                 .WithMessage(AssetRules.QuantityMessage);
             i.RuleFor(x => x.SerialNumber).MaximumLength(100);
             i.RuleFor(x => x.Model).MaximumLength(100);
-            i.RuleFor(x => x.YearMade).Must(AssetRules.ValidYearMade).WithMessage(AssetRules.YearMadeMessage);
+            i.RuleFor(x => x.ProductionDate).Must(AssetRules.ValidProductionDate).WithMessage(AssetRules.ProductionMessage);
             i.RuleFor(x => x.InstallDate).Must(AssetRules.ValidInstallDate).WithMessage(AssetRules.InstallMessage);
-            i.RuleFor(x => x).Must(x => AssetRules.InstalledAfterMade(x.YearMade, x.InstallDate))
+            i.RuleFor(x => x).Must(x => AssetRules.InstalledAfterMade(x.ProductionDate, x.InstallDate))
                 .WithName(nameof(ChangeItemRequest.InstallDate)).WithMessage(AssetRules.InstallBeforeMadeMessage);
             i.RuleFor(x => x.Specs).Must(AssetRules.ValidSpecs).WithMessage(AssetRules.SpecsMessage);
         });

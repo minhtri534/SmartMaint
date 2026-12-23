@@ -1,6 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using SmartMaint.Api.Data;
+using SmartMaint.Api.Data.Seed;
 using SmartMaint.Api.Modules.Cases;
 using SmartMaint.Api.Modules.Maintenance;
 
@@ -45,5 +49,45 @@ public sealed class DatabaseTests(PostgresApi api)
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.True(await db.Cases.AnyAsync(c => c.TriggerWorkOrderId != null && c.Asset!.Name.Contains("#AC-501")));
         Assert.Equal(0, await generator.RunOnceAsync(default));
+    }
+
+    /// <summary>23/12: the year of an asset is not lost with its column; going back restores it.</summary>
+    [PostgresFact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task DropYearMade_MovesTheYearIntoTheSpecs_AndDownBringsItBack()
+    {
+        var name = $"smartmaint_test_{Guid.NewGuid():N}";
+        var server = TestServer.LocalOnly(TestServer.ConnectionString!);
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql(new NpgsqlConnectionStringBuilder(server.ConnectionString) { Database = name, Pooling = false }.ConnectionString,
+                npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history"))
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        await using var db = new AppDbContext(options);
+        try
+        {
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync("AddFloorPlansAreasAndProductionDates");
+            var seed = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, DatabaseInitializer.SeedFileName));
+            await db.Database.ExecuteSqlRawAsync(seed.Replace("{", "{{").Replace("}", "}}"));
+            await db.Database.ExecuteSqlRawAsync("UPDATE assets SET year_made = 2021 WHERE name LIKE '%#AC-501%' OR name LIKE '%#AC-502%'");
+
+            await migrator.MigrateAsync("DropYearMade");
+
+            var specs = await db.Assets.Where(a => a.Name.Contains("#AC-50")).OrderBy(a => a.Name).Select(a => a.Specs).ToListAsync();
+            Assert.All(specs, s => Assert.Equal("2021", s!.Single(x => x.Name == "Year made").Value));
+            Assert.Contains(specs[0]!, x => x.Name == "Capacity");
+            var elevator = await db.Assets.Where(a => a.Name.Contains("#EV-01")).Select(a => a.Specs).SingleAsync();
+            Assert.DoesNotContain(elevator!, x => x.Name == "Year made");
+
+            await migrator.MigrateAsync("AddFloorPlansAreasAndProductionDates");
+
+            var years = await db.Database.SqlQueryRaw<int>("SELECT year_made AS \"Value\" FROM assets WHERE year_made IS NOT NULL").ToListAsync();
+            Assert.Equal([2021, 2021], years);
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+        }
     }
 }

@@ -8,7 +8,7 @@ namespace SmartMaint.UnitTests.Modules.Facilities;
 /// <summary>AST-01: the tree and its create / edit / delete.</summary>
 public sealed class FacilityServiceTests : F1TestBase
 {
-    private FacilityService Sut => new(Db, Scope, Audit, Clock);
+    private FacilityService Sut => new(Db, Scope, Audit, Clock, Me, new FakeFileStorage());
 
     [Fact]
     [Trait(TestType.Key, TestType.Normal)]

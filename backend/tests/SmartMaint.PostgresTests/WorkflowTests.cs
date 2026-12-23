@@ -1,4 +1,7 @@
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SmartMaint.Api.Data;
 
 namespace SmartMaint.PostgresTests;
 
@@ -146,5 +149,11 @@ public sealed class WorkflowTests(PostgresApi api)
 
         Assert.Equal("approved", Text(approved, "status"));
         Assert.Equal("503", Text((await AssetAsync("#AC-503"))["location"]!, "roomName"));
+        // Its line for AC-501 only moves the warranty: every other detail stays.
+        using var scope = api.Services.CreateScope();
+        var edited = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Assets.SingleAsync(a => a.Name.Contains("#AC-501"));
+        Assert.Equal(new DateOnly(2028, 6, 30), edited.WarrantyEndDate);
+        Assert.Equal("FTKC50UVMV", edited.Model);
+        Assert.Equal(new DateOnly(2022, 5, 10), edited.ProductionDate);
     }
 }

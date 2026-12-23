@@ -75,6 +75,12 @@ UPDATE rooms SET kind = 'common'
 WHERE room_number IN ('Lobby', 'Restroom G', 'Corridor 5', 'Meeting room 12') AND kind = 'leased';
 UPDATE rooms SET kind = 'technical' WHERE room_number = 'Electrical room' AND kind = 'leased';
 
+-- Team note 23/12: the area of a room or a common area, in m2.
+UPDATE rooms r SET area_m2 = s.area
+FROM (VALUES ('Lobby', 240.00), ('Restroom G', 36.00), ('Electrical room', 28.00), ('501', 85.00), ('502', 110.00),
+             ('Corridor 5', 64.00), ('1201', 180.00), ('Meeting room 12', 45.00), ('301', 95.00), ('302', 120.00)) AS s(name, area)
+WHERE r.room_number = s.name AND r.area_m2 IS NULL;
+
 -- ---------------------------------------------------------------------------
 -- accounts + actor tables (customers, staff, technicians, managers, admins)  (owner: Trí — core)
 -- password_hash = ASP.NET Core Identity v3 (PBKDF2-HMAC-SHA512, 100 000 iterations)
@@ -251,15 +257,15 @@ WHERE a.name = q.name AND a.quantity = 1;
 
 -- Council 21/12: the asset's own details on a few assets (the rest are left empty, as in a real hand-over).
 UPDATE assets a
-SET serial_number = d.serial, model = d.model, year_made = d.year_made, install_date = d.installed::date, specs = d.specs::jsonb
-FROM (VALUES ('Split AC Daikin 2HP (#AC-501)',      'DK-2HP-230145', 'FTKC50UVMV', 2022, '2022-08-15',
+SET serial_number = d.serial, model = d.model, production_date = d.made::date, install_date = d.installed::date, specs = d.specs::jsonb
+FROM (VALUES ('Split AC Daikin 2HP (#AC-501)',      'DK-2HP-230145', 'FTKC50UVMV', '2022-05-10', '2022-08-15',
               '[{"Name": "Capacity", "Value": "18,000 BTU"}, {"Name": "Refrigerant", "Value": "R32"}]'),
-             ('Split AC Daikin 2HP (#AC-1201)',     'DK-2HP-240388', 'FTKC50UVMV', 2023, '2023-12-20',
+             ('Split AC Daikin 2HP (#AC-1201)',     'DK-2HP-240388', 'FTKC50UVMV', '2023-09-05', '2023-12-20',
               '[{"Name": "Capacity", "Value": "18,000 BTU"}, {"Name": "Refrigerant", "Value": "R32"}]'),
-             ('Passenger elevator 1 (#EV-01)',      'ME-NX-16-0071', 'NEXIEZ-MRL', 2015, '2016-03-01',
+             ('Passenger elevator 1 (#EV-01)',      'ME-NX-16-0071', 'NEXIEZ-MRL', '2015-11-20', '2016-03-01',
               '[{"Name": "Load", "Value": "1,000 kg / 13 persons"}, {"Name": "Speed", "Value": "1.75 m/s"}, {"Name": "Stops", "Value": "14"}]'),
-             ('Water heater Ariston 30L (#WH-G1)',  'AR-30-181204', 'SL2 30 RS', 2021, '2021-06-10',
-              '[{"Name": "Volume", "Value": "30 L"}, {"Name": "Power", "Value": "2.5 kW"}]')) AS d(name, serial, model, year_made, installed, specs)
+             ('Water heater Ariston 30L (#WH-G1)',  'AR-30-181204', 'SL2 30 RS', '2021-03-15', '2021-06-10',
+              '[{"Name": "Volume", "Value": "30 L"}, {"Name": "Power", "Value": "2.5 kW"}]')) AS d(name, serial, model, made, installed, specs)
 WHERE a.name = d.name AND a.serial_number IS NULL;
 
 -- ---------------------------------------------------------------------------
@@ -576,10 +582,13 @@ BEGIN
                 (SELECT id FROM asset_types WHERE code = 'AC-SPLIT'), (SELECT id FROM manufacturers WHERE name = 'Daikin'),
                 false, DATE '2028-11-30', NULL, 'DK-15HP-250917', 'FTKC35UVMV', CURRENT_DATE - 28);
 
+        -- An edit holds every detail of the asset (an empty one would be cleared), and the asset as the staff saw it.
         INSERT INTO asset_change_items (list_id, position, kind, key, room_id, asset_id, name, type_id, manufacturer_id,
-                                        has_copyright, warranty_end_date, target_label)
+                                        has_copyright, warranty_end_date, target_label, quantity, serial_number, model,
+                                        production_date, install_date, photo_path, specs, target_updated_at)
         SELECT list_id, 3, 'edit_asset', 'n3', a.room_id, a.id, a.name, a.type_id, a.manufacturer_id, a.has_copyright,
-               DATE '2028-06-30', a.name || ' (SmartMaint Tower A · Floor 5 · 501)'
+               DATE '2028-06-30', a.name || ' (SmartMaint Tower A · Floor 5 · 501)', a.quantity, a.serial_number, a.model,
+               a.production_date, a.install_date, a.photo_path, a.specs, a.updated_at
         FROM assets a WHERE a.name = 'Split AC Daikin 2HP (#AC-501)' AND a.retired_at IS NULL;
     END IF;
 END

@@ -34,6 +34,7 @@ internal sealed class FloorConfiguration : IEntityTypeConfiguration<Floor>
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
         builder.Property(x => x.FloorNumber).HasMaxLength(10);
+        builder.Property(x => x.PlanPath).HasMaxLength(300);
         builder.Ignore(x => x.DisplayName);
         builder.HasOne(x => x.Building).WithMany(x => x.Floors).HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => new { x.BuildingId, x.FloorNumber }).IsUnique().HasFilter("deleted_at IS NULL");
@@ -44,10 +45,15 @@ internal sealed class RoomConfiguration : IEntityTypeConfiguration<Room>
 {
     public void Configure(EntityTypeBuilder<Room> builder)
     {
-        builder.ToTable("rooms", t => t.HasEnumCheck<RoomKind>("kind"));
+        builder.ToTable("rooms", t =>
+        {
+            t.HasEnumCheck<RoomKind>("kind");
+            t.HasCheckConstraint("ck_rooms_area_m2", "area_m2 IS NULL OR area_m2 > 0");
+        });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();
         builder.Property(x => x.RoomNumber).HasMaxLength(50);
+        builder.Property(x => x.AreaM2).HasPrecision(10, 2);
         builder.Property(x => x.Kind).HasEnumText().HasDefaultValue(RoomKind.Leased).HasSentinel((RoomKind)(-1));
         builder.HasOne(x => x.Floor).WithMany(x => x.Rooms).HasForeignKey(x => x.FloorId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => new { x.FloorId, x.RoomNumber }).IsUnique().HasFilter("deleted_at IS NULL");
@@ -105,7 +111,7 @@ internal sealed class AssetConfiguration : IEntityTypeConfiguration<Asset>
         builder.ToTable("assets", t =>
         {
             t.HasCheckConstraint("ck_assets_quantity", "quantity BETWEEN 1 AND 100000");
-            t.HasCheckConstraint("ck_assets_year_made", "year_made IS NULL OR year_made BETWEEN 1950 AND 2100");
+            t.HasCheckConstraint("ck_assets_production_date", "production_date IS NULL OR production_date >= DATE '1950-01-01'");
         });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).UseIdentityAlwaysColumn();

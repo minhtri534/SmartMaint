@@ -17,7 +17,7 @@ namespace SmartMaint.UnitTests.Modules.Facilities;
 
 /// <summary>
 /// Council 21/12: building specs and counts, room kinds (assets outside leased rooms), assets tracked one by one or as
-/// lots, and the asset's own details (serial, model, year made, install date, photo, specs).
+/// lots, and the asset's own details (serial, model, production date, install date, photo, specs).
 /// </summary>
 public sealed class AssetDetailTests : F1TestBase
 {
@@ -34,7 +34,7 @@ public sealed class AssetDetailTests : F1TestBase
     }
 
     private AssetService Assets => new(Db, Me, Scope, Audit, _storage, Clock);
-    private FacilityService Facilities => new(Db, Scope, Audit, Clock);
+    private FacilityService Facilities => new(Db, Scope, Audit, Clock, Me, _storage);
 
     private AssetChangeService Changes => new(
         Db, Me, Scope, Assets, Facilities, new NotificationService(Db, Me, Clock), Audit, _storage, PlanAutoAdd, Clock);
@@ -193,12 +193,12 @@ public sealed class AssetDetailTests : F1TestBase
         await ApprovedAsync(Line(AssetChangeKind.AddAsset, "n1") with
         {
             RoomId = Room501.Id, Name = "AC 501 B", TypeId = SplitAc.Id, SerialNumber = " SN-123 ", Model = "FTKC50",
-            YearMade = 2023, InstallDate = new DateOnly(2024, 3, 1), Photo = "data:image/jpeg;base64,/9j/4AAQ",
+            ProductionDate = new DateOnly(2023, 5, 12), InstallDate = new DateOnly(2024, 3, 1), Photo = "data:image/jpeg;base64,/9j/4AAQ",
             Specs = [new AssetSpecDto("Capacity", "18,000 BTU"), new AssetSpecDto("Power", "1.5 kW")],
         });
 
         var detail = await Assets.GetAsync(Db.Assets.Single(a => a.Name == "AC 501 B").Id, default);
-        Assert.Equal(("SN-123", "FTKC50", 2023), (detail.Info!.SerialNumber!, detail.Info!.Model!, detail.Info!.YearMade!.Value));
+        Assert.Equal(("SN-123", "FTKC50", new DateOnly(2023, 5, 12)), (detail.Info!.SerialNumber!, detail.Info!.Model!, detail.Info!.ProductionDate!.Value));
         Assert.StartsWith("assets/", detail.Info!.PhotoPath);
         Assert.Equal($"https://files.test/{detail.Info!.PhotoPath}", detail.Info!.PhotoUrl);
         Assert.Equal(["Capacity", "Power"], detail.Info!.Specs.Select(s => s.Name));
@@ -266,19 +266,19 @@ public sealed class AssetDetailTests : F1TestBase
     {
         var now = new DateTimeOffset(2026, 12, 31, 23, 30, 0, TimeSpan.Zero);
 
-        Assert.Equal(valid, AssetRules.ValidYearMadeAt(year, now));
+        Assert.Equal(valid, AssetRules.ValidProductionDateAt(new DateOnly(year, 1, 1), now));
         Assert.Equal(valid, SmartMaint.Api.Modules.Facilities.Validators.FacilityRules.ValidYearInUseAt(year, now));
     }
 
     [Fact]
     [Trait(TestType.Key, TestType.Abnormal)]
-    public void AssetValidator_InstalledBeforeItWasMade_IsRefused() =>
-        Assert.False(new AssetRequestValidator().Validate(Valid() with { YearMade = 2024, InstallDate = new DateOnly(2023, 12, 31) }).IsValid);
+    public void AssetValidator_InstalledBeforeItsProductionDate_IsRefused() =>
+        Assert.False(new AssetRequestValidator().Validate(Valid() with { ProductionDate = new DateOnly(2024, 1, 2), InstallDate = new DateOnly(2024, 1, 1) }).IsValid);
 
     [Fact]
     [Trait(TestType.Key, TestType.Boundary)]
-    public void AssetValidator_InstalledOnJanuaryFirstOfTheYearMade_IsAccepted() =>
-        Assert.True(new AssetRequestValidator().Validate(Valid() with { YearMade = 2024, InstallDate = new DateOnly(2024, 1, 1) }).IsValid);
+    public void AssetValidator_InstalledOnItsProductionDate_IsAccepted() =>
+        Assert.True(new AssetRequestValidator().Validate(Valid() with { ProductionDate = new DateOnly(2024, 1, 1), InstallDate = new DateOnly(2024, 1, 1) }).IsValid);
 
     [Theory]
     [Trait(TestType.Key, TestType.Boundary)]

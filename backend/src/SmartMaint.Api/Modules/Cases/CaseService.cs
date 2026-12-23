@@ -105,6 +105,14 @@ internal sealed partial class CaseService(
             .SingleOrDefaultAsync(r => r.Id == request.RoomId && r.DeletedAt == null, cancellationToken)
             ?? throw CaseErrors.UnknownRoom();
 
+        // Team note 23/12: nobody would read the request while the building has no primary staff member.
+        if (!await db.StaffBuildingAssignments.AnyAsync(
+                a => a.BuildingId == room.Floor.BuildingId && a.IsPrimary && a.Staff.Status == UserStatus.Active, cancellationToken))
+        {
+            throw CaseErrors.BuildingWithoutPrimary(await db.Buildings.Where(b => b.Id == room.Floor.BuildingId)
+                .Select(b => b.Name).SingleAsync(cancellationToken));
+        }
+
         // Meeting note 18/11: any room of any building, but always about one asset in service there (Outscope 23).
         var asset = await db.Assets.AsNoTracking()
             .SingleOrDefaultAsync(a => a.Id == request.AssetId && a.RoomId == room.Id && a.RetiredAt == null, cancellationToken)

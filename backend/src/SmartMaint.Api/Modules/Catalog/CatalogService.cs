@@ -4,6 +4,7 @@ using SmartMaint.Api.Data;
 using SmartMaint.Api.Entities.Accounts;
 using SmartMaint.Api.Entities.Cases;
 using SmartMaint.Api.Modules.Catalog.Dtos;
+using SmartMaint.Api.Modules.Facilities;
 
 namespace SmartMaint.Api.Modules.Catalog;
 
@@ -30,17 +31,21 @@ internal sealed class CatalogService(AppDbContext db, ICurrentUser currentUser) 
             .OrderBy(b => b.Name)
             .ToListAsync(cancellationToken);
 
+        // Team note 23/12: a building without a primary staff member takes no request.
+        var withPrimary = await db.StaffBuildingAssignments.AsNoTracking()
+            .Where(a => a.IsPrimary && a.Staff.Status == UserStatus.Active).Select(a => a.BuildingId).ToListAsync(cancellationToken);
         return buildings
             .Select(b => new BuildingResponse(
                 b.Id,
                 b.Name,
                 b.Floors
-                    .OrderBy(f => f.Id)
+                    .OrderBy(f => FacilityService.FloorOrder(f.FloorNumber)).ThenBy(f => f.FloorNumber)
                     .Select(f => new FloorResponse(
                         f.Id,
                         f.DisplayName,
-                        f.Rooms.OrderBy(r => r.Id).Select(r => new RoomResponse(r.Id, r.RoomNumber)).ToList()))
-                    .ToList()))
+                        f.Rooms.OrderBy(r => r.RoomNumber).Select(r => new RoomResponse(r.Id, r.RoomNumber)).ToList()))
+                    .ToList(),
+                withPrimary.Contains(b.Id)))
             .ToList();
     }
 

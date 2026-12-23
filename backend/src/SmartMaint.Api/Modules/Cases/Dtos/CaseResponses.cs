@@ -12,8 +12,12 @@ public sealed record FollowerOptionResponse(long Id, string FullName, string Use
 /// <summary>Current = who follows the case now; Matches = the customers found by the search.</summary>
 public sealed record FollowerOptionsResponse(IReadOnlyList<FollowerOptionResponse> Current, IReadOnlyList<FollowerOptionResponse> Matches);
 
-/// <summary>FloorName is "Floor 5" (from Floors.FloorNumber), RoomName is Rooms.RoomNumber.</summary>
-public sealed record LocationResponse(long BuildingId, string BuildingName, string FloorName, long RoomId, string RoomName);
+/// <summary>
+/// FloorName is "Floor 5" (from Floors.FloorNumber), RoomName is Rooms.RoomNumber. <see cref="HasFloorPlan"/>: the floor has
+/// a plan image (team note 23/12), read through GET /api/facilities/floors/{id}/plan.
+/// </summary>
+public sealed record LocationResponse(
+    long BuildingId, string BuildingName, string FloorName, long RoomId, string RoomName, long FloorId, bool HasFloorPlan);
 
 /// <summary><see cref="Quantity"/> &gt; 1 = a lot; <see cref="AffectedQuantity"/> = how many of it the case is about (council 21/12).</summary>
 public sealed record AssetResponse(

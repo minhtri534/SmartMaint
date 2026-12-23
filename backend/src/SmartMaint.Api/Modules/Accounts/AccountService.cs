@@ -457,6 +457,12 @@ internal sealed class AccountService(
                 oldPrimary.IsPrimary = false;
                 changed = true;
             }
+            else if (oldPrimary is null && !current.Any(a => a.BuildingId == w.BuildingId && !a.IsPrimary))
+            {
+                // Team note 23/12: a building gets its primary first; an old backup of such a building may stay.
+                var name = await db.Buildings.Where(b => b.Id == w.BuildingId).Select(b => b.Name).SingleAsync(cancellationToken);
+                throw AccountErrors.BackupNeedsPrimary(name);
+            }
             else if (oldBackup is not null)
             {
                 db.StaffBuildingAssignments.Remove(oldBackup);
