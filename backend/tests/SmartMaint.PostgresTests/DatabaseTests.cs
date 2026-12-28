@@ -51,6 +51,23 @@ public sealed class DatabaseTests(PostgresApi api)
         Assert.Equal(0, await generator.RunOnceAsync(default));
     }
 
+    /// <summary>25/12: the database itself refuses a second building to a primary, whatever the API checked.</summary>
+    [PostgresFact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task StaffPrimaryOfTwoBuildings_IsRefusedByTheDatabase()
+    {
+        using var scope = api.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(); // never committed
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE staff_building_assignments SET is_primary = false WHERE staff_id = (SELECT id FROM accounts WHERE username = 'staff')");
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(
+            "UPDATE staff_building_assignments SET is_primary = true WHERE staff_id = (SELECT id FROM accounts WHERE username = 'tuan')"));
+
+        Assert.Equal("ix_staff_building_assignments_primary_staff", error.ConstraintName);
+    }
+
     /// <summary>23/12: the year of an asset is not lost with its column; going back restores it.</summary>
     [PostgresFact]
     [Trait(TestType.Key, TestType.Boundary)]

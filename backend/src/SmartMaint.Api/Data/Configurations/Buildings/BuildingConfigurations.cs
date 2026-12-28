@@ -141,6 +141,9 @@ internal sealed class StaffBuildingAssignmentConfiguration : IEntityTypeConfigur
         // E8: one primary staff member per building at most.
         builder.HasIndex(x => x.BuildingId, "Primary").IsUnique()
             .HasFilter("is_primary").HasDatabaseName("ix_staff_building_assignments_primary");
+        // Leader 25/12: and a staff member is the primary of one building at most.
+        builder.HasIndex(x => x.StaffId, "PrimaryStaff").IsUnique()
+            .HasFilter("is_primary").HasDatabaseName("ix_staff_building_assignments_primary_staff");
     }
 }
 

@@ -115,6 +115,12 @@ internal sealed class FacilityService(
         }
 
         building.DeletedAt = clock.GetUtcNow();
+        // Its primary is free to be the primary of another building; the assignment stays, so its old cases stay visible.
+        foreach (var place in await db.StaffBuildingAssignments.Where(a => a.BuildingId == id && a.IsPrimary).ToListAsync(cancellationToken))
+        {
+            place.IsPrimary = false;
+        }
+
         audit.Record(AuditTarget.Building, id, AuditOperation.Delete, Snapshot(building), null);
         await db.SaveChangesAsync(cancellationToken);
     }

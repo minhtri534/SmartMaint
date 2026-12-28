@@ -521,6 +521,90 @@ public sealed class AccountServiceTests : IDisposable
         Assert.Null(Assert.Single(await _sut.GetBuildingStaffAsync(default)).Backup);
     }
 
+    // ----- Leader 25/12: a staff member is the primary of one building only -----
+
+    private async Task<Building> TowerBAsync()
+    {
+        var tower = new Building { Name = "Tower B" };
+        _db.Add(tower);
+        await _db.SaveChangesAsync();
+        return tower;
+    }
+
+    private Task<AccountDetailResponse> PlacesAsync(long id, string name, params BuildingAssignmentRequest[] places) =>
+        _sut.UpdateAsync(id, new UpdateAccountRequest(
+            name, $"{name.Replace(" ", "").ToLowerInvariant()}@test.local", null, null, null, places), default);
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Update_PrimaryOfASecondBuilding_IsRefusedAndNothingChanges()
+    {
+        var towerB = await TowerBAsync();
+        var id = await StaffAsync("Staff One", true);
+
+        var error = await Assert.ThrowsAsync<AppException>(() => PlacesAsync(id, "Staff One", new(towerB.Id, true), new(_towerA.Id, true)));
+
+        Assert.Equal("account.primary_elsewhere", error.Code);
+        Assert.Contains($"already the primary of {_towerA.Name}", error.Message);
+        Assert.Contains("another primary for Tower B", error.Message);
+        Assert.Equal(_towerA.Id, Assert.Single(_db.StaffBuildingAssignments).BuildingId);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Update_PrimaryTakesOverAnotherPrimarysBuilding_IsRefusedAndTheOldOneStays()
+    {
+        var towerB = await TowerBAsync();
+        var one = await StaffAsync("Staff One", true);
+        var two = await StaffAsync("Staff Two", null);
+        await PlacesAsync(two, "Staff Two", new BuildingAssignmentRequest(towerB.Id, true));
+
+        Assert.Equal("account.primary_elsewhere",
+            await ErrorCodeAsync(() => PlacesAsync(two, "Staff Two", new(towerB.Id, true), new(_towerA.Id, true))));
+
+        Assert.Equal(one, _db.StaffBuildingAssignments.Single(a => a.BuildingId == _towerA.Id).StaffId);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Abnormal)]
+    public async Task Create_PrimaryOfTwoBuildings_IsRefused()
+    {
+        var towerB = await TowerBAsync();
+
+        Assert.Equal("account.primary_elsewhere", await ErrorCodeAsync(() => _sut.CreateAsync(new CreateAccountRequest(
+            "Staff One", "staffone@test.local", null, UserRole.Staff, null, null,
+            [new(_towerA.Id, true), new(towerB.Id, true)]), default)));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task Update_PrimaryOfOneAndBackupOfAnother_Works()
+    {
+        var towerB = await TowerBAsync();
+        var one = await StaffAsync("Staff One", true);
+        var two = await StaffAsync("Staff Two", null);
+        await PlacesAsync(two, "Staff Two", new BuildingAssignmentRequest(towerB.Id, true));
+
+        var saved = await PlacesAsync(one, "Staff One", new(_towerA.Id, true), new(towerB.Id, false));
+
+        Assert.Equal([true, false], saved.Buildings.OrderBy(b => b.BuildingId == towerB.Id).Select(b => b.IsPrimary));
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Normal)]
+    public async Task Update_ReplacedPrimary_CanBecomeThePrimaryOfAnotherBuilding()
+    {
+        var towerB = await TowerBAsync();
+        var one = await StaffAsync("Staff One", true);
+        var two = await StaffAsync("Staff Two", null);
+        await PlaceAsync(two, "Staff Two", true); // Staff One steps down to backup of Tower A
+
+        await PlacesAsync(one, "Staff One", new(_towerA.Id, false), new(towerB.Id, true));
+
+        Assert.Equal(one, _db.StaffBuildingAssignments.Single(a => a.BuildingId == towerB.Id && a.IsPrimary).StaffId);
+        Assert.Equal(two, _db.StaffBuildingAssignments.Single(a => a.BuildingId == _towerA.Id && a.IsPrimary).StaffId);
+    }
+
     private Task<long> ManagerAsync(string email) => CreateAsync(new("Manager " + email[..2], email, null, UserRole.Manager, null, null,
         [new BuildingAssignmentRequest(_towerA.Id, false)]));
 

@@ -19,6 +19,7 @@
 --   manager      Facility Manager (both buildings)
 --   staff        Facility Staff, primary for SmartMaint Tower A
 --   tuan         Facility Staff, primary for Riverside Office B, backup for Tower A
+--   dat          Facility Staff, backup for Riverside Office B (free to be the primary of a new building)
 --   technician   Maintenance Technician (electrical, HVAC)
 --   duc          Maintenance Technician (electrical)
 --   long         Maintenance Technician (plumbing, general repair)
@@ -112,7 +113,9 @@ FROM (VALUES
     ('hoa',        'Le Thi Hoa',           'lethihoa.99@gmail.com',        'customer',   false,
      'AQAAAAIAAYagAAAAEPsUi5sdT96poC9UdjfZNigi6qmwILSyfugb8LnNojE3ZI9BVv6AC/+XdMxCKtFg7w=='),
     ('newuser',    'Dinh Gia Bach',        'dinhgiabach.2000@gmail.com',   'customer',   true,
-     'AQAAAAIAAYagAAAAEHiuxRI8CvJ7xMnmYzN7viZFj+kAQr6Lv1NcH4KM8pcKuiKPU4Nhyj44vcPci27zFQ==')
+     'AQAAAAIAAYagAAAAEHiuxRI8CvJ7xMnmYzN7viZFj+kAQr6Lv1NcH4KM8pcKuiKPU4Nhyj44vcPci27zFQ=='),
+    ('dat',        'Truong Quoc Dat',      'truongquocdat.92@gmail.com',   'staff',      false,
+     'AQAAAAIAAYagAAAAEA0mgM6d1JJNIWBoFNFIEyvDF+GUDFklW9VZIoY6HP8tnqvsBq1HuTPy++blx3jRCg==')
 ) AS a(username, full_name, email, role, must_change, hash)
 JOIN roles r ON r.name = a.role
 ON CONFLICT (username) DO NOTHING;
@@ -270,14 +273,16 @@ WHERE a.name = d.name AND a.serial_number IS NULL;
 
 -- ---------------------------------------------------------------------------
 -- staff_building_assignments, manager_building_assignments  (owner: Huy — F1)
--- A building has several staff; is_primary marks the main one (one per building: nobody is replaced by the seed).
+-- is_primary marks the main one: one per building, and a staff member is the primary of one building only. Nobody is
+-- replaced by the seed.
 -- ---------------------------------------------------------------------------
 INSERT INTO staff_building_assignments (staff_id, building_id, is_primary)
 SELECT a.id, b.id,
-       s.is_primary AND NOT EXISTS (SELECT 1 FROM staff_building_assignments x WHERE x.building_id = b.id AND x.is_primary)
+       s.is_primary AND NOT EXISTS (SELECT 1 FROM staff_building_assignments x WHERE x.is_primary AND (x.building_id = b.id OR x.staff_id = a.id))
 FROM (VALUES ('staff', 'SmartMaint Tower A', true),
              ('tuan',  'Riverside Office B', true),
-             ('tuan',  'SmartMaint Tower A', false)) AS s(username, building, is_primary)
+             ('tuan',  'SmartMaint Tower A', false),
+             ('dat',   'Riverside Office B', false)) AS s(username, building, is_primary)
 JOIN accounts a ON a.username = s.username
 JOIN buildings b ON b.name = s.building AND b.deleted_at IS NULL
 ON CONFLICT (staff_id, building_id) DO NOTHING;
