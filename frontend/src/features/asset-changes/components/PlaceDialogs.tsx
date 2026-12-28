@@ -30,6 +30,23 @@ const wholeIn = (s: string, min: number, max: number) => {
   return n >= min && n <= max ? n : null
 }
 
+/** What will be made, shown before it is. */
+function NamesPreview({ names, tooMany }: { names: string[]; tooMany: boolean }) {
+  return (
+    <p className="bg-raised rounded-lg px-3 py-2.5 text-sm tabular-nums" aria-live="polite">
+      {tooMany ? (
+        <span className="text-negative">
+          A request holds at most {MAX_LINES} changes. Send this one first.
+        </span>
+      ) : names.length > 0 ? (
+        namesInShort(names)
+      ) : (
+        <span className="text-muted">Nothing new to add.</span>
+      )}
+    </p>
+  )
+}
+
 function GenerateDialog({
   title,
   names,
@@ -58,17 +75,7 @@ function GenerateDialog({
     <Dialog open onClose={onClose} title={title}>
       <form noValidate className="flex flex-col gap-4" onSubmit={submit}>
         {children}
-        <p className="bg-raised rounded-lg px-3 py-2.5 text-sm tabular-nums" aria-live="polite">
-          {tooMany ? (
-            <span className="text-negative">
-              A request holds at most {MAX_LINES} changes. Send this one first.
-            </span>
-          ) : names.length > 0 ? (
-            namesInShort(names)
-          ) : (
-            <span className="text-muted">Nothing new to add.</span>
-          )}
-        </p>
+        <NamesPreview names={names} tooMany={tooMany} />
         <DialogActions>
           <Button variant="ghost" onClick={onClose}>
             Skip
@@ -275,6 +282,7 @@ export function PlaceDialog({
   line,
   area: isArea = false,
   elevators: canAddElevators = false,
+  freeFloors = null,
   onClose,
   onSave,
 }: {
@@ -285,8 +293,10 @@ export function PlaceDialog({
   area?: boolean
   /** Also asks how many elevators stand in the new area. */
   elevators?: boolean
+  /** A new building also gets its floors here (Leader 28/12): how many the request can still hold. null = not asked. */
+  freeFloors?: number | null
   onClose: () => void
-  onSave: (line: Line, elevators: number) => void
+  onSave: (line: Line, more: { elevators: number; floors: string[] }) => void
 }) {
   const [name, setName] = useState(line.name ?? '')
   const [address, setAddress] = useState(line.address ?? '')
@@ -296,6 +306,7 @@ export function PlaceDialog({
   const [basements, setBasements] = useState(
     line.basementFloors != null ? String(line.basementFloors) : '',
   )
+  const [floors, setFloors] = useState('')
   const [stairs, setStairs] = useState(line.stairCount != null ? String(line.stairCount) : '')
   const [inUse, setInUse] = useState(line.yearInUse != null ? String(line.yearInUse) : '')
   const year = thisYear()
@@ -316,6 +327,11 @@ export function PlaceDialog({
     stairs: outOf(num(stairs), 0, 50) ? 'A whole number from 0 to 50.' : null,
     inUse: outOf(num(inUse), 1900, year) ? `A year from 1900 to ${year}.` : null,
   }
+  const above = wholeIn(floors || '0', 0, 150)
+  const newFloors =
+    freeFloors === null || above === null ? [] : floorNames(wholeIn(basements, 0, 10) ?? 0, above)
+  const floorsError = freeFloors !== null && above === null ? 'A whole number from 0 to 150.' : null
+  const tooManyFloors = freeFloors !== null && newFloors.length > freeFloors
   const elevatorError = outOf(num(elevators), 1, MAX_ELEVATORS)
     ? `A whole number from 1 to ${MAX_ELEVATORS}.`
     : null
@@ -344,7 +360,11 @@ export function PlaceDialog({
           setTried(true)
           if (
             error ||
-            (level === 'building' && (addressError || Object.values(specErrors).some(Boolean))) ||
+            (level === 'building' &&
+              (addressError ||
+                floorsError ||
+                tooManyFloors ||
+                Object.values(specErrors).some(Boolean))) ||
             (level === 'room' && (specErrors.area || elevatorError))
           )
             return
@@ -361,7 +381,7 @@ export function PlaceDialog({
               }),
               ...(level === 'room' && { roomKind: kind, areaM2: decimal(area) }),
             },
-            num(elevators) ?? 0,
+            { elevators: num(elevators) ?? 0, floors: newFloors },
           )
         }}
       >
@@ -413,10 +433,20 @@ export function PlaceDialog({
               error={tried ? (specErrors.inUse ?? undefined) : undefined}
               onChange={(e) => setInUse(e.target.value)}
             />
+            {freeFloors !== null && (
+              <TextField
+                label="Floors above ground"
+                inputMode="numeric"
+                hint="10 makes G and 1 to 9"
+                value={floors}
+                error={floorsError ?? undefined}
+                onChange={(e) => setFloors(e.target.value)}
+              />
+            )}
             <TextField
               label="Basement floors"
               inputMode="numeric"
-              hint="Optional"
+              hint={freeFloors === null ? 'Optional' : '2 makes B1 and B2'}
               value={basements}
               error={tried ? (specErrors.basements ?? undefined) : undefined}
               onChange={(e) => setBasements(e.target.value)}
@@ -424,11 +454,23 @@ export function PlaceDialog({
             <TextField
               label="Staircases"
               inputMode="numeric"
-              hint="Optional. Floors, rooms and elevators are counted for you."
+              hint={
+                freeFloors === null
+                  ? 'Optional. Floors, rooms and elevators are counted for you.'
+                  : 'Optional'
+              }
               value={stairs}
               error={tried ? (specErrors.stairs ?? undefined) : undefined}
               onChange={(e) => setStairs(e.target.value)}
             />
+          </div>
+        )}
+        {newFloors.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium tabular-nums">
+              {newFloors.length} new {newFloors.length === 1 ? 'floor' : 'floors'}
+            </span>
+            <NamesPreview names={newFloors} tooMany={tooManyFloors} />
           </div>
         )}
         {level === 'room' && (

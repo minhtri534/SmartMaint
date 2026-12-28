@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form'
 import { Link, useNavigate, useParams } from 'react-router'
 import { BackLink } from '@/app/BackLink'
 import { useAuth } from '@/features/auth'
-import { TreePill, useFacilityTree } from '@/features/facilities'
+import { TreePill, useFacilityTree, type BuildingNode } from '@/features/facilities'
 import { FloorPlanImage } from '@/features/facilities/components/FloorPlan'
 import { assetChangeEditPath, assetDetailPath, paths } from '@/app/paths'
 import {
@@ -29,7 +29,7 @@ import { ChangeListStatusBadge } from '../components/ChangeListStatusBadge'
 import { ChangeTree } from '../components/ChangeTree'
 import { useChangeList, useChangeMutation } from '../hooks'
 import { rejectChangeListSchema, type RejectChangeListValues } from '../schemas'
-import { namesInShort } from '../tree'
+import { beforeApproval, indexTree, isPlaced } from '../tree'
 import {
   CHANGE_KIND_LABELS,
   ROOM_KIND_LABELS,
@@ -39,7 +39,7 @@ import {
 
 /**
  * One change list: the building tree with its changes marked (the manager reviews it the way the staff wrote it,
- * meeting note 18/11), and the list of its lines with why a line cannot be applied now.
+ * meeting note 18/11), and the same tree with only the changes in it.
  */
 export function ChangeListDetailPage() {
   const id = Number(useParams().id)
@@ -210,28 +210,25 @@ function ListView({ l }: { l: ChangeListDetail }) {
         value={view}
         onChange={setView}
       />
-      {view === 'tree' ? (
-        tree.data ? (
-          // read only; after approval the changes are in the tree itself
-          <ChangeTree
-            tree={tree.data}
-            lines={l.status === 'approved' ? [] : l.items}
-            types={[]}
-            makers={[]}
-          />
-        ) : (
-          <LoadingBlock rows={4} />
-        )
+      {tree.isLoadingError ? (
+        <ErrorBlock
+          what="the building tree"
+          message={tree.error.message}
+          onRetry={() => void tree.refetch()}
+        />
+      ) : !tree.data ? (
+        <LoadingBlock rows={4} />
+      ) : view === 'tree' ? (
+        // read only; after approval the changes are in the tree itself
+        <ChangeTree
+          key="tree"
+          tree={tree.data}
+          lines={l.status === 'approved' ? [] : l.items}
+          types={[]}
+          makers={[]}
+        />
       ) : (
-        <ol className="border-border bg-surface rounded-card flex flex-col border">
-          {reviewRows(l.items).map((row) =>
-            Array.isArray(row) ? (
-              <GroupRow key={row[0]!.id} group={row} items={l.items} />
-            ) : (
-              <ItemRow key={row.id} item={row} items={l.items} approved={l.status === 'approved'} />
-            ),
-          )}
-        </ol>
+        <ChangesView key="changes" l={l} tree={tree.data} />
       )}
 
       {confirm && (
@@ -268,63 +265,37 @@ function ListView({ l }: { l: ChangeListDetail }) {
 }
 
 /**
- * Team note 23/12: a whole building is hundreds of lines. New floors of one building and new plain rooms of one floor
- * become one row, so the manager reads what was made by hand.
+ * Leader 28/12: the changes as the same explorer tree, only with what the list changes. A line whose place is gone (a
+ * deleted room of an approved list, a target deleted since) is listed under it, so nothing is missed.
  */
-function reviewRows(items: ChangeItem[]): (ChangeItem | ChangeItem[])[] {
-  const groupOf = (i: ChangeItem) =>
-    !i.problem &&
-    !i.photo &&
-    (i.kind === 'add_floor' ||
-      (i.kind === 'add_room' && i.roomKind !== 'common' && i.roomKind !== 'technical'))
-      ? `${i.kind}/${i.buildingId ?? i.floorId ?? i.parentKey}`
-      : null
-  const groups = new Map<string, ChangeItem[]>()
-  const rows: (ChangeItem | ChangeItem[])[] = []
-  for (const i of items) {
-    const key = groupOf(i)
-    const group = key && groups.get(key)
-    if (group) group.push(i)
-    else if (key) {
-      const started = [i]
-      groups.set(key, started)
-      rows.push(started)
-    } else rows.push(i)
-  }
-  return rows.map((r) => (Array.isArray(r) && r.length === 1 ? r[0]! : r))
-}
-
-/** "12 new rooms, 501, 502, 503 … 512"; a click shows every name. */
-function GroupRow({ group, items }: { group: ChangeItem[]; items: ChangeItem[] }) {
-  const [open, setOpen] = useState(false)
-  const first = group[0]!
-  const parent = items.find((o) => o.key === first.parentKey)
-  const floors = first.kind === 'add_floor'
-  const names = group.map((i) => i.name ?? '')
-  const where = parent
-    ? `${parent.kind === 'add_floor' ? 'Floor ' : ''}${parent.name}`
-    : first.targetLabel
+function ChangesView({ l, tree: now }: { l: ChangeListDetail; tree: BuildingNode[] }) {
+  const approved = l.status === 'approved'
+  const { tree, lines } = approved ? beforeApproval(now, l.items) : { tree: now, lines: l.items }
+  const index = indexTree(tree)
+  const placed = new Set(lines.filter((x) => isPlaced(x, lines, index)).map((x) => x.key))
+  const lost = l.items.filter((i) => !placed.has(i.key))
   return (
-    <li className="border-rule flex gap-4 border-b px-5 py-3 last:border-0">
-      <span className="text-muted w-6 flex-none pt-0.5 text-right text-sm tabular-nums">
-        {first.position}.
-      </span>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex min-w-0 flex-1 flex-col gap-1 text-left"
-      >
-        <span className="flex flex-wrap items-center gap-2">
-          <Badge tone="positive">{floors ? 'New floors' : 'New rooms'}</Badge>
-          <span className="font-medium tabular-nums">{group.length}</span>
-          {where && <TreePill icon="pin" value={where} label="Where" />}
-        </span>
-        <span className="text-muted text-sm tabular-nums">
-          {open ? names.join(', ') : namesInShort(names)}
-        </span>
-      </button>
-    </li>
+    <div className="flex flex-col gap-4">
+      {placed.size > 0 && (
+        <ChangeTree
+          tree={tree}
+          lines={lines}
+          changes={approved ? 'made' : 'asked'}
+          types={[]}
+          makers={[]}
+        />
+      )}
+      {lost.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-section font-semibold">No longer in the buildings</h2>
+          <ol className="border-border bg-surface rounded-card flex flex-col border">
+            {lost.map((i) => (
+              <ItemRow key={i.id} item={i} items={l.items} approved={approved} />
+            ))}
+          </ol>
+        </section>
+      )}
+    </div>
   )
 }
 

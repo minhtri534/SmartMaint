@@ -8,8 +8,8 @@ import { placeInDay, sameDay } from '../week'
 
 /**
  * One day of one technician: a track of the working hours (08:00-17:00) with the timed jobs as coloured bars, and the
- * jobs without a time (preventive work due that day, or outside the hours) as small icon chips under it. `slot` draws
- * the window being planned as a dashed outline.
+ * jobs without a time (preventive work due that day, or outside the hours) as small icon chips, all inside the one
+ * frame of the day (Leader 28/12). `slot` draws the window being planned as a dashed outline.
  */
 export function DayTrack({
   day,
@@ -31,25 +31,33 @@ export function DayTrack({
       sameDay(new Date(b.start), day) && (!b.timed || placeInDay(day, b.start, b.end) === null),
   )
   const window = slot ? placeInDay(day, slot.start, slot.end) : null
+  const timed = placed.length > 0 || window !== null || loose.length === 0
 
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <div className={cn('bg-raised relative rounded-md', compact ? 'h-5' : 'h-7')}>
-        {/* midday mark, so the eye finds morning and afternoon */}
-        <span className="bg-rule absolute inset-y-1 left-1/2 w-px" aria-hidden="true" />
-        {placed.map(({ b, at }) => (
-          <Bar key={b.caseId} block={b} left={at!.left} width={at!.width} compact={compact} />
-        ))}
-        {window && (
-          <span
-            title="Planned"
-            className="border-accent absolute inset-y-0 rounded-md border-2 border-dashed"
-            style={{ left: `${window.left}%`, width: `${window.width}%` }}
-          />
-        )}
-      </div>
+    <div
+      className={cn(
+        'bg-raised flex min-w-0 flex-col justify-center rounded-md',
+        compact ? 'min-h-6' : 'min-h-8',
+      )}
+    >
+      {timed && (
+        <div className={cn('relative', compact ? 'h-6' : 'h-8')}>
+          {/* midday mark, so the eye finds morning and afternoon */}
+          <span className="bg-rule absolute inset-y-1 left-1/2 w-px" aria-hidden="true" />
+          {placed.map(({ b, at }) => (
+            <Bar key={b.caseId} block={b} left={at!.left} width={at!.width} compact={compact} />
+          ))}
+          {window && (
+            <span
+              title="Planned"
+              className="border-accent absolute inset-y-0 rounded-md border-2 border-dashed"
+              style={{ left: `${window.left}%`, width: `${window.width}%` }}
+            />
+          )}
+        </div>
+      )}
       {loose.length > 0 && (
-        <div className="flex flex-wrap gap-0.5">
+        <div className={cn('flex flex-wrap items-center gap-1 px-1', timed ? 'pb-1' : 'py-0.5')}>
           {loose.slice(0, 3).map((b) => (
             <BlockChip key={b.caseId} block={b} />
           ))}
