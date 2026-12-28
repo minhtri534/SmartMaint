@@ -13,7 +13,8 @@ class ApiClient {
           BaseOptions(
             baseUrl: '${Env.apiBaseUrl}/api',
             connectTimeout: const Duration(seconds: 20),
-            receiveTimeout: const Duration(seconds: 30),
+            // The free API host sleeps when nobody uses it and needs up to a minute to wake up.
+            receiveTimeout: const Duration(seconds: 90),
             headers: {'Content-Type': 'application/json'},
           ),
         ) {

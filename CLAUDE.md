@@ -20,7 +20,7 @@ Trao đổi với Leader bằng **tiếng Việt có dấu**. Code, tên biến,
 | Mobile | Flutter (5 role, full parity với web) | `mobile/` | Tùng |
 | DB + file | Supabase (Postgres + Storage). **Không dùng Supabase Auth** — JWT + RBAC tự code trong .NET | — | Trí |
 | AI | Replicate (LLM chat, **bất đồng bộ**: tạo prediction → poll/webhook) | `backend` module AI | Trí |
-| Deploy | Railway (backend) + Vercel (web) | — | Trí |
+| Deploy | Render, gói Free (backend) + Vercel (web) | — | Trí |
 
 Phiên bản đã chốt 19/10 (.NET 10 LTS, Node ≥ 24, Postgres 17…): xem `docs/architecture/CONVENTIONS.md` mục 1. Flutter chốt khi Tùng dựng `mobile/`.
 

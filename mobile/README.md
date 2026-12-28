@@ -7,13 +7,13 @@ App Android cho **2 role: Customer và Technician** (dựng 26/11/2026). Làm đ
 ```powershell
 cd mobile
 flutter pub get
-flutter run                                          # API live trên Railway (mặc định)
+flutter run                                          # API live trên Render (mặc định)
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5080   # API chạy trên máy, từ Android emulator
 flutter test                                          # unit test (N / A / B)
 flutter analyze
 ```
 
-- `API_BASE_URL` mặc định là `https://api-production-8b407bf0.up.railway.app` (`lib/core/env.dart`). Điện thoại thật cùng Wi-Fi thì dùng IP LAN của máy chạy API.
+- `API_BASE_URL` mặc định là `https://smartmaint-api.onrender.com` (`lib/core/env.dart`). Điện thoại thật cùng Wi-Fi thì dùng IP LAN của máy chạy API.
 - Tài khoản thử: các tài khoản seed trong `database/Data.sql` (customer@…, technician@…, duc@…); mật khẩu ghi ở đầu file đó.
 - **Xem nhanh trên máy tính** (không có emulator): build bản web rồi mở ở cỡ điện thoại. Cổng 5173 vì CORS của API local chỉ mở cho cổng này.
   ```powershell
