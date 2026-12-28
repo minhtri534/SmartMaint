@@ -56,7 +56,7 @@ export interface Row {
 }
 
 export interface Stat {
-  icon: 'layers' | 'door' | 'box'
+  icon: 'layers' | 'door' | 'box' | 'swap'
   value: number
   label: string
 }
@@ -128,24 +128,139 @@ export function chain(ref: string | null, lines: Line[], index: TreeIndex): stri
   return refs
 }
 
-/** The refs that have a change at or below them. */
-export function dirtyRefs(lines: Line[], index: TreeIndex): Set<string> {
-  const dirty = new Set<string>()
-  const add = (ref: string | null) => chain(ref, lines, index).forEach((r) => dirty.add(r))
+/** The refs that have a change at or below them, with the keys of the lines that make it. */
+export function changesAt(lines: Line[], index: TreeIndex): Map<string, Set<string>> {
+  const changes = new Map<string, Set<string>>()
   for (const l of lines) {
-    if (l.kind === 'add_building') add(l.key)
-    add(parentRef(l))
-    if (l.buildingId) add(`b${l.buildingId}`)
-    if (l.floorId) add(`f${l.floorId}`)
-    if (l.roomId) add(`r${l.roomId}`)
-    if (l.assetId) dirty.add(`a${l.assetId}`)
+    const mark = (ref: string) => {
+      const keys = changes.get(ref)
+      if (keys) keys.add(l.key)
+      else changes.set(ref, new Set([l.key]))
+    }
+    const markUp = (ref: string | null) => chain(ref, lines, index).forEach(mark)
+    if (l.kind === 'add_building') markUp(l.key)
+    markUp(parentRef(l))
+    if (l.buildingId) markUp(`b${l.buildingId}`)
+    if (l.floorId) markUp(`f${l.floorId}`)
+    if (l.roomId) markUp(`r${l.roomId}`)
+    if (l.assetId) mark(`a${l.assetId}`)
     if (l.at) {
-      dirty.add(`b${l.at.buildingId}`)
-      if (l.at.floorId) dirty.add(`f${l.at.floorId}`)
-      if (l.at.roomId) dirty.add(`r${l.at.roomId}`)
+      mark(`b${l.at.buildingId}`)
+      if (l.at.floorId) mark(`f${l.at.floorId}`)
+      if (l.at.roomId) mark(`r${l.at.roomId}`)
     }
   }
-  return dirty
+  return changes
+}
+
+/** The refs that have a change at or below them. */
+export const dirtyRefs = (lines: Line[], index: TreeIndex) =>
+  new Set(changesAt(lines, index).keys())
+
+/**
+ * An approved list as it was sent: the places it made are new again, and leave the tree it is laid over. What it
+ * deleted is no longer in the tree (see isPlaced).
+ */
+export function beforeApproval(
+  tree: BuildingNode[],
+  lines: Line[],
+): { tree: BuildingNode[]; lines: Line[] } {
+  const made = new Map<string, string>()
+  for (const l of lines) {
+    if (l.kind === 'add_building' && l.buildingId) made.set(`b${l.buildingId}`, l.key)
+    if (l.kind === 'add_floor' && l.floorId) made.set(`f${l.floorId}`, l.key)
+    if (l.kind === 'add_room' && l.roomId) made.set(`r${l.roomId}`, l.key)
+  }
+  const asSent = (l: Line): Line => {
+    const own: Partial<Line> =
+      l.kind === 'add_building'
+        ? { buildingId: null }
+        : l.kind === 'add_floor'
+          ? { floorId: null }
+          : l.kind === 'add_room'
+            ? { roomId: null }
+            : {}
+    const parent = made.get(parentRef(l) ?? '')
+    return {
+      ...l,
+      ...own,
+      ...(parent && { buildingId: null, floorId: null, roomId: null, parentKey: parent }),
+      at: l.kind.startsWith('add_') || made.has(`r${l.at?.roomId}`) ? null : l.at,
+    }
+  }
+  return {
+    tree: tree
+      .filter((b) => !made.has(`b${b.id}`))
+      .map((b) => ({
+        ...b,
+        floors: b.floors
+          .filter((f) => !made.has(`f${f.id}`))
+          .map((f) => ({ ...f, rooms: f.rooms.filter((r) => !made.has(`r${r.id}`)) })),
+      })),
+    lines: lines.map(asSent),
+  }
+}
+
+/** Does the tree have a place to show the line? Not when its target (or where it goes) is gone. */
+export function isPlaced(l: Line, lines: Line[], index: TreeIndex): boolean {
+  const inTree = (ref: string | null) => {
+    const top = chain(ref, lines, index).at(-1)
+    return (
+      top !== undefined &&
+      (index.label.has(top)
+        ? top.startsWith('b')
+        : lines.some((x) => x.kind === 'add_building' && x.key === top))
+    )
+  }
+  switch (l.kind) {
+    case 'add_building':
+      return true
+    case 'edit_building':
+    case 'delete_building':
+      return inTree(`b${l.buildingId}`)
+    case 'rename_floor':
+    case 'delete_floor':
+      return inTree(`f${l.floorId}`)
+    case 'rename_room':
+    case 'delete_room':
+      return inTree(`r${l.roomId}`)
+    case 'edit_asset':
+    case 'retire_asset':
+    case 'delete_asset':
+      return inTree(l.at?.roomId ? `r${l.at.roomId}` : null) || inTree(parentRef(l))
+    default:
+      return inTree(parentRef(l))
+  }
+}
+
+/** The name an edited or deleted thing had when the line was written, from the line's label. */
+export function nameBefore(l: Line): string | null {
+  if (!l.targetLabel || l.kind.startsWith('add_')) return null
+  return l.assetId
+    ? l.targetLabel.replace(/ \([^(]*\)$/, '')
+    : l.kind === 'edit_building' || l.kind === 'delete_building'
+      ? l.targetLabel
+      : (l.targetLabel.split(' · ').at(-1) ?? null)
+}
+
+/** The existing assets of a room that the list changes, from the lines alone (the room itself is not read). */
+export function changedAssets(roomRef: string, lines: Line[]): RoomAsset[] {
+  return lines
+    .filter((l) => l.assetId && l.kind !== 'add_asset' && `r${l.at?.roomId}` === roomRef)
+    .map((l) => ({
+      id: l.assetId!,
+      name: nameBefore(l) ?? l.name ?? '',
+      typeId: l.typeId ?? 0,
+      typeName: l.typeName ?? '',
+      categoryName: '',
+      manufacturerName: null,
+      hasCopyright: false,
+      warrantyEndDate: null,
+      openCases: 0,
+      tracking: 'item',
+      quantity: l.quantity ?? 1,
+      info: null,
+    }))
 }
 
 /** "Tower A · Floor 5 · 503" for a room (existing or new). */

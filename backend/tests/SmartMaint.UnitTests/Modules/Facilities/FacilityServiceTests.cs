@@ -1,3 +1,5 @@
+using SmartMaint.Api.Entities.Accounts;
+using SmartMaint.Api.Entities.Buildings;
 using SmartMaint.Api.Entities.Core;
 using SmartMaint.Api.Modules.Facilities;
 using SmartMaint.Api.Modules.Facilities.Dtos;
@@ -97,5 +99,19 @@ public sealed class FacilityServiceTests : F1TestBase
         Assert.NotEqual(floor.Id, (await Sut.CreateFloorAsync(new FloorRequest(OfficeB.Id, "4"), default)).Id);
         await Sut.DeleteBuildingAsync(building.Id, default);
         Assert.NotEqual(building.Id, (await Sut.CreateBuildingAsync(new BuildingRequest("Tower C", null), default)).Id);
+    }
+
+    [Fact]
+    [Trait(TestType.Key, TestType.Boundary)]
+    public async Task DeleteBuilding_FreesItsPrimaryForAnotherBuilding()
+    {
+        var building = await Sut.CreateBuildingAsync(new BuildingRequest("Tower C", null), default);
+        var staff = new Staff("staffc", "Staff C", "hash", false);
+        Db.Add(new StaffBuildingAssignment { Staff = staff, BuildingId = building.Id, IsPrimary = true });
+        await Db.SaveChangesAsync();
+
+        await Sut.DeleteBuildingAsync(building.Id, default);
+
+        Assert.False(Assert.Single(Db.StaffBuildingAssignments, a => a.StaffId == staff.Id).IsPrimary);
     }
 }

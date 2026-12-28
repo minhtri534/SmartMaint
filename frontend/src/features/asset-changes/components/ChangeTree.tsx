@@ -29,11 +29,13 @@ import {
   assetRows,
   buildingRows,
   chain,
-  dirtyRefs,
+  changedAssets,
+  changesAt,
   emptyLine,
   floorRows,
   indexTree,
   MAX_LINES,
+  nameBefore,
   nextKey,
   parentRef,
   placedIn,
@@ -101,6 +103,9 @@ type DialogState =
  * laid over it: new, edited, deleted and moved things are marked where they are, a dot shows a change further down. With
  * onChange the staff edit it (each edit changes the lines); without, it is read only (the Buildings page, a manager's
  * review). The selection is in the URL (?building=b1&floor=f3&room=n4&asset=a9), so Back and a reload keep it.
+ *
+ * With `changes` it shows only what the list changes, and the places on the way to it (Leader 28/12): "asked" for a list
+ * still to be applied, "made" for an approved one (its lines through beforeApproval).
  */
 export function ChangeTree({
   tree,
@@ -109,6 +114,7 @@ export function ChangeTree({
   types,
   makers,
   assetLinks = false,
+  changes,
 }: {
   tree: BuildingNode[]
   lines: Line[]
@@ -117,12 +123,14 @@ export function ChangeTree({
   makers: ManufacturerOption[]
   /** Managers and Administrators can open the asset list of a room. */
   assetLinks?: boolean
+  changes?: 'asked' | 'made'
 }) {
   const [params, setParams] = useSearchParams()
   const [search, setSearch] = useKeptState('search', '')
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const index = indexTree(tree)
-  const dirty = dirtyRefs(lines, index)
+  const touched = changesAt(lines, index)
+  const dirty = new Set(touched.keys())
   const parents = new Set(lines.map(parentRef))
   const editable = onChange !== undefined
 
@@ -130,10 +138,14 @@ export function ChangeTree({
   const upOf = (p: Place | null) => (p ? chain(p.room ?? p.ref, lines, index) : [])
   // What the URL points at is open from the start; so is what a short list changes.
   const [openAtFirst] = useState(() => new Set(upOf(place)))
-  const [open, setOpen] = useKeptState<Record<string, boolean>>('open', {})
+  const [open, setOpen] = useKeptState<Record<string, boolean>>(
+    changes ? 'openChanges' : 'open',
+    {},
+  )
   const isOpen = (level: Node['level'], ref: string) =>
     open[ref] ??
     (openAtFirst.has(ref) ||
+      (changes !== undefined && lines.length <= 40) ||
       (dirty.has(ref) && (level === 'building' || (lines.length <= 40 && level === 'floor'))))
 
   const select = (next: Place, inLines = lines) => {
@@ -148,12 +160,18 @@ export function ChangeTree({
     setOpen((o) => ({ ...o, ...Object.fromEntries(down.map((ref) => [ref, true])) }))
   }
 
-  const rowsOf = (level: Node['level'], parent: string | null) =>
+  const allRows = (level: Node['level'], parent: string | null) =>
     level === 'building'
       ? buildingRows(tree, lines, dirty)
       : level === 'floor'
         ? floorRows(tree, parent!, lines, dirty)
         : roomRows(tree, parent!, lines, dirty)
+  const rowsOf = (level: Node['level'], parent: string | null) =>
+    changes
+      ? allRows(level, parent)
+          .filter((r) => r.mark || r.dirty)
+          .map((r) => changedRow(r, touched))
+      : allRows(level, parent)
 
   // A search shows the places that match, those they are in and what is inside them.
   const words = search.trim().toLowerCase()
@@ -179,8 +197,11 @@ export function ChangeTree({
       <TreeRow
         depth={depth}
         row={n.row}
+        made={changes === 'made'}
         tile={<TreeTile small level={n.level} kind={n.row.kind} />}
-        open={(n.row.stats?.[0]?.value ?? 0) > 0 || parents.has(n.row.ref) ? n.open : null}
+        open={
+          (n.row.stats?.[0]?.value ?? 0) > 0 || (!changes && parents.has(n.row.ref)) ? n.open : null
+        }
         selected={place?.level !== 'asset' && place?.ref === n.row.ref}
         onToggle={() => setOpen((o) => ({ ...o, [n.row.ref]: !n.open }))}
         onSelect={() => onRow({ level: n.level, ref: n.row.ref, room: null }, n.open)}
@@ -191,6 +212,7 @@ export function ChangeTree({
       {n.open && n.level === 'room' && (
         <RoomAssets
           roomRef={n.row.ref}
+          changes={changes}
           lines={lines}
           index={index}
           types={types}
@@ -235,10 +257,16 @@ export function ChangeTree({
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-3">
           {nodes.length === 0 ? (
-            <EmptyBlock>{words ? 'Nothing matches.' : 'No building here yet.'}</EmptyBlock>
+            <EmptyBlock>
+              {words
+                ? 'Nothing matches.'
+                : changes
+                  ? 'No change to show here.'
+                  : 'No building here yet.'}
+            </EmptyBlock>
           ) : (
             <ul
-              aria-label="Buildings"
+              aria-label={changes ? 'Changes' : 'Buildings'}
               className="border-border bg-surface rounded-card flex flex-col overflow-hidden border py-1.5"
             >
               {nodes.map((n) => renderNode(n, 0))}
@@ -256,6 +284,7 @@ export function ChangeTree({
             <AssetPanel
               key={`${place.room}/${place.ref}`}
               place={place}
+              changes={changes}
               lines={lines}
               index={index}
               types={types}
@@ -272,6 +301,7 @@ export function ChangeTree({
               row={row}
               tree={tree}
               assetLinks={assetLinks}
+              changes={changes}
               actions={
                 editable && {
                   canAdd: !gone,
@@ -281,7 +311,11 @@ export function ChangeTree({
               }
             />
           ) : (
-            <p className="text-muted text-sm">Pick a building, a floor, a room or an asset.</p>
+            <p className="text-muted text-sm">
+              {changes
+                ? 'Pick a change to see its details.'
+                : 'Pick a building, a floor, a room or an asset.'}
+            </p>
           )}
         </aside>
       </div>
@@ -339,6 +373,22 @@ const isDeleted = (ref: string, lines: Line[]) =>
       (l.kind === 'delete_room' && `r${l.roomId}` === ref),
   )
 
+/** A row of the tree of changes: how many changes are inside, and the name it had. */
+function changedRow(row: Row, touched: Map<string, Set<string>>): Row {
+  const inside = [...(touched.get(row.ref) ?? [])].filter((key) => key !== row.line?.key).length
+  return {
+    ...withNameBefore(row),
+    dirty: false,
+    alert: false,
+    stats: inside > 0 ? [{ icon: 'swap', value: inside, label: 'Changes inside' }] : [],
+  }
+}
+
+function withNameBefore(row: Row): Row {
+  const before = row.mark && row.mark !== 'new' && row.line ? nameBefore(row.line) : null
+  return before && before !== row.name && !row.note ? { ...row, note: `Was ${before}` } : row
+}
+
 /** One line of the tree: the arrow, a small icon, the name, marks and a few numbers. */
 function TreeRow({
   depth,
@@ -346,6 +396,7 @@ function TreeRow({
   tile,
   open,
   selected,
+  made = false,
   onToggle,
   onSelect,
 }: {
@@ -355,6 +406,8 @@ function TreeRow({
   /** null = nothing inside, no arrow. */
   open: boolean | null
   selected: boolean
+  /** The change is already made (an approved list). */
+  made?: boolean
   onToggle?: () => void
   onSelect: () => void
 }) {
@@ -396,7 +449,7 @@ function TreeRow({
             >
               {row.name}
             </span>
-            {row.mark && <Badge tone={MARKS[row.mark].tone}>{MARKS[row.mark].label}</Badge>}
+            {row.mark && <MarkBadge mark={row.mark} made={made} />}
             {row.dirty && !row.mark && <TreeDot tone="change" label="Something inside changes" />}
             {row.alert && <TreeDot tone="alert" label="Open case" />}
           </span>
@@ -419,6 +472,7 @@ function TreeRow({
 /** The assets of an open room; many of them are put in one folder per type. */
 function RoomAssets({
   roomRef,
+  changes,
   lines,
   index,
   types,
@@ -427,6 +481,8 @@ function RoomAssets({
   onSelect,
 }: {
   roomRef: string
+  /** Only the assets the list changes: they are known from its lines, the room is not read. */
+  changes?: 'asked' | 'made'
   lines: Line[]
   index: TreeIndex
   types: AssetTypeOption[]
@@ -434,7 +490,7 @@ function RoomAssets({
   selected: string | null
   onSelect: (ref: string) => void
 }) {
-  const id = roomIdOf(roomRef)
+  const id = changes ? null : roomIdOf(roomRef)
   const assets = useRoomAssets(id)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [more, setMore] = useState<Record<string, boolean>>({})
@@ -454,7 +510,9 @@ function RoomAssets({
         </Button>
       </p>
     )
-  const rows = assetRows(roomRef, assets.data ?? [], lines, index)
+  const rows = changes
+    ? assetRows(roomRef, changedAssets(roomRef, lines), lines, index).map(withNameBefore)
+    : assetRows(roomRef, assets.data ?? [], lines, index)
   if (rows.length === 0) return null
 
   const typeOf = (row: Row) => {
@@ -468,6 +526,7 @@ function RoomAssets({
       <TreeRow
         depth={at}
         row={row}
+        made={changes === 'made'}
         tile={<TreeTile small icon={typeOf(row).icon} />}
         open={null}
         selected={selected === row.ref}
@@ -475,7 +534,7 @@ function RoomAssets({
       />
     </li>
   )
-  if (rows.length <= FLAT_ASSETS) return <ul>{rows.map((r) => asset(r, depth))}</ul>
+  if (changes || rows.length <= FLAT_ASSETS) return <ul>{rows.map((r) => asset(r, depth))}</ul>
 
   const groups: { name: string; icon: IconName; rows: Row[] }[] = []
   for (const row of rows) {
@@ -540,7 +599,17 @@ function RoomAssets({
 
 const roomIdOf = (ref: string) => (ref.startsWith('r') ? Number(ref.slice(1)) : null)
 
-function PanelTitle({ tile, row, sub }: { tile: ReactNode; row: Row; sub: string | null }) {
+function PanelTitle({
+  tile,
+  row,
+  sub,
+  made = false,
+}: {
+  tile: ReactNode
+  row: Row
+  sub: string | null
+  made?: boolean
+}) {
   return (
     <div className="flex items-start gap-3">
       {tile}
@@ -549,7 +618,7 @@ function PanelTitle({ tile, row, sub }: { tile: ReactNode; row: Row; sub: string
           {row.name}
         </h2>
         {sub && <p className="text-muted text-sm">{sub}</p>}
-        {row.mark && <Badge tone={MARKS[row.mark].tone}>{MARKS[row.mark].label}</Badge>}
+        {row.mark && <MarkBadge mark={row.mark} made={made} />}
       </div>
     </div>
   )
@@ -597,12 +666,14 @@ function PlacePanel({
   row,
   tree,
   assetLinks,
+  changes,
   actions,
 }: {
   level: Node['level']
   row: Row
   tree: BuildingNode[]
   assetLinks: boolean
+  changes?: 'asked' | 'made'
   /** Nothing new goes into a place marked deleted (canAdd). */
   actions: false | { canAdd: boolean; open: (d: DialogState) => void; undo: () => void }
 }) {
@@ -612,18 +683,26 @@ function PlacePanel({
         <Icon name={icon} /> {label}
       </Button>
     )
+  // Once approved, the tree already has the new values: there is nothing left to compare.
+  const edits = row.mark === 'edited' && changes !== 'made' ? editedValues(level, row, tree) : []
   return (
     <div className="flex flex-col gap-4">
       <PanelTitle
         tile={<TreeTile level={level} kind={row.kind} />}
+        made={changes === 'made'}
         row={row}
         sub={level === 'building' ? row.sub : level === 'room' ? roomLine(row) : null}
       />
+      {row.problem && <p className="text-negative text-sm">{row.problem}</p>}
+      {edits.length > 0 && <InfoList title="Changes" rows={edits} />}
       {level === 'building' ? (
-        <InfoList rows={buildingInfo(row, tree)} />
+        <InfoList
+          title={edits.length > 0 ? 'Building' : undefined}
+          rows={buildingInfo(row, tree)}
+        />
       ) : (
         <div className="flex flex-wrap gap-1.5">
-          {row.stats?.map((st) => (
+          {(changes ? [] : (row.stats ?? [])).map((st) => (
             <TreePill
               key={st.label}
               icon={st.icon}
@@ -676,6 +755,44 @@ function PlacePanel({
       )}
     </div>
   )
+}
+
+/** What an edit changes, "old → new"; only the values that differ. */
+function editedValues(level: Node['level'], row: Row, tree: BuildingNode[]): [string, string][] {
+  const l = row.line!
+  const text = (v: string | number | null | undefined) => (v == null || v === '' ? '—' : String(v))
+  const area = (v: number | null | undefined) => (v == null ? '—' : squareMetres(v))
+  const rows: [string, string, string][] = []
+  const floors = tree.flatMap((b) => b.floors)
+  if (level === 'building') {
+    const b = tree.find((x) => x.id === row.id)
+    if (!b) return []
+    rows.push(
+      ['Name', b.name, text(l.name)],
+      ['Address', text(b.address), text(l.address)],
+      ['Area', area(b.areaM2), area(l.areaM2)],
+      ['In use since', text(b.yearInUse), text(l.yearInUse)],
+      ['Basements', text(b.basementFloors), text(l.basementFloors)],
+      ['Staircases', text(b.stairCount), text(l.stairCount)],
+    )
+  } else if (level === 'floor') {
+    const f = floors.find((x) => x.id === row.id)
+    if (!f) return []
+    rows.push(['Name', f.floorNumber, text(l.name)])
+    if ((f.planPath ?? null) !== (l.photo ?? null))
+      rows.push(['Floor plan', f.planPath ? 'Image' : '—', l.photo ? 'New image' : '—'])
+  } else {
+    const r = floors.flatMap((f) => f.rooms).find((x) => x.id === row.id)
+    if (!r) return []
+    rows.push(
+      ['Name', r.roomNumber, text(l.name)],
+      ['Kind', ROOM_KIND_LABELS[r.kind ?? 'leased'], ROOM_KIND_LABELS[l.roomKind ?? 'leased']],
+      ['Area', area(r.areaM2), area(l.areaM2)],
+    )
+  }
+  return rows
+    .filter(([, before, after]) => before !== after)
+    .map(([label, before, after]) => [label, `${before} → ${after}`])
 }
 
 const squareMetres = (v: number) => `${v.toLocaleString('en-US')} m²`
@@ -744,6 +861,7 @@ function planOf(row: Row, tree: BuildingNode[]) {
 /** The selected asset: as it is now and what the list makes of it. */
 function AssetPanel({
   place,
+  changes,
   lines,
   index,
   types,
@@ -755,6 +873,7 @@ function AssetPanel({
   onUndo,
 }: {
   place: Place
+  changes?: 'asked' | 'made'
   lines: Line[]
   index: TreeIndex
   types: AssetTypeOption[]
@@ -768,13 +887,20 @@ function AssetPanel({
   const id = roomIdOf(place.room!)
   const assets = useRoomAssets(id)
   if (id !== null && assets.isPending) return <p className="text-muted text-sm">Loading…</p>
-  const row = assetRows(place.room!, assets.data ?? [], lines, index).find(
+  const here = assets.data ?? []
+  // An asset the list has deleted is no longer in its room; the tree of changes still shows it.
+  const deleted = changes
+    ? changedAssets(place.room!, lines).filter((a) => !here.some((x) => x.id === a.id))
+    : []
+  const row = assetRows(place.room!, [...here, ...deleted], lines, index).find(
     (r) => r.ref === place.ref,
   )
+  if (changes && row && !row.mark)
+    return <p className="text-muted text-sm">Pick a change to see its details.</p>
   if (!row) return <p className="text-muted text-sm">This asset is no longer here.</p>
   const asset = assets.data?.find((a) => a.id === row.id) ?? null
   const line = row.line
-  const changes = line && (line.kind === 'add_asset' || line.kind === 'edit_asset')
+  const edited = line && (line.kind === 'add_asset' || line.kind === 'edit_asset')
   // A read-only page has no option lists: the names saved with the line are used.
   const type = types.find((x) => x.id === row.typeId)
   const typeName = type?.name ?? line?.typeName ?? asset?.typeName ?? '—'
@@ -790,6 +916,7 @@ function AssetPanel({
           <TreeTile icon={assetIcon(`${type?.categoryName ?? asset?.categoryName} ${typeName}`)} />
         }
         row={row}
+        made={changes === 'made'}
         sub={row.id ? formatAssetCode(row.id) : 'Gets its code when approved'}
       />
       {row.note && <p className="text-muted">{row.note}</p>}
@@ -801,9 +928,9 @@ function AssetPanel({
           className="border-rule max-h-40 self-start rounded-lg border object-cover"
         />
       )}
-      {changes && (
+      {edited && (
         <InfoList
-          title={asset ? 'After approval' : undefined}
+          title={asset && changes !== 'made' ? 'After approval' : undefined}
           rows={[
             ['Name', line.name ?? '—'],
             ['Type', typeName],
@@ -820,9 +947,9 @@ function AssetPanel({
           ]}
         />
       )}
-      {asset && (
+      {asset && !(edited && changes === 'made') && (
         <InfoList
-          title={changes ? 'Now' : undefined}
+          title={edited ? 'Now' : undefined}
           rows={[
             ['Name', asset.name],
             ['Type', asset.typeName],
@@ -899,6 +1026,18 @@ const MARKS: Record<
   deleted: { label: 'Will be deleted', tone: 'negative' },
   'moving-out': { label: 'Moving out', tone: 'warning' },
   'moving-in': { label: 'Moving here', tone: 'positive' },
+}
+
+/** Of an approved list: what was asked is done. */
+const MADE: Partial<Record<NonNullable<Row['mark']>, string>> = {
+  deleted: 'Deleted',
+  'moving-out': 'Moved out',
+  'moving-in': 'Moved here',
+}
+
+function MarkBadge({ mark, made }: { mark: NonNullable<Row['mark']>; made: boolean }) {
+  const { label, tone } = MARKS[mark]
+  return <Badge tone={tone}>{(made && MADE[mark]) || label}</Badge>
 }
 
 /** A type's icon from its category and name; anything else is a box. */
@@ -1221,17 +1360,16 @@ function ChangeDialog({
           line={start}
           area={area}
           elevators={area && elevatorType !== undefined}
+          // The building itself is a line too.
+          freeFloors={level === 'building' && !row ? free - 1 : null}
           onClose={onClose}
-          onSave={(line, elevators) => {
+          onSave={(line, { elevators, floors }) => {
             const next = put(lines, line, row?.line)
             if (row) return onDone(next)
             if (elevators > 0) return onDone(...withElevators(next, line.key, elevators))
-            const made = { level, ref: line.key, room: null }
-            // A new building gets its floors at once.
-            const added = buildingRows(tree, next, none).find((b) => b.ref === line.key)
-            onDone(next, {
-              select: made,
-              ...(level === 'building' && added && { dialog: { type: 'floors', row: added } }),
+            // A new building comes with its floors.
+            onDone(withNew(next, floors, 'add_floor', line.key), {
+              select: { level, ref: line.key, room: null },
             })
           }}
         />

@@ -938,6 +938,11 @@ namespace SmartMaint.Api.Data.Migrations
                         .HasDatabaseName("ix_staff_building_assignments_primary")
                         .HasFilter("is_primary");
 
+                    b.HasIndex(new[] { "StaffId" }, "PrimaryStaff")
+                        .IsUnique()
+                        .HasDatabaseName("ix_staff_building_assignments_primary_staff")
+                        .HasFilter("is_primary");
+
                     b.ToTable("staff_building_assignments", (string)null);
                 });
 

@@ -4,7 +4,7 @@ namespace SmartMaint.Api.Entities.Buildings;
 
 /// <summary>
 /// Which buildings a Staff member looks after (ERD: StaffBuildingAssignments, E7). A building has several staff;
-/// IsPrimary marks the main one (E8). Composite key (StaffId, BuildingId).
+/// IsPrimary marks the main one (E8); a staff member is the primary of one building at most. Composite key (StaffId, BuildingId).
 /// </summary>
 public class StaffBuildingAssignment
 {

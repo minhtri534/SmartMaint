@@ -28,6 +28,7 @@ out-scope 24): nhập số điện thoại sẽ báo sai email hoặc mật kh�
 | Facility Manager | Hoang Thi Thu Ha | hoangthuha.85@gmail.com |
 | Facility Staff | Pham Quang Vinh | phamquangvinh.91@gmail.com |
 | Facility Staff | Nguyen Van Tuan | nguyenvantuan.93@gmail.com |
+| Facility Staff | Truong Quoc Dat | truongquocdat.92@gmail.com |
 | Technician | Tran Minh Khoa (Electrical, HVAC) | tranminhkhoa.95@gmail.com |
 | Technician | Vo Thanh Long (Plumbing, General repair) | vothanhlong.96@gmail.com |
 | Customer | Bui Thi Ngoc Anh | buingocanh.97@gmail.com |
@@ -142,8 +143,9 @@ Bấm **Approve**. Hệ thống áp dụng cả danh sách một lần:
 
 ### Bước 7 – Admin gán Staff chính và Staff dự phòng
 
-Accounts → `Pham Quang Vinh` → Edit → Buildings: thêm `Sunrise Tower`, tick **Primary**.
-Accounts → `Nguyen Van Tuan` → Edit → Buildings: thêm `Sunrise Tower`, Backup. Tòa có Staff chính và Staff dự phòng
+Một Staff chỉ làm **Primary của một tòa** (từ 25/12); Vinh và Tuan đã là Primary nên tòa mới giao cho Dat.
+Accounts → `Truong Quoc Dat` → Edit → Buildings: thêm `Sunrise Tower`, **Primary**.
+Accounts → `Pham Quang Vinh` → Edit → Buildings: thêm `Sunrise Tower`, Backup. Tòa có Staff chính và Staff dự phòng
 (dự phòng nhận cảnh báo khi case khẩn chưa ai xác nhận sau 10 phút).
 
 ---
@@ -255,8 +257,8 @@ Description:    Elevator S1 stopped between floor G and floor 2 with two people 
                 button and can talk through the intercom. Nobody is hurt.
 ```
 
-1. Staff nhận thông báo ngay (chuông góc phải). Điểm cần nói: 10 phút chưa ai xác nhận thì báo Staff dự phòng
-   (Nguyen Van Tuan), 30 phút thì báo Manager.
+1. Staff chính (đăng nhập Truong Quoc Dat) nhận thông báo ngay (chuông góc phải). Điểm cần nói: 10 phút chưa ai xác
+   nhận thì báo Staff dự phòng (Pham Quang Vinh), 30 phút thì báo Manager.
 2. Staff **Approve and assign**: Technician `Hoang Van Nam` (chuyên môn Elevator), Tasks: `Release the passengers`,
    `Find why the elevator stopped`. Rồi bấm **Acknowledge**.
 3. Staff thêm nhật ký (**Add to log**):

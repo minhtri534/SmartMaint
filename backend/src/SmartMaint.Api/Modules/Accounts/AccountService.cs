@@ -434,6 +434,15 @@ internal sealed class AccountService(
             throw AccountErrors.PrimaryLeaves(name);
         }
 
+        // Leader 25/12: a staff member is the primary of one building only (and the backup of any number of others).
+        var primaryOf = wanted.Where(w => w.IsPrimary).Select(w => w.BuildingId)
+            .OrderByDescending(id => current.Any(a => a.BuildingId == id && a.IsPrimary)).ToList();
+        if (primaryOf.Count > 1)
+        {
+            var names = await db.Buildings.Where(b => primaryOf.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.Name, cancellationToken);
+            throw AccountErrors.PrimaryElsewhere(names[primaryOf[0]], names[primaryOf[1]]);
+        }
+
         db.StaffBuildingAssignments.RemoveRange(current.Where(a => wanted.All(w => w.BuildingId != a.BuildingId)));
 
         // Who already holds the places this staff member takes. A new primary replaces the old one, who becomes the backup

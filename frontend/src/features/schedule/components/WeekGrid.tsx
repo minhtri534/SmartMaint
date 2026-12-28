@@ -30,13 +30,13 @@ export function WeekGrid({
   const shownDays = sundayUsed ? days : days.slice(0, 6)
   const [today] = useState(() => new Date())
   const rows = all ? technicians : technicians.slice(0, SHOWN_ROWS)
-  const columns = `minmax(150px,190px) repeat(${shownDays.length}, minmax(84px, 1fr))`
+  const columns = `minmax(190px,230px) repeat(${shownDays.length}, minmax(84px, 1fr))`
 
   return (
     <div className="flex flex-col gap-2">
       <div className="overflow-x-auto">
         <div
-          className="grid min-w-[680px] gap-x-2 gap-y-3"
+          className="grid min-w-[720px] gap-x-2 gap-y-3"
           style={{ gridTemplateColumns: columns }}
         >
           <span />

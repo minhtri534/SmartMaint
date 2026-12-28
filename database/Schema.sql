@@ -4902,3 +4902,31 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261225141111_OnePrimaryBuildingPerStaff') THEN
+    UPDATE staff_building_assignments s
+    SET is_primary = false
+    FROM buildings b
+    WHERE b.id = s.building_id AND b.deleted_at IS NOT NULL AND s.is_primary;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261225141111_OnePrimaryBuildingPerStaff') THEN
+    CREATE UNIQUE INDEX ix_staff_building_assignments_primary_staff ON staff_building_assignments (staff_id) WHERE is_primary;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM __ef_migrations_history WHERE "migration_id" = '20261225141111_OnePrimaryBuildingPerStaff') THEN
+    INSERT INTO __ef_migrations_history (migration_id, product_version)
+    VALUES ('20261225141111_OnePrimaryBuildingPerStaff', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+

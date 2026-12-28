@@ -10,6 +10,7 @@ import {
 import { useNavigate, useParams } from 'react-router'
 import { accountDetailPath, paths } from '@/app/paths'
 import { ROLE_LABELS, ROLES } from '@/shared/types/role'
+import { cn } from '@/shared/utils/cn'
 import {
   Alert,
   Badge,
@@ -339,6 +340,9 @@ function RoleDetailsCard({
   // nobody can report a problem there yet.
   const missing = (id: number) =>
     role === 'staff' && !buildingStaff.find((x) => x.buildingId === id)?.primary
+  // Leader 25/12: a staff member is the primary of one building only.
+  const primaryId = chosenBuildings.find((x) => primaryField.value.includes(x))
+  const primaryName = buildings.find((b) => String(b.id) === primaryId)?.name
   const words = search.trim().toLowerCase()
   const shown = buildings
     .filter((b) => !words || b.name.toLowerCase().includes(words))
@@ -361,24 +365,34 @@ function RoleDetailsCard({
         {shown.map((b) => {
           const id = String(b.id)
           const chosen = chosenBuildings.includes(id)
+          const staff = buildingStaff.find((x) => x.buildingId === b.id)
+          const elsewhere = role === 'staff' && primaryId !== undefined && primaryId !== id
+          // Neither place is possible: the primary is somewhere else, and a backup needs a primary first.
+          const closed = !chosen && elsewhere && missing(b.id)
           return (
             <li
               key={b.id}
               className="border-rule flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-2.5 last:border-0"
             >
-              <label className="flex items-center gap-2 text-sm">
+              <label
+                className={cn('flex items-center gap-2 text-sm', closed && 'cursor-not-allowed')}
+              >
                 <input
                   type="checkbox"
-                  className="accent-primary size-4"
+                  className="accent-primary size-4 disabled:opacity-50"
                   checked={chosen}
+                  disabled={closed}
                   onChange={() => {
                     // Controlled: a building hidden by the search keeps its tick.
                     buildingField.onChange(
                       chosen ? chosenBuildings.filter((x) => x !== id) : [...chosenBuildings, id],
                     )
                     // A building without a primary takes no backup yet, so its first staff is the primary.
-                    if (!chosen && missing(b.id) && !primaryField.value.includes(id))
-                      primaryField.onChange([...primaryField.value, id])
+                    const mine = accountId !== null && staff?.primary?.id === accountId
+                    const others = primaryField.value.filter((x) => x !== id)
+                    primaryField.onChange(
+                      !chosen && !elsewhere && (missing(b.id) || mine) ? [...others, id] : others,
+                    )
                   }}
                 />
                 <Icon name="building" className="text-muted" />
@@ -388,7 +402,7 @@ function RoleDetailsCard({
               {role === 'staff' && chosen && (
                 <Segmented
                   label={`Place in ${b.name}`}
-                  options={STAFF_PLACES}
+                  options={elsewhere ? BACKUP_ONLY : STAFF_PLACES}
                   value={primaryField.value.includes(id) ? 'primary' : 'backup'}
                   onChange={(place) =>
                     primaryField.onChange(
@@ -401,10 +415,11 @@ function RoleDetailsCard({
               )}
               {role === 'staff' && (
                 <PlaceNote
-                  staff={buildingStaff.find((x) => x.buildingId === b.id)}
+                  staff={staff}
                   accountId={accountId}
                   chosen={chosen}
                   primary={chosen && primaryField.value.includes(id)}
+                  primaryOf={elsewhere && (chosen || closed) ? primaryName : undefined}
                 />
               )}
             </li>
@@ -482,6 +497,9 @@ const STAFF_PLACES = [
   { value: 'backup', label: 'Backup' },
 ] as const
 
+/** Already the primary of another building: only the backup place is left. */
+const BACKUP_ONLY = STAFF_PLACES.map((p) => ({ ...p, disabled: p.value === 'primary' }))
+
 /**
  * Council 21/12: who holds the building's two places now, and what saving this form does to them (who is replaced,
  * who leaves). The rules are checked again on the server.
@@ -491,11 +509,14 @@ function PlaceNote({
   accountId,
   chosen,
   primary,
+  primaryOf,
 }: {
   staff: BuildingStaff | undefined
   accountId: number | null
   chosen: boolean
   primary: boolean
+  /** The other building this staff member is the primary of. */
+  primaryOf: string | undefined
 }) {
   if (!staff) return null
   const holder = (p: BuildingStaff['primary']) => (p && p.id !== accountId ? p : null)
@@ -504,7 +525,9 @@ function PlaceNote({
   const wasPrimary = staff.primary?.id === accountId && accountId !== null
 
   let warning: string | null = null
-  if (chosen && !primary && !staff.primary) {
+  if (chosen && !primary && !staff.primary && primaryOf) {
+    warning = 'Needs another account as its primary first.'
+  } else if (chosen && !primary && !staff.primary) {
     warning = 'Needs a primary first: choose Primary, or another account for it.'
   } else if (wasPrimary && (!chosen || !primary)) {
     warning = 'Is the primary here: choose another primary first.'
@@ -526,6 +549,7 @@ function PlaceNote({
         <span className="sr-only">Backup:</span>
         {staff.backup?.fullName ?? '—'}
       </span>
+      {primaryOf && <span className="basis-full">Already primary of {primaryOf}.</span>}
       {warning && <span className="text-warning basis-full">{warning}</span>}
     </p>
   )

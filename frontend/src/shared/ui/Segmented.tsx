@@ -6,6 +6,7 @@ import { slide } from '@/shared/utils/motion'
 export interface SegmentedOption<T extends string> {
   value: T
   label: string
+  disabled?: boolean
 }
 
 /**
@@ -41,9 +42,10 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={on}
+            disabled={o.disabled}
             onClick={() => onChange(o.value)}
             className={cn(
-              'relative isolate h-7 rounded-full px-3 text-[13px] whitespace-nowrap transition-colors duration-150',
+              'relative isolate h-7 rounded-full px-3 text-[13px] whitespace-nowrap transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50',
               on ? 'text-ink font-medium' : 'text-muted hover:text-ink',
             )}
           >
