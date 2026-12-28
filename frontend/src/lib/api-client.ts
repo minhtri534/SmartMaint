@@ -16,7 +16,8 @@ export const SESSION_CHANGED_EVENT = 'smartmaint:session-changed'
 export const apiClient = axios.create({
   baseURL: `${env.apiBaseUrl}/api`,
   headers: { 'Content-Type': 'application/json' },
-  timeout: 30_000,
+  // The free API host sleeps when nobody uses it and needs up to a minute to wake up.
+  timeout: 90_000,
 })
 
 apiClient.interceptors.request.use((config) => {

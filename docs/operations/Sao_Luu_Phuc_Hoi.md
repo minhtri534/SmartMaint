@@ -31,9 +31,9 @@ Kiểm tra: đếm dòng `accounts`, `cases`, `audit_logs` và so với bản li
 
 ## Phục hồi bản live
 
-1. Báo nhóm ngừng dùng, tạm dừng service API trên Railway.
+1. Báo nhóm ngừng dùng, tạm dừng service API trên Render.
 2. Sao lưu lại trạng thái hiện tại (kể cả khi đang hỏng).
-3. Phục hồi vào một **project Supabase mới**, kiểm tra xong mới đổi `ConnectionStrings__Default` trên Railway. Không ghi đè project đang chạy.
+3. Phục hồi vào một **project Supabase mới**, kiểm tra xong mới đổi `ConnectionStrings__Default` trên Render. Không ghi đè project đang chạy.
 4. Mở lại API, xem `/health` trả `Healthy`, rồi đăng nhập thử.
 
 ## Ảnh trong Storage
@@ -43,9 +43,9 @@ Tải cả bucket `smartmaint` về một thư mục (Supabase > Storage, hoặc
 ## `/health` báo gì
 
 - `Healthy`: nối được database và đủ migration.
-- `Unhealthy` (503): mất kết nối, hoặc **thiếu migration**. Tên migration thiếu nằm trong log của Railway; chạy `database/Schema.sql` rồi thử lại.
-- Railway: Settings > Deploy > Healthcheck Path = `/health`, để bản mới thiếu migration không thay bản đang chạy.
+- `Unhealthy` (503): mất kết nối, hoặc **thiếu migration**. Tên migration thiếu nằm trong log của Render; chạy `database/Schema.sql` rồi thử lại.
+- Render: Settings > Health Check Path = `/health`, để bản mới thiếu migration không thay bản đang chạy.
 
 ## Mã tham chiếu khi lỗi
 
-Lỗi bất ngờ trên web có dòng `Reference: XXXXXXXX`. Tìm mã đó trong log của Railway để thấy lỗi đầy đủ, người dùng và địa chỉ API.
+Lỗi bất ngờ trên web có dòng `Reference: XXXXXXXX`. Tìm mã đó trong log của Render để thấy lỗi đầy đủ, người dùng và địa chỉ API.

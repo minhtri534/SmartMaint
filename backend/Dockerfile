@@ -1,6 +1,6 @@
-# Backend image for Railway. Build context = repo root (so /database is available):
+# Backend image for Render. Build context = repo root (so /database is available):
 #   docker build -f backend/Dockerfile -t smartmaint-api .
-# Railway: Settings > Build > Dockerfile path = backend/Dockerfile, Root directory = /
+# Render: Dockerfile path = ./backend/Dockerfile, Docker build context = . (repo root)
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src

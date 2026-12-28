@@ -8,7 +8,7 @@ Capstone project FA26SE147. CMMS for the management board of rental office build
 | Web | React 19 + Vite + TypeScript, Tailwind CSS | [`frontend/`](frontend) |
 | Mobile | Flutter (not scaffolded yet) | `mobile/` |
 | Database | PostgreSQL 17 (local: Docker · deploy: Supabase) | [`database/`](database) |
-| Deploy | Railway (API) + Vercel (web) | — |
+| Deploy | Render (API) + Vercel (web) | — |
 
 **Rules for structure, naming, modules and pages: [`docs/architecture/CONVENTIONS.md`](docs/architecture/CONVENTIONS.md). Read it before writing code.**
 
@@ -76,8 +76,8 @@ Demo accounts are listed at the top of [`database/Data.sql`](database/Data.sql).
 
 ## Deploy (summary)
 
-- **API → Railway:** Dockerfile `backend/Dockerfile`, build context = repo root. Variables: same keys as `.env.example`
+- **API → Render** (free plan, Singapore, deploy by hand from the dashboard: the service reads the public repo): Dockerfile `backend/Dockerfile`, build context = repo root. Variables: same keys as `.env.example`
   (`ConnectionStrings__Default` = Supabase connection string, `Jwt__SigningKey`, `Cors__AllowedOrigins__0` = Vercel URL).
-  Apply `database/Schema.sql` + `database/Data.sql` to Supabase via the SQL editor; the API never migrates on Railway.
-- **Web → Vercel:** root directory `frontend`, framework Vite, env `VITE_API_BASE_URL` = Railway URL.
+  Apply `database/Schema.sql` + `database/Data.sql` to Supabase via the SQL editor; the API never migrates on Render.
+- **Web → Vercel:** root directory `frontend`, framework Vite, env `VITE_API_BASE_URL` = Render URL.
   `frontend/vercel.json` rewrites all routes to `index.html`.

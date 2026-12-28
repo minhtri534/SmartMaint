@@ -34,7 +34,7 @@ backend/
 ├── Directory.Build.props        net10.0, nullable, warning = error (áp cho mọi project)
 ├── Directory.Packages.props     version NuGet — mỗi package ghi version đúng 1 chỗ
 ├── dotnet-tools.json            dotnet-ef
-├── Dockerfile                   image cho Railway
+├── Dockerfile                   image cho Render
 ├── src/SmartMaint.Api/
 │   ├── Controllers/             <Module>Controller.cs — tầng HTTP, mỏng, không chứa nghiệp vụ
 │   ├── Modules/<Module>/        NGHIỆP VỤ của 1 module: I<Module>Service, <Module>Service, <Module>Errors, Dtos/, Validators/
@@ -115,7 +115,7 @@ Service lưu DB ──► Data/Interceptors/RealtimeInterceptor   (sau SaveChang
 | Ai nhận | Thông báo → đúng người nhận. Case → khách + người theo dõi, kỹ thuật viên (cả người đã từ chối và người vừa bị đổi khỏi job), staff và manager của tòa. Change list → người viết; đã gửi thì thêm manager của các tòa mà list động tới (list chỉ thêm tòa mới → mọi manager). Khoá tài khoản / admin reset mật khẩu → `session.ended` rồi đóng socket của người đó. |
 | Thêm loại mới | (1) bắt thay đổi trong `RealtimeInterceptor`, (2) tính người nhận trong `RealtimeAudience`, (3) gửi trong `RealtimeSender`, (4) thêm vào `RealtimeTypes` và hai bridge của web / mobile. Service nghiệp vụ **không** gọi socket trực tiếp. |
 | Client | Tự nối lại sau 1, 2, 5, 10, 30 s; nối lại được thì tải lại mọi dữ liệu một lần (có thể đã lỡ tin). Giữ một lần hỏi lại chậm (5 phút) cho chuông / Analytics phòng khi socket bị chặn. |
-| Giới hạn | Danh sách socket nằm trong bộ nhớ của **1 instance** (Railway chạy 1). Chạy nhiều instance thì cần thêm backplane (vd. Redis pub/sub) — hỏi Trí trước. |
+| Giới hạn | Danh sách socket nằm trong bộ nhớ của **1 instance** (Render chạy 1). Chạy nhiều instance thì cần thêm backplane (vd. Redis pub/sub) — hỏi Trí trước. |
 
 Test: `tests/.../Modules/Realtime/RealtimeTests.cs` (interceptor, người nhận, danh sách socket — N / A / B).
 
@@ -156,7 +156,7 @@ Test: `tests/.../Modules/Realtime/RealtimeTests.cs` (interceptor, người nhậ
 
 **Môi trường:**
 - Dev: Postgres Docker riêng mỗi máy (`docker compose up -d`). Xóa sạch: `docker compose down -v`.
-- Supabase (deploy): chạy `Schema.sql` rồi `Data.sql` bằng SQL editor. API trên Railway **không** tự migrate.
+- Supabase (deploy): chạy `Schema.sql` rồi `Data.sql` bằng SQL editor. API trên Render **không** tự migrate.
   (16/11: project `smartmaint` đã được API trên máy Leader tự migrate + seed qua pooler cổng 6543; kiểm tra bảo mật bằng Supabase › Advisors, không được còn lỗi `rls_disabled_in_public`.)
 - Không dùng Supabase Auth. File (ảnh case) lưu ở **Supabase Storage**, bucket private: DB chỉ giữ đường dẫn, API trả URL ký tạm 1 giờ (`IFileStorage`). Chưa điền `Supabase__Url` thì file nằm ở `backend/src/SmartMaint.Api/uploads/` (chỉ dùng khi dev).
 
@@ -283,4 +283,4 @@ Khi hai bên khác nhau: màn hình app **không có hiệu ứng xuất hiện*
 - Quên / đặt lại mật khẩu qua email (AUTH-02/03), kết thúc các phiên khác khi đổi mật khẩu — cần module Email + cột phiên.
 - Overlay AUTH-05 (cảnh báo trước 5 phút, quay lại đúng trang) — hiện chỉ đưa về Login kèm thông báo.
 - Email. (Đã có 02/11: lưu file `Common/Storage`, thông báo trong app, audit log, job nền. 16/11: AI gateway `Common/Ai` — Replicate, model `meta/meta-llama-3-70b-instruct` (gpt-5-nano lỗi 500 trên tài khoản, đổi lại bằng `Replicate__Model`), token `Replicate__ApiToken`; endpoint `POST /api/ai/request-suggestion` (Customer) và chatbot `GET/POST /api/ai/chat` (Leader 16/11: mọi role trừ Admin, góc phải dưới mọi trang, web `features/assistant`). Phạm vi role giữ bằng code: dữ liệu đưa cho model lấy từ `ICaseService.ListAsync / GetAsync` (cùng truy vấn đã lọc theo role như màn hình); prompt chỉ thêm luật. Trang muốn gợi ý riêng trong chat thì gọi `useAssistantAction`. 01/12: màn hình Admin "AI activity" (`/admin/ai-activity`, API `GET /api/ai-activity` + `/summary`, chỉ Admin) chỉ cho xem metadata: ai hỏi, lúc nào, role, tính năng (chat / gợi ý khi gửi yêu cầu / gợi ý kỹ thuật viên), AI có trả lời không — không bao giờ trả nội dung câu hỏi / câu trả lời.)
-- Mobile Flutter — 26/11 đã dựng `mobile/` cho **Customer + Technician** (đủ chức năng như web của 2 role, bố cục kiểu iOS, Android, gọi API Railway mặc định). Cấu trúc, thư viện đã duyệt và luật giao diện M1–M11: `mobile/README.md`. 01/12: giao diện "A+" (tab bar nổi, đăng nhập có khối tối, icon theo nhóm lỗi, form gửi yêu cầu 3 bước), thêm gói `hugeicons`, `flutter_animate`, `animations` (Leader duyệt). Staff / Manager / Admin trên mobile chưa làm.
+- Mobile Flutter — 26/11 đã dựng `mobile/` cho **Customer + Technician** (đủ chức năng như web của 2 role, bố cục kiểu iOS, Android, gọi API Render mặc định). Cấu trúc, thư viện đã duyệt và luật giao diện M1–M11: `mobile/README.md`. 01/12: giao diện "A+" (tab bar nổi, đăng nhập có khối tối, icon theo nhóm lỗi, form gửi yêu cầu 3 bước), thêm gói `hugeicons`, `flutter_animate`, `animations` (Leader duyệt). Staff / Manager / Admin trên mobile chưa làm.
