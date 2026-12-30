@@ -1,6 +1,7 @@
 import axios, { isAxiosError } from 'axios'
 import { ApiError, toApiError } from './api-error'
 import { env } from './env'
+import { markAwake, waitForHost } from './host-wake'
 import { tokenStorage } from './token-storage'
 
 /** Fired when the API rejects the token (expired / invalid). AuthProvider listens and signs the user out. */
@@ -32,8 +33,13 @@ apiClient.interceptors.request.use((config) => {
 })
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    markAwake()
+    return response
+  },
   async (error: unknown) => {
+    const again = await waitForHost(error)
+    if (again) return apiClient.request(again)
     // A file download (responseType "blob") gets its error as a Blob too: read the JSON inside (BM02 W4-03/04).
     if (
       isAxiosError(error) &&

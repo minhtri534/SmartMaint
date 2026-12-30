@@ -6,7 +6,6 @@ export interface RoomNode {
   /** ERD: Rooms.RoomNumber ("501", "Lobby") */
   roomNumber: string
   assetCount: number
-  /** Leased to a customer, a common area (lobby, corridor) or a technical room. */
   kind: RoomKind
   /** Cases not yet closed in the room (a red dot on the tree). */
   openCases: number

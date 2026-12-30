@@ -15,7 +15,6 @@ import {
   type Row,
   type TreeIndex,
 } from '../tree'
-import { ROOM_KIND_LABELS, type RoomKind } from '../types'
 
 export type Level = 'building' | 'floor' | 'room' | 'asset'
 /** Read when a dialog opens, so a page left open over New Year still allows the new year. */
@@ -289,7 +288,7 @@ export function PlaceDialog({
   level: Level
   title: string
   line: Line
-  /** A new common area or technical room (lobby, elevator shaft…): its name is typed by hand (team note 23/12). */
+  /** A new area (lobby, elevator shaft…): its name is typed by hand (team note 23/12). */
   area?: boolean
   /** Also asks how many elevators stand in the new area. */
   elevators?: boolean
@@ -300,7 +299,6 @@ export function PlaceDialog({
 }) {
   const [name, setName] = useState(line.name ?? '')
   const [address, setAddress] = useState(line.address ?? '')
-  const [kind, setKind] = useState<RoomKind>(line.roomKind ?? (isArea ? 'common' : 'leased'))
   const [elevators, setElevators] = useState('')
   const [area, setArea] = useState(line.areaM2 != null ? String(line.areaM2) : '')
   const [basements, setBasements] = useState(
@@ -379,7 +377,11 @@ export function PlaceDialog({
                 stairCount: num(stairs),
                 yearInUse: num(inUse),
               }),
-              ...(level === 'room' && { roomKind: kind, areaM2: decimal(area) }),
+              ...(level === 'room' && {
+                // Not shown (Leader 30/12): it only tells an area, which can hold elevators, from a room.
+                roomKind: line.roomKind ?? (isArea ? 'common' : 'leased'),
+                areaM2: decimal(area),
+              }),
             },
             { elevators: num(elevators) ?? 0, floors: newFloors },
           )
@@ -475,22 +477,6 @@ export function PlaceDialog({
         )}
         {level === 'room' && (
           <div className="grid gap-4 sm:grid-cols-2">
-            {/* A new room is a leased one; a new area is one of the other two kinds. */}
-            {(isArea || line.kind === 'rename_room' || kind !== 'leased') && (
-              <Select
-                label="Kind"
-                value={kind}
-                onChange={(e) => setKind(e.target.value as RoomKind)}
-              >
-                {(Object.keys(ROOM_KIND_LABELS) as RoomKind[])
-                  .filter((k) => !isArea || k !== 'leased')
-                  .map((k) => (
-                    <option key={k} value={k}>
-                      {ROOM_KIND_LABELS[k]}
-                    </option>
-                  ))}
-              </Select>
-            )}
             <TextField
               label="Area (m²)"
               inputMode="decimal"

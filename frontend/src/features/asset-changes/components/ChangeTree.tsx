@@ -3,12 +3,7 @@ import { useSearchParams } from 'react-router'
 import { assetDetailPath, paths } from '@/app/paths'
 import type { BuildingNode } from '@/features/facilities'
 import { FloorPlanImage, FloorPlanView } from '@/features/facilities/components/FloorPlan'
-import {
-  RoomKindLegend,
-  TreeDot,
-  TreePill,
-  TreeTile,
-} from '@/features/facilities/components/TreeLook'
+import { TreeLegend, TreeDot, TreePill, TreeTile } from '@/features/facilities/components/TreeLook'
 import { useFloorPlan } from '@/features/facilities/hooks'
 import {
   Badge,
@@ -46,7 +41,6 @@ import {
   type TreeIndex,
 } from '../tree'
 import {
-  ROOM_KIND_LABELS,
   type AssetInfo,
   type AssetTypeOption,
   type ManufacturerOption,
@@ -198,7 +192,7 @@ export function ChangeTree({
         depth={depth}
         row={n.row}
         made={changes === 'made'}
-        tile={<TreeTile small level={n.level} kind={n.row.kind} />}
+        tile={<TreeTile small level={n.level} />}
         open={
           (n.row.stats?.[0]?.value ?? 0) > 0 || (!changes && parents.has(n.row.ref)) ? n.open : null
         }
@@ -272,7 +266,7 @@ export function ChangeTree({
               {nodes.map((n) => renderNode(n, 0))}
             </ul>
           )}
-          <RoomKindLegend />
+          <TreeLegend />
         </div>
 
         {/* On a phone the panel stays at the bottom of the screen, under the tree. */}
@@ -688,7 +682,7 @@ function PlacePanel({
   return (
     <div className="flex flex-col gap-4">
       <PanelTitle
-        tile={<TreeTile level={level} kind={row.kind} />}
+        tile={<TreeTile level={level} />}
         made={changes === 'made'}
         row={row}
         sub={level === 'building' ? row.sub : level === 'room' ? roomLine(row) : null}
@@ -784,11 +778,7 @@ function editedValues(level: Node['level'], row: Row, tree: BuildingNode[]): [st
   } else {
     const r = floors.flatMap((f) => f.rooms).find((x) => x.id === row.id)
     if (!r) return []
-    rows.push(
-      ['Name', r.roomNumber, text(l.name)],
-      ['Kind', ROOM_KIND_LABELS[r.kind ?? 'leased'], ROOM_KIND_LABELS[l.roomKind ?? 'leased']],
-      ['Area', area(r.areaM2), area(l.areaM2)],
-    )
+    rows.push(['Name', r.roomNumber, text(l.name)], ['Area', area(r.areaM2), area(l.areaM2)])
   }
   return rows
     .filter(([, before, after]) => before !== after)
@@ -796,10 +786,7 @@ function editedValues(level: Node['level'], row: Row, tree: BuildingNode[]): [st
 }
 
 const squareMetres = (v: number) => `${v.toLocaleString('en-US')} m²`
-const roomLine = (row: Row) =>
-  [ROOM_KIND_LABELS[row.kind ?? 'leased'], row.areaM2 != null && squareMetres(row.areaM2)]
-    .filter(Boolean)
-    .join(', ')
+const roomLine = (row: Row) => (row.areaM2 != null ? squareMetres(row.areaM2) : null)
 
 /** The building's specs; its floors, rooms and lifts are counted by the server (a new one: what the list adds). */
 function buildingInfo(row: Row, tree: BuildingNode[]): [string, string][] {
@@ -1406,7 +1393,7 @@ function placeLine(level: Node['level'], row: Row, tree: BuildingNode[], key: st
   }
 }
 
-/** Adds one new floor or leased room per name to a place. */
+/** Adds one new floor or room per name to a place. */
 function withNew(
   lines: Line[],
   names: string[],

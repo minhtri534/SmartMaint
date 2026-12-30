@@ -8,9 +8,11 @@ import '@fontsource/be-vietnam-pro/600.css'
 import '@fontsource/be-vietnam-pro/700.css'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@/index.css'
+import { wakeHost } from '@/lib/host-wake'
 import { initZodMessages } from '@/lib/zod-messages'
 import { initTheme } from '@/shared/theme/theme'
 
+wakeHost()
 initTheme()
 initZodMessages()
 
