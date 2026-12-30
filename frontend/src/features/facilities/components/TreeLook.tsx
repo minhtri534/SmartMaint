@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import type { RoomKind } from '@/features/asset-changes/types'
 import { Icon, type IconName } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 
@@ -9,20 +8,12 @@ import { cn } from '@/shared/utils/cn'
  */
 export type TreeLevel = 'building' | 'floor' | 'room'
 
-const KIND_TILE: Record<RoomKind, { icon: IconName; box: string }> = {
-  leased: { icon: 'door', box: 'bg-accent-soft text-accent-ink' },
-  common: { icon: 'users', box: 'bg-chip-green/12 text-chip-green' },
-  technical: { icon: 'bolt', box: 'bg-pill-warning-bg text-pill-warning-ink' },
-}
-
 export function TreeTile({
   level,
-  kind,
   icon,
   small = false,
 }: {
   level?: TreeLevel
-  kind?: RoomKind
   icon?: IconName
   /** In a row of the explorer tree. */
   small?: boolean
@@ -34,7 +25,7 @@ export function TreeTile({
         ? { icon: 'building' as const, box: 'bg-accent-soft text-accent-ink' }
         : level === 'floor'
           ? { icon: 'layers' as const, box: 'bg-active text-muted' }
-          : KIND_TILE[kind ?? 'leased']
+          : { icon: 'door' as const, box: 'bg-accent-soft text-accent-ink' }
   return (
     // taste-skill-ignore: the Leader asked for icon tiles on the building tree (council 21/12, look E)
     <span
@@ -84,22 +75,12 @@ export function TreePill({
   )
 }
 
-/** The colours of the room kinds, under a list of rooms. */
-export function RoomKindLegend() {
-  const items: [string, string][] = [
-    ['bg-accent', 'Leased'],
-    ['bg-chip-green', 'Common'],
-    ['bg-pill-warning-ink', 'Technical'],
-    ['bg-negative rounded-full', 'Open case'],
-  ]
+/** What the red dot means, under the tree. */
+export function TreeLegend() {
   return (
-    <div className="text-muted flex flex-wrap gap-4 text-xs">
-      {items.map(([dot, label]) => (
-        <span key={label} className="flex items-center gap-1.5">
-          <span className={cn('size-2.5 rounded-[3px]', dot)} />
-          {label}
-        </span>
-      ))}
-    </div>
+    <p className="text-muted flex items-center gap-1.5 text-xs">
+      <span className="bg-negative size-2 rounded-full" />
+      Open case
+    </p>
   )
 }

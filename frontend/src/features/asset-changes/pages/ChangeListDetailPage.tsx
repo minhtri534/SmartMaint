@@ -30,12 +30,7 @@ import { ChangeTree } from '../components/ChangeTree'
 import { useChangeList, useChangeMutation } from '../hooks'
 import { rejectChangeListSchema, type RejectChangeListValues } from '../schemas'
 import { beforeApproval, indexTree, isPlaced } from '../tree'
-import {
-  CHANGE_KIND_LABELS,
-  ROOM_KIND_LABELS,
-  type ChangeItem,
-  type ChangeListDetail,
-} from '../types'
+import { CHANGE_KIND_LABELS, type ChangeItem, type ChangeListDetail } from '../types'
 
 /**
  * One change list: the building tree with its changes marked (the manager reviews it the way the staff wrote it,
@@ -344,12 +339,6 @@ function ItemRow({
   )
   add(i.kind === 'edit_building', 'building', i.name ?? '', 'Name')
   add(i.areaM2, 'area', `${i.areaM2?.toLocaleString('en-US')} m²`, 'Area')
-  add(
-    i.kind === 'add_room' || i.kind === 'rename_room',
-    'door',
-    ROOM_KIND_LABELS[i.roomKind ?? 'leased'],
-    'Kind',
-  )
   add(
     (i.kind === 'add_floor' || i.kind === 'rename_floor') && i.photo,
     'layers',

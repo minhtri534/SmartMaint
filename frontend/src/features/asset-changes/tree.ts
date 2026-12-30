@@ -1,11 +1,5 @@
 import type { BuildingNode } from '@/features/facilities'
-import {
-  ROOM_KIND_LABELS,
-  type ChangeItemRequest,
-  type ChangePlace,
-  type RoomAsset,
-  type RoomKind,
-} from './types'
+import { type ChangeItemRequest, type ChangePlace, type RoomAsset, type RoomKind } from './types'
 
 /**
  * The building tree with a change list laid over it (meeting note 18/11, tree version 24/11). Pure functions, so the
@@ -389,7 +383,7 @@ export function roomRows(
       ref: `r${r.id}`,
       id: r.id,
       name: line?.kind === 'rename_room' ? line.name! : r.roomNumber,
-      sub: roomSub(r.assetCount, (line?.kind === 'rename_room' && line.roomKind) || r.kind),
+      sub: `${r.assetCount} ${r.assetCount === 1 ? 'asset' : 'assets'}`,
       kind: (line?.kind === 'rename_room' && line.roomKind) || r.kind,
       areaM2: line?.kind === 'rename_room' ? (line.areaM2 ?? null) : r.areaM2,
       stats: [{ icon: 'box', value: r.assetCount, label: 'Assets' }],
@@ -404,17 +398,12 @@ export function roomRows(
   const added = lines
     .filter((l) => l.kind === 'add_room' && parentRef(l) === floorRef)
     .map((l) => ({
-      ...newRow(l, l.name ?? '', ROOM_KIND_LABELS[l.roomKind ?? 'leased'], dirty),
+      ...newRow(l, l.name ?? '', null, dirty),
       kind: l.roomKind ?? 'leased',
       areaM2: l.areaM2 ?? null,
       stats: [{ icon: 'box' as const, value: newIn(lines, 'add_asset', l.key), label: 'Assets' }],
     }))
   return [...existing, ...added].sort((x, y) => natural(x.name, y.name))
-}
-
-/** "3 assets · Common area": the kind is shown for every room, so lobbies and technical rooms stand out. */
-function roomSub(count: number, kind: RoomKind | undefined) {
-  return `${count} ${count === 1 ? 'asset' : 'assets'} · ${ROOM_KIND_LABELS[kind ?? 'leased']}`
 }
 
 /**

@@ -203,3 +203,4 @@ Tài khoản demo đăng nhập bằng **e-mail** (từ 08/12 là Gmail tên + s
   - `DropYearMade` (chạy **sau khi** API mới đã lên): chép năm cũ vào `specs` thành dòng "Year made", rồi xóa `year_made` ở `assets` và `asset_change_items`.
   - Không đổi DB: tòa chưa có Primary thì không nhận yêu cầu và chưa gán được Backup; một yêu cầu cài đặt có tối đa 1.000 dòng.
 - 25/12 — Một Staff chỉ làm Primary của một tòa (Leader chốt, migration `OnePrimaryBuildingPerStaff`): thêm index duy nhất `ix_staff_building_assignments_primary_staff` (`staff_id` WHERE `is_primary`). Backup thì nhiều tòa được. Xóa tòa thì Primary của tòa đó được giải phóng. Không thêm cột.
+- 30/12 — `rooms.kind` và `asset_change_items.room_kind` vẫn lưu nhưng giao diện không hiện và không cho chọn nữa (Leader bỏ nhãn Leased / Common / Technical). Không đổi schema.

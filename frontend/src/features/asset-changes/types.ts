@@ -89,12 +89,8 @@ export interface ChangeItemRequest {
   targetUpdatedAt?: string | null
 }
 
+/** Stored, never shown (Leader 30/12). Anything but 'leased' is an area, which can hold elevators. */
 export type RoomKind = 'leased' | 'common' | 'technical'
-export const ROOM_KIND_LABELS: Record<RoomKind, string> = {
-  leased: 'Leased',
-  common: 'Common area',
-  technical: 'Technical room',
-}
 
 /** Item = own code and QR, gets maintenance plans; bulk = one code per lot with a quantity. */
 export type AssetTracking = 'item' | 'bulk'

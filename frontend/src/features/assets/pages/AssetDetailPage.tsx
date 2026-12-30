@@ -33,7 +33,6 @@ import { qrUrl } from '../qr-url'
 import { useAsset } from '../hooks'
 import type { AssetDetail, AssetPlan } from '../types'
 import { AssetStatus } from '../components/AssetStatus'
-import { ROOM_KIND_LABELS } from '@/features/asset-changes/types'
 
 /**
  * AST-03 Asset detail: what it is, where, its warranty and its repair history (G5). Nobody edits it here (meeting note
@@ -120,7 +119,6 @@ function AssetView({ a }: { a: AssetDetail }) {
           <dl className="flex flex-col gap-3 text-sm">
             <Row icon="pin" label="Place">
               {a.location.buildingName} · {a.location.floorName} · {a.location.roomName}
-              <span className="text-muted"> ({ROOM_KIND_LABELS[a.location.roomKind]})</span>
             </Row>
             <Row icon="box" label="Category">
               {a.categoryName}
