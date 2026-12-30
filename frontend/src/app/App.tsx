@@ -3,6 +3,7 @@ import { MotionConfig } from 'motion/react'
 import { RouterProvider } from 'react-router'
 import { AuthProvider } from '@/features/auth'
 import { queryClient } from '@/lib/query-client'
+import { HostWakeNotice } from './HostWakeNotice'
 import { RealtimeBridge } from './RealtimeBridge'
 import { router } from './router'
 
@@ -14,6 +15,7 @@ export function App() {
         <AuthProvider>
           <RealtimeBridge />
           <RouterProvider router={router} />
+          <HostWakeNotice />
         </AuthProvider>
       </QueryClientProvider>
     </MotionConfig>
